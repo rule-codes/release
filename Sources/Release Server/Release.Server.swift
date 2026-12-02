@@ -88,7 +88,11 @@ extension Release.Server {
 
         let updated = run(swift + ["package", "update"])
         guard updated.status == 0 else { throw .unresolved(updated.error) }
-        if run(["git", "diff", "--quiet", "--", "Package.resolved"]).status != 0 {
+        // WHY: a product whose main has never held a resolution gets an untracked file, which `git diff` without
+        // `--cached` does not see; staging it first lets the first release commit it too.
+        let staged = run(["git", "add", "--", "Package.resolved"])
+        guard staged.status == 0 else { throw .unresolved(staged.error) }
+        if run(["git", "diff", "--cached", "--quiet", "--", "Package.resolved"]).status != 0 {
             let committed = run(["git", "commit", "--quiet", "-m", "Resolve every dependency to its latest for the release", "--", "Package.resolved"])
             guard committed.status == 0 else { throw .unresolved(committed.error) }
         }

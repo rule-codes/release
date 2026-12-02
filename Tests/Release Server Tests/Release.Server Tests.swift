@@ -51,7 +51,9 @@ final class Stand: Sendable {
         case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
         case line == "git rev-parse --short HEAD": return ok("c1\n")
         case line == "git rev-parse origin/main": return ok("c0\n")
-        case line.hasPrefix("git diff"): return failed
+        // The resolution is new, as on a product's first release: only staged does git see it.
+        case line == "git diff --cached --quiet -- Package.resolved": return commands.contains("git add -- Package.resolved") ? failed : ok()
+        case line.hasPrefix("git diff"): return ok()
         case line.hasSuffix("sdk list"): return ok("the-sdk\n")
         case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
         case line.hasPrefix("docker inspect"): return ok("ghcr.io/owner/product@sha256:new\n")
@@ -82,6 +84,16 @@ struct `Release.Server Tests` {
         #expect(commands.contains("deploy: ./deploy.sh ghcr.io/owner/product@sha256:new"))
         #expect(commands.contains("git push --quiet origin c1:refs/heads/main"))
         #expect(commands.filter { $0.hasPrefix("docker rmi") } == ["docker rmi ghcr.io/owner/product:4", "docker rmi ghcr.io/owner/product:5"])
+    }
+
+    @Test
+    func `a resolution main has never held is staged and committed`() async throws {
+        let stand = Stand()
+        _ = try await stand.release.run(stand.driver)
+        let commands = stand.commands
+        let added = try #require(commands.firstIndex(of: "git add -- Package.resolved"))
+        let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
+        #expect(added < committed)
     }
 
     @Test
