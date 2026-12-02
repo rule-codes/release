@@ -12,8 +12,13 @@ final class Stand: Sendable {
     /// How many health checks fail before the address answers, as while a new domain's certificate is issued.
     let refusals: Int
     let checked = Mutex(0)
+    /// The folder of the product's package inside its repository; empty for the root.
+    let folder: Swift.String
+    /// Each command with the directory it ran in.
+    let places = Mutex<[(line: Swift.String, directory: Swift.String?)]>([])
 
-    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil, refusals: Int = 0) {
+    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil, refusals: Int = 0, folder: Swift.String = "") {
+        self.folder = folder
         self.deploys = deploys
         self.healthy = healthy
         self.refusals = refusals
@@ -28,14 +33,18 @@ final class Stand: Sendable {
             image: "ghcr.io/owner/product",
             deploy: "deploy",
             health: "https://example.com/health",
-            toolchain: .init(version: "6.4.2", sdk: "the-sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
+            toolchain: .init(version: "6.4.2", sdk: "the-sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc"),
+            folder: folder
         )
     }
+
+    /// Where the product's package is in the clone.
+    var package: Swift.String { folder.isEmpty ? "/clone" : "/clone/" + folder }
 
     var driver: Release.Server.Driver {
         Release.Server.Driver(
             run: { arguments, directory in self.run(arguments, directory) },
-            exists: { path in path == "/clone/.git" || (path == "/clone/stack.sh" && self.checks != nil) },
+            exists: { path in path == "/clone/.git" || (path == self.package + "/stack.sh" && self.checks != nil) },
             read: { path in path == "/home/deploy/Dockerfile" ? "FROM ghcr.io/owner/product@sha256:old\n" : nil },
             pause: { _ in },
             log: { _ in },
@@ -49,6 +58,7 @@ final class Stand: Sendable {
         let line = arguments.filter { !$0.hasPrefix("HOME=") && !$0.hasPrefix("PATH=") && $0 != "env" && $0 != "-i" }.joined(separator: " ")
         let inDeploy = directory == "/home/deploy"
         ran.withLock { $0.append((inDeploy ? "deploy: " : "") + line) }
+        places.withLock { $0.append((line, directory)) }
         func ok(_ output: Swift.String = "") -> Release.Server.Output { .init(status: 0, output: output, error: "") }
         let failed = Release.Server.Output(status: 1, output: "", error: "failed")
         switch true {
@@ -81,6 +91,11 @@ final class Stand: Sendable {
     }
 
     var commands: [Swift.String] { ran.withLock { $0 } }
+
+    /// The directory the first command that starts with `prefix` ran in.
+    func directory(of prefix: Swift.String) -> Swift.String?? {
+        places.withLock { $0.first { $0.line.hasPrefix(prefix) }.map(\.directory) }
+    }
 }
 
 @Suite
@@ -149,6 +164,33 @@ struct `Release.Server Tests` {
         let stand = Stand(checks: false)
         await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
         #expect(!stand.commands.contains { $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
+    }
+
+    @Test
+    func `a package in a folder of its repository is resolved, built, imaged and checked there`() async throws {
+        let stand = Stand(checks: true, folder: "server")
+        let outcome = try await stand.release.run(stand.driver)
+        #expect(outcome.recorded)
+        for prefix in [
+            "/toolchain/usr/bin/swift package update", "git add -- Package.resolved", "git diff --cached --quiet -- Package.resolved",
+            "git commit --quiet -m Resolve every dependency", "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product",
+            "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --show-bin-path", "docker build", "./stack.sh",
+        ] {
+            #expect(stand.directory(of: prefix) == .some("/clone/server"), "\(prefix)")
+        }
+        for prefix in ["git fetch", "git checkout", "git rev-parse HEAD", "git push"] {
+            #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
+        }
+        #expect(stand.commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/server/.build/image/product") })
+    }
+
+    @Test
+    func `a package at the repository's root is resolved, built and imaged at the clone's root`() async throws {
+        let stand = Stand(checks: true)
+        _ = try await stand.release.run(stand.driver)
+        for prefix in ["/toolchain/usr/bin/swift package update", "git add -- Package.resolved", "docker build", "./stack.sh"] {
+            #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
+        }
     }
 
     @Test

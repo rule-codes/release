@@ -35,6 +35,13 @@ extension Release {
         /// The platform the image is built for.
         public let platform: Swift.String
 
+        // swift-linter:disable:next raw concept
+        // REASON: a path inside a repository, written with / on every platform, not a folder on this machine.
+        /// The folder of the server's package inside the repository, relative to its root; empty when the package is
+        /// the repository's root. The build, the resolution a release commits, the image and `stack.sh` are that
+        /// package's.
+        public let folder: Swift.String
+
         public init(
             product: Swift.String,
             // swift-linter:disable:next raw concept
@@ -44,7 +51,10 @@ extension Release {
             deploy: Swift.String,
             health: Swift.String,
             toolchain: Toolchain,
-            platform: Swift.String = "linux/amd64"
+            platform: Swift.String = "linux/amd64",
+            // swift-linter:disable:next raw concept
+            // REASON: a path inside a repository, written with / on every platform, not a folder on this machine.
+            folder: Swift.String = ""
         ) {
             self.product = product
             self.repository = repository
@@ -53,6 +63,7 @@ extension Release {
             self.health = health
             self.toolchain = toolchain
             self.platform = platform
+            self.folder = folder
         }
     }
 }
@@ -69,6 +80,7 @@ extension Release.Server {
     /// Releases the latest `main` with the latest `main` of every dependency.
     public func run(_ driver: Driver) async throws(Failure) -> Outcome {
         let clone = driver.clone
+        let package = folder.isEmpty ? clone : clone + "/" + folder
         let deploy = driver.home + "/" + self.deploy
         func run(_ arguments: [Swift.String], in directory: Swift.String? = clone) -> Output {
             driver.run(arguments, directory)
@@ -86,14 +98,14 @@ extension Release.Server {
             guard done.status == 0 else { throw .unfetched(done.error) }
         }
 
-        let updated = run(swift + ["package", "update"])
+        let updated = run(swift + ["package", "update"], in: package)
         guard updated.status == 0 else { throw .unresolved(updated.error) }
         // WHY: a product whose main has never held a resolution gets an untracked file, which `git diff` without
         // `--cached` does not see; staging it first lets the first release commit it too.
-        let staged = run(["git", "add", "--", "Package.resolved"])
+        let staged = run(["git", "add", "--", "Package.resolved"], in: package)
         guard staged.status == 0 else { throw .unresolved(staged.error) }
-        if run(["git", "diff", "--cached", "--quiet", "--", "Package.resolved"]).status != 0 {
-            let committed = run(["git", "commit", "--quiet", "-m", "Resolve every dependency to its latest for the release", "--", "Package.resolved"])
+        if run(["git", "diff", "--cached", "--quiet", "--", "Package.resolved"], in: package).status != 0 {
+            let committed = run(["git", "commit", "--quiet", "-m", "Resolve every dependency to its latest for the release", "--", "Package.resolved"], in: package)
             guard committed.status == 0 else { throw .unresolved(committed.error) }
         }
         let commit = Self.trimmed(run(["git", "rev-parse", "HEAD"]).output)
@@ -106,21 +118,21 @@ extension Release.Server {
             guard installed.status == 0 else { throw .unbuilt(installed.error) }
         }
         let release = ["build", "-c", "release", "--swift-sdk", toolchain.triple]
-        let built = run(swift + release + ["--product", product, "--force-resolved-versions"])
+        let built = run(swift + release + ["--product", product, "--force-resolved-versions"], in: package)
         guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
-        let bin = Self.trimmed(run(swift + release + ["--show-bin-path"]).output)
-        let image = clone + "/.build/image"
+        let bin = Self.trimmed(run(swift + release + ["--show-bin-path"], in: package).output)
+        let image = package + "/.build/image"
         let objcopy = Self.objcopy(beside: driver.swift)
         for step in [["mkdir", "-p", image], [objcopy, "--strip-all", "\(bin)/\(product)", "\(image)/\(product)"]] {
             let done = run(step)
             guard done.status == 0 else { throw .unbuilt(done.error) }
         }
         let tag = "\(self.image):\(short)"
-        let imaged = run(["docker", "build", "--quiet", "--platform", platform, "--build-context", "binary=.build/image", "-t", tag, "."])
+        let imaged = run(["docker", "build", "--quiet", "--platform", platform, "--build-context", "binary=.build/image", "-t", tag, "."], in: package)
         guard imaged.status == 0 else { throw .unbuilt(Self.tail(imaged)) }
 
-        if driver.exists(clone + "/stack.sh") {
-            let checked = run(["./stack.sh", tag])
+        if driver.exists(package + "/stack.sh") {
+            let checked = run(["./stack.sh", tag], in: package)
             driver.log(Self.trimmed(checked.output))
             guard checked.status == 0 else { throw .unchecked(Self.tail(checked)) }
         }
