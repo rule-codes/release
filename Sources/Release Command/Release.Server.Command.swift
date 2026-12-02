@@ -60,8 +60,19 @@
             return text
         }
 
-        /// The live driver for a server's release on this machine, with `home` as its home folder.
+        /// The live driver for a server's release on this machine, with `home` as its home folder, waiting on the
+        /// continuous clock.
         public static func driver(for server: Release.Server, home: Swift.String) -> Release.Server.Driver {
+            driver(for: server, home: home, clock: _Concurrency.ContinuousClock())
+        }
+
+        /// The live driver for a server's release on this machine, with `home` as its home folder, waiting on
+        /// `clock`.
+        public static func driver<Waiting: _Concurrency.Clock & Sendable>(
+            for server: Release.Server,
+            home: Swift.String,
+            clock: Waiting
+        ) -> Release.Server.Driver where Waiting.Duration == Swift.Duration {
             Release.Server.Driver(
                 run: Release.Server.Command.run,
                 exists: Release.Server.Command.exists,
@@ -70,7 +81,7 @@
                     // swift-linter:disable:next try optional
                     // REASON: a clock's sleep throws untyped, and a cancelled wait only ends the pause early; the release then asks Clever again.
                     // swiftlint:disable:next no_try_optional
-                    try? await ContinuousClock().sleep(for: .seconds(seconds))
+                    try? await clock.sleep(for: .seconds(seconds))
                 },
                 log: { print($0) },
                 home: home,

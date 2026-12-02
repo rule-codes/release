@@ -10,7 +10,7 @@ Use this package to release a product from its source to where its users reach i
 - A release that fails after it deployed is never put back: the new version has already migrated the database. The way back is the backup taken before the release, with the image before it, which the failure names.
 - When the deploy command fails, the release asks `clever status` every 10 seconds, up to 60 times, for the commit the deployment folder made, and keeps the deployment if it runs and is healthy.
 - Three of the server's images stay on the machine: the one running and two to look back at.
-- `Release.Server.Command.main(arguments:_:)` takes a `Release.Server`, refuses any argument but `--help`, and ends the process with 0 when the release is healthy and 1 when it stopped, printing why. Its live driver runs each command through `/usr/bin/env` with rule-codes' process, finds the home folder in the environment, keeps the clone in `Library/Caches/<product>` under it, and uses the installed swift.org toolchain of the release's Swift version when there is one, else `/usr/bin/swift`.
+- `Release.Server.Command.main(arguments:_:)` takes a `Release.Server`, refuses any argument but `--help`, and ends the process with 0 when the release is healthy and 1 when it stopped, printing why. Its live driver runs each command through `/usr/bin/env` with rule-codes' process, finds the home folder in the environment and stops when it is not set, waits on the clock it is given (the continuous clock unless a test gives another), keeps the clone in `Library/Caches/<product>` under it, and uses the installed swift.org toolchain of the release's Swift version when there is one, else `/usr/bin/swift`.
 
 ## A server that releases itself
 
@@ -20,4 +20,4 @@ The server's repository holds its release values as a library on this package, a
 await Release.Server.Command.main(.server)
 ```
 
-where `Release.Server.server` is the server's own `Release.Server`, declared in that library with this package's `Release Command` product and its `Command` trait.
+where `Release.Server.server` is the server's own `Release.Server`, declared in that library, which needs only this package's `Release Server` product. The executable takes the `Release Command` product, and the manifest names this package with the `Command` trait.
