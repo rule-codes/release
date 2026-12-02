@@ -85,9 +85,20 @@
                 },
                 log: { print($0) },
                 home: home,
-                clone: "\(home)/Library/Caches/\(server.product)",
+                clone: "\(home)/Library/Caches/\(clone(of: server.repository))",
                 swift: swift(server.toolchain.version, home: home)
             )
+        }
+
+        /// The folder name of a repository's release clone: the repository's own name, as `git clone` would give it.
+        /// Not the product's name: a product in a folder of its repository is usually named as that folder, and a
+        /// clone with the same name makes SwiftPM take the repository's root package for the product's own.
+        public static func clone(of repository: Swift.String) -> Swift.String {
+            var name = repository[...]
+            while name.hasSuffix("/") { name = name.dropLast() }
+            if let slash = name.lastIndex(of: "/") { name = name[name.index(after: slash)...] }
+            if name.hasSuffix(".git") { name = name.dropLast(4) }
+            return Swift.String(name)
         }
 
         /// The installed swift.org toolchain's `swift` for a Swift version, else `/usr/bin/swift`.

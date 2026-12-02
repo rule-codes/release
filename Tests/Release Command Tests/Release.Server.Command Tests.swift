@@ -22,8 +22,15 @@
             let output = driver.run(["pwd"], "/usr")
             #expect(output == .init(status: 0, output: "/usr\n", error: ""))
             #expect(driver.run(["false"], nil).status == 1)
-            #expect(driver.clone == "/home/Library/Caches/product")
+            #expect(driver.clone == "/home/Library/Caches/repository")
             #expect(driver.swift == "/usr/bin/swift")
+        }
+
+        @Test
+        func `a release clone is named as its repository, not as its product`() {
+            #expect(Release.Server.Command.clone(of: "https://github.com/rule-codes/identity.git") == "identity")
+            #expect(Release.Server.Command.clone(of: "https://github.com/rule-codes/rule-codes-host") == "rule-codes-host")
+            #expect(Release.Server.Command.clone(of: "git@example.com:owner/thing.git/") == "thing")
         }
 
         @Test
@@ -45,7 +52,7 @@
         var server: Release.Server {
             Release.Server(
                 product: "product",
-                repository: "https://example.com/product.git",
+                repository: "https://example.com/owner/repository.git",
                 image: "ghcr.io/owner/product",
                 deploy: "deploy",
                 health: "https://example.com/health",
