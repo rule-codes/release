@@ -51,8 +51,11 @@ final class Stand: Sendable {
         case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
         case line == "git rev-parse --short HEAD": return ok("c1\n")
         case line == "git rev-parse origin/main": return ok("c0\n")
-        // The resolution is new, as on a product's first release: only staged does git see it.
-        case line == "git diff --cached --quiet -- Package.resolved": return commands.contains("git add -- Package.resolved") ? failed : ok()
+
+        case line == "git diff --cached --quiet -- Package.resolved":
+            // The resolution is new, as on a product's first release: only staged does git see it.
+            return commands.contains("git add -- Package.resolved") ? failed : ok()
+
         case line.hasPrefix("git diff"): return ok()
         case line.hasSuffix("sdk list"): return ok("the-sdk\n")
         case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
