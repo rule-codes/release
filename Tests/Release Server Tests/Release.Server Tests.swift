@@ -9,10 +9,14 @@ final class Stand: Sendable {
     let healthy: Bool
     let runs: Bool
     let checks: Bool?
+    /// How many health checks fail before the address answers, as while a new domain's certificate is issued.
+    let refusals: Int
+    let checked = Mutex(0)
 
-    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil) {
+    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil, refusals: Int = 0) {
         self.deploys = deploys
         self.healthy = healthy
+        self.refusals = refusals
         self.runs = runs
         self.checks = checks
     }
@@ -64,7 +68,14 @@ final class Stand: Sendable {
         case line.hasPrefix("./stack.sh"): return checks == false ? failed : ok("stack: fine")
         case line.hasPrefix("./deploy.sh"): return deploys ? ok() : failed
         case line == "clever status": return ok(runs ? "Commit: d1 (running)" : "Commit: d0")
-        case line.hasPrefix("curl"): return healthy ? ok() : failed
+
+        case line.hasPrefix("curl"):
+            let count = checked.withLock { count in
+                count += 1
+                return count
+            }
+            return healthy && count > refusals ? ok() : failed
+
         default: return ok()
         }
     }
@@ -116,6 +127,14 @@ struct `Release.Server Tests` {
         let outcome = try await stand.release.run(stand.driver)
         #expect(outcome.recorded)
         #expect(stand.commands.contains("deploy: clever status"))
+    }
+
+    @Test
+    func `a health address that answers only minutes after the deploy is waited for`() async throws {
+        let stand = Stand(refusals: 5)
+        let outcome = try await stand.release.run(stand.driver)
+        #expect(outcome.recorded)
+        #expect(stand.commands.filter { $0.hasPrefix("curl") }.count == 6)
     }
 
     @Test

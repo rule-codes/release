@@ -58,8 +58,8 @@ extension Release {
 }
 
 extension Release.Server {
-    /// How often, and how far apart in seconds, a release asks Clever which commit runs after its deploy command
-    /// failed.
+    /// How often, and how far apart in seconds, a release asks Clever which commit runs and checks the health address,
+    /// after its deploy command failed or the health address did not answer at once.
     public static let attempts = 60
     public static let interval = 10
 
@@ -132,20 +132,24 @@ extension Release.Server {
         driver.log("image \(digest)")
 
         // WHY: the deploy command can fail on its own, for instance when it loses Clever's log stream, while the
-        // deployment goes on; so before calling the release failed, wait for Clever to run the commit deploy.sh made,
-        // and keep it if it is healthy.
+        // deployment goes on, and a first deployment to a new domain answers only once its certificate is issued,
+        // minutes later; so before calling the release failed, wait for Clever to run the commit deploy.sh made and
+        // for the health address to answer.
         let deployed = run(["./deploy.sh", digest], in: deploy).status == 0
         if !(deployed && healthy(run)) {
             let wanted = Self.trimmed(run(["git", "rev-parse", "HEAD"], in: deploy).output)
+            func ready() -> Bool {
+                Self.commit(running: run(["clever", "status"], in: deploy).output) == wanted && healthy(run)
+            }
             var tries = 0
-            while Self.commit(running: run(["clever", "status"], in: deploy).output) != wanted, tries < Self.attempts {
+            var answered = ready()
+            while !answered, tries < Self.attempts {
                 tries += 1
                 await driver.pause(Self.interval)
+                answered = ready()
             }
-            guard Self.commit(running: run(["clever", "status"], in: deploy).output) == wanted, healthy(run) else {
-                throw .unhealthy(image: digest, previous: previous)
-            }
-            driver.log("the deploy command failed, but Clever runs \(wanted) and \(health) answers; keeping it")
+            guard answered else { throw .unhealthy(image: digest, previous: previous) }
+            driver.log("Clever runs \(wanted) and \(health) answers after \(tries) waits; keeping it")
         }
 
         let main = Self.trimmed(run(["git", "rev-parse", "origin/main"]).output)
