@@ -1,0 +1,9 @@
+description: "A release of a product: a server's from its latest main to a healthy deployment, and a release's command line for the executable of the product that releases itself."
+topics:
+  - compositions
+  - release
+  - deployment
+homepage: "https://rule.codes"
+readme:
+  family: E
+layer: compositions

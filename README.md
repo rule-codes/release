@@ -1,0 +1,23 @@
+# release
+
+Use this package to release a product from its source to where its users reach it. `Release` is the namespace; each kind of release is a type under it. `Release.Server` is a server's release: from its latest `main`, with the latest `main` of every dependency, to a static Linux binary in an image, checked, pushed by its digest, deployed and healthy. `Release Command`, behind the `Command` trait, gives the executable a server releases itself with its command line in one call. The package has no default traits.
+
+## Laws
+
+- A `Release.Server` holds only the product's own facts: the executable, its git remote, the image's name, the deployment folder relative to the home folder, the health address, the Swift toolchain and static Linux SDK it builds with, and the image's platform. The machine's places, its home folder, the release clone and the `swift` executable, reach `run(_:)` through its `Release.Server.Driver`, with the commands it starts, the files it looks at, how it waits and where it logs.
+- A release resolves afresh in its clone, commits the resolution, and pushes that commit to `main` only once the deployment is healthy. When `main` moved since, the outcome says it was not recorded and the next release resolves again.
+- Nothing is pushed or deployed when the binary, the image or the server's own `stack.sh` check fails. Each failure is a case of `Release.Server.Failure` that says what was left behind.
+- A release that fails after it deployed is never put back: the new version has already migrated the database. The way back is the backup taken before the release, with the image before it, which the failure names.
+- When the deploy command fails, the release asks `clever status` every 10 seconds, up to 60 times, for the commit the deployment folder made, and keeps the deployment if it runs and is healthy.
+- Three of the server's images stay on the machine: the one running and two to look back at.
+- `Release.Server.Command.main(arguments:_:)` takes a `Release.Server`, refuses any argument but `--help`, and ends the process with 0 when the release is healthy and 1 when it stopped, printing why. Its live driver runs each command through `/usr/bin/env` with rule-codes' process, finds the home folder in the environment, keeps the clone in `Library/Caches/<product>` under it, and uses the installed swift.org toolchain of the release's Swift version when there is one, else `/usr/bin/swift`.
+
+## A server that releases itself
+
+The server's repository holds its release values as a library on this package, and an executable that is one call:
+
+```swift
+await Release.Server.Command.main(.server)
+```
+
+where `Release.Server.server` is the server's own `Release.Server`, declared in that library with this package's `Release Command` product and its `Command` trait.

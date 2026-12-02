@@ -1,0 +1,125 @@
+import Synchronization
+import Testing
+@testable import Release_Server
+
+/// A release against stand-ins for git, swift, docker, clever and curl, and for the files it looks at.
+final class Stand: Sendable {
+    let ran = Mutex<[Swift.String]>([])
+    let deploys: Bool
+    let healthy: Bool
+    let runs: Bool
+    let checks: Bool?
+
+    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil) {
+        self.deploys = deploys
+        self.healthy = healthy
+        self.runs = runs
+        self.checks = checks
+    }
+
+    var release: Release.Server {
+        Release.Server(
+            product: "product",
+            repository: "https://example.com/product.git",
+            image: "ghcr.io/owner/product",
+            deploy: "deploy",
+            health: "https://example.com/health",
+            toolchain: .init(version: "6.4.2", sdk: "the-sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
+        )
+    }
+
+    var driver: Release.Server.Driver {
+        Release.Server.Driver(
+            run: { arguments, directory in self.run(arguments, directory) },
+            exists: { path in path == "/clone/.git" || (path == "/clone/stack.sh" && self.checks != nil) },
+            read: { path in path == "/home/deploy/Dockerfile" ? "FROM ghcr.io/owner/product@sha256:old\n" : nil },
+            pause: { _ in },
+            log: { _ in },
+            home: "/home",
+            clone: "/clone",
+            swift: "/toolchain/usr/bin/swift"
+        )
+    }
+
+    func run(_ arguments: [Swift.String], _ directory: Swift.String?) -> Release.Server.Output {
+        let line = arguments.filter { !$0.hasPrefix("HOME=") && !$0.hasPrefix("PATH=") && $0 != "env" && $0 != "-i" }.joined(separator: " ")
+        let inDeploy = directory == "/home/deploy"
+        ran.withLock { $0.append((inDeploy ? "deploy: " : "") + line) }
+        func ok(_ output: Swift.String = "") -> Release.Server.Output { .init(status: 0, output: output, error: "") }
+        let failed = Release.Server.Output(status: 1, output: "", error: "failed")
+        switch true {
+        case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
+        case line == "git rev-parse --short HEAD": return ok("c1\n")
+        case line == "git rev-parse origin/main": return ok("c0\n")
+        case line.hasPrefix("git diff"): return failed
+        case line.hasSuffix("sdk list"): return ok("the-sdk\n")
+        case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
+        case line.hasPrefix("docker inspect"): return ok("ghcr.io/owner/product@sha256:new\n")
+        case line.hasPrefix("docker images"): return ok((1...5).map { "ghcr.io/owner/product:\($0)" }.joined(separator: "\n"))
+        case line.hasPrefix("./stack.sh"): return checks == false ? failed : ok("stack: fine")
+        case line.hasPrefix("./deploy.sh"): return deploys ? ok() : failed
+        case line == "clever status": return ok(runs ? "Commit: d1 (running)" : "Commit: d0")
+        case line.hasPrefix("curl"): return healthy ? ok() : failed
+        default: return ok()
+        }
+    }
+
+    var commands: [Swift.String] { ran.withLock { $0 } }
+}
+
+@Suite
+struct `Release.Server Tests` {
+    @Test
+    func `a healthy release ships its resolution, pushes it to main, and keeps three images`() async throws {
+        let stand = Stand()
+        let outcome = try await stand.release.run(stand.driver)
+        #expect(outcome == Release.Server.Outcome(commit: "c1", image: "ghcr.io/owner/product@sha256:new", previous: "ghcr.io/owner/product@sha256:old", recorded: true))
+        let commands = stand.commands
+        #expect(!commands.contains { $0.hasPrefix("git clone") })
+        #expect(commands.contains { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
+        #expect(commands.contains("/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product --force-resolved-versions"))
+        #expect(commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/.build/image/product") })
+        #expect(commands.contains("deploy: ./deploy.sh ghcr.io/owner/product@sha256:new"))
+        #expect(commands.contains("git push --quiet origin c1:refs/heads/main"))
+        #expect(commands.filter { $0.hasPrefix("docker rmi") } == ["docker rmi ghcr.io/owner/product:4", "docker rmi ghcr.io/owner/product:5"])
+    }
+
+    @Test
+    func `an unhealthy release stays deployed, is never put back, and its resolution never reaches main`() async throws {
+        let stand = Stand(healthy: false)
+        await #expect(throws: Release.Server.Failure.unhealthy(image: "ghcr.io/owner/product@sha256:new", previous: "ghcr.io/owner/product@sha256:old")) {
+            try await stand.release.run(stand.driver)
+        }
+        let commands = stand.commands
+        #expect(commands.filter { $0.contains("deploy.sh") }.count == 1)
+        #expect(!commands.contains { $0.hasPrefix("git push") })
+    }
+
+    @Test
+    func `a deploy command that fails while Clever runs the deployment healthily is kept`() async throws {
+        let stand = Stand(deploys: false)
+        let outcome = try await stand.release.run(stand.driver)
+        #expect(outcome.recorded)
+        #expect(stand.commands.contains("deploy: clever status"))
+    }
+
+    @Test
+    func `a deployment Clever never runs fails the release`() async throws {
+        let stand = Stand(deploys: false, runs: false)
+        await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
+        #expect(stand.commands.filter { $0 == "deploy: clever status" }.count > Release.Server.attempts)
+    }
+
+    @Test
+    func `an image that fails the product's check is neither pushed nor deployed`() async throws {
+        let stand = Stand(checks: false)
+        await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
+        #expect(!stand.commands.contains { $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
+    }
+
+    @Test
+    func `a toolchain found on the path strips with the llvm-objcopy on the path`() async throws {
+        #expect(Release.Server.objcopy(beside: "swift") == "llvm-objcopy")
+        #expect(Release.Server.objcopy(beside: "/usr/bin/swift") == "/usr/bin/llvm-objcopy")
+    }
+}

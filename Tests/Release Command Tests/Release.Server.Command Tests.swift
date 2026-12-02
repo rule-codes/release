@@ -1,0 +1,56 @@
+#if Command
+    import Command
+    import Release_Command
+    import Testing
+
+    @Suite
+    struct `Release.Server.Command Tests` {
+        @Test
+        func `a release takes no arguments and refuses any`() throws {
+            #expect(try Release.Server.Command.parse([]) == Release.Server.Command())
+            #expect(throws: Command_Primitive::Command.Error.self) { try Release.Server.Command.parse(["--product", "x"]) }
+        }
+
+        @Test
+        func `the help says what a release needs`() {
+            #expect(Release.Server.Command.help.contains("clever logged in"))
+        }
+
+        @Test
+        func `the live driver runs a command in a folder and captures what it writes`() {
+            let driver = Release.Server.Command.driver(for: server, home: "/home")
+            let output = driver.run(["pwd"], "/usr")
+            #expect(output == .init(status: 0, output: "/usr\n", error: ""))
+            #expect(driver.run(["false"], nil).status == 1)
+            #expect(driver.clone == "/home/Library/Caches/product")
+            #expect(driver.swift == "/usr/bin/swift")
+        }
+
+        @Test
+        func `the live driver reads files and says whether a path exists`() {
+            let driver = Release.Server.Command.driver(for: server, home: "/home")
+            #expect(driver.exists("/usr/bin"))
+            #expect(!driver.exists("/no/such/path"))
+            #expect(driver.read("/etc/hosts") != nil)
+            #expect(driver.read("/no/such/file") == nil)
+        }
+
+        @Test
+        func `an unhealthy release says what stays deployed and the way back`() {
+            let reason = Release.Server.Command.reason(.unhealthy(image: "image@sha256:new", previous: "image@sha256:old"))
+            #expect(reason.contains("image@sha256:new stays deployed"))
+            #expect(reason.hasSuffix("image@sha256:old"))
+        }
+
+        var server: Release.Server {
+            Release.Server(
+                product: "product",
+                repository: "https://example.com/product.git",
+                image: "ghcr.io/owner/product",
+                deploy: "deploy",
+                health: "https://example.com/health",
+                toolchain: .init(version: "0.0.0", sdk: "sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
+            )
+        }
+    }
+#endif
