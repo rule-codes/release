@@ -101,8 +101,9 @@ extension Release.Server {
         let updated = run(swift + ["package", "update"], in: package)
         guard updated.status == 0 else { throw .unresolved(updated.error) }
         // WHY: a product whose main has never held a resolution gets an untracked file, which `git diff` without
-        // `--cached` does not see; staging it first lets the first release commit it too.
-        let staged = run(["git", "add", "--", "Package.resolved"], in: package)
+        // `--cached` does not see; staging it first lets the first release commit it too. Every product's
+        // `.gitignore` names `Package.resolved`, and this pin file is the one a release commits, so it is forced.
+        let staged = run(["git", "add", "--force", "--", "Package.resolved"], in: package)
         guard staged.status == 0 else { throw .unresolved(staged.error) }
         if run(["git", "diff", "--cached", "--quiet", "--", "Package.resolved"], in: package).status != 0 {
             let committed = run(["git", "commit", "--quiet", "-m", "Resolve every dependency to its latest for the release", "--", "Package.resolved"], in: package)

@@ -66,9 +66,13 @@ final class Stand: Sendable {
         case line == "git rev-parse --short HEAD": return ok("c1\n")
         case line == "git rev-parse origin/main": return ok("c0\n")
 
+        case line == "git add -- Package.resolved":
+            // Every product's .gitignore names the file, and git refuses to stage an ignored file unless forced.
+            return .init(status: 1, output: "", error: "The following paths are ignored by one of your .gitignore files")
+
         case line == "git diff --cached --quiet -- Package.resolved":
             // The resolution is new, as on a product's first release: only staged does git see it.
-            return commands.contains("git add -- Package.resolved") ? failed : ok()
+            return commands.contains("git add --force -- Package.resolved") ? failed : ok()
 
         case line.hasPrefix("git diff"): return ok()
         case line.hasSuffix("sdk list"): return ok("the-sdk\n")
@@ -116,11 +120,11 @@ struct `Release.Server Tests` {
     }
 
     @Test
-    func `a resolution main has never held is staged and committed`() async throws {
+    func `a resolution main has never held is staged and committed, though .gitignore names it`() async throws {
         let stand = Stand()
         _ = try await stand.release.run(stand.driver)
         let commands = stand.commands
-        let added = try #require(commands.firstIndex(of: "git add -- Package.resolved"))
+        let added = try #require(commands.firstIndex(of: "git add --force -- Package.resolved"))
         let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
         #expect(added < committed)
     }
@@ -172,7 +176,7 @@ struct `Release.Server Tests` {
         let outcome = try await stand.release.run(stand.driver)
         #expect(outcome.recorded)
         for prefix in [
-            "/toolchain/usr/bin/swift package update", "git add -- Package.resolved", "git diff --cached --quiet -- Package.resolved",
+            "/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "git diff --cached --quiet -- Package.resolved",
             "git commit --quiet -m Resolve every dependency", "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product",
             "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --show-bin-path", "docker build", "./stack.sh",
         ] {
@@ -188,7 +192,7 @@ struct `Release.Server Tests` {
     func `a package at the repository's root is resolved, built and imaged at the clone's root`() async throws {
         let stand = Stand(checks: true)
         _ = try await stand.release.run(stand.driver)
-        for prefix in ["/toolchain/usr/bin/swift package update", "git add -- Package.resolved", "docker build", "./stack.sh"] {
+        for prefix in ["/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "docker build", "./stack.sh"] {
             #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
         }
     }
