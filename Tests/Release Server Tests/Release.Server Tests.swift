@@ -198,6 +198,15 @@ struct `Release.Server Tests` {
     }
 
     @Test
+    func `a failed build's report names the compiler's errors, though its warnings came after them`() {
+        let warnings = Swift.Array(repeating: "warning: caching needs explicit modules", count: 30).joined(separator: "\n")
+        let output = Release.Server.Output(status: 1, output: "a.swift:3:1: error: no such module 'X'\n[9 / 10] Compiling", error: warnings + "\nerror: Build failed")
+        let report = Release.Server.tail(output)
+        #expect(report.hasPrefix("a.swift:3:1: error: no such module 'X'\nerror: Build failed"))
+        #expect(report.split(separator: "\n").filter { $0 == "error: Build failed" }.count == 1)
+    }
+
+    @Test
     func `a toolchain found on the path strips with the llvm-objcopy on the path`() async throws {
         #expect(Release.Server.objcopy(beside: "swift") == "llvm-objcopy")
         #expect(Release.Server.objcopy(beside: "/usr/bin/swift") == "/usr/bin/llvm-objcopy")

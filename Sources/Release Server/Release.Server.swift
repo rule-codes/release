@@ -205,8 +205,14 @@ extension Release.Server {
         Swift.String(text.drop { $0.isWhitespace }.reversed().drop { $0.isWhitespace }.reversed())
     }
 
-    /// The last lines a failed command wrote, where its error is.
+    /// What a failed command wrote that says why: every line naming an error, from either stream, then the last
+    /// lines it wrote. A compiler writes its errors to standard output and its warnings to standard error, so the
+    /// last lines alone can be all warnings.
     static func tail(_ output: Output) -> Swift.String {
-        (output.output + output.error).split(separator: "\n").suffix(20).joined(separator: "\n")
+        let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
+        var seen = Swift.Set<Substring>()
+        let errors = lines.filter { $0.contains("error:") && seen.insert($0).inserted }.prefix(40)
+        let last = lines.suffix(20).filter { !seen.contains($0) }
+        return (errors + last).joined(separator: "\n")
     }
 }
