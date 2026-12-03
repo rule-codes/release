@@ -8,7 +8,7 @@
         @Test
         func `a release takes no arguments and refuses any`() throws {
             #expect(try Release.Server.Command.parse([]) == Release.Server.Command())
-            #expect(throws: Command_Primitive::Command.Error.self) { try Release.Server.Command.parse(["--product", "x"]) }
+            #expect(throws: Command::Command.Error.self) { try Release.Server.Command.parse(["--product", "x"]) }
         }
 
         @Test

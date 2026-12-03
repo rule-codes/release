@@ -24,15 +24,15 @@
         /// 0 after printing the help it was asked for, the arguments' own code when they could not be read, and 1
         /// when the release stopped, after printing why and what it left behind.
         public static func main(arguments: [Swift.String]? = nil, _ server: Release.Server) async -> Never {
-            do throws(Command_Primitive::Command.Error) {
+            do throws(Command::Command.Error) {
                 _ = try parse(arguments ?? Array(CommandLine.arguments.dropFirst()))
             } catch {
                 if case .helpRequested = error {
                     print(help, terminator: "")
                 } else {
-                    print(Command_Primitive::Command.Diagnostic.message(for: error))
+                    print(Command::Command.Diagnostic.message(for: error))
                 }
-                Process.Exit.normal(Command_Primitive::Command.Diagnostic.exitCode(for: error))
+                Process.Exit.normal(Command::Command.Diagnostic.exitCode(for: error))
             }
             let home = Environment.read("HOME") ?? ""
             guard !home.isEmpty else {
@@ -49,14 +49,14 @@
         }
 
         /// The arguments read, or the reason they cannot be.
-        public static func parse(_ arguments: [Swift.String]) throws(Command_Primitive::Command.Error) -> Self {
-            try Command_Primitive::Command.parse(Self.self, from: arguments, initial: Self())
+        public static func parse(_ arguments: [Swift.String]) throws(Command::Command.Error) -> Self {
+            try Command::Command.parse(Self.self, from: arguments, initial: Self())
         }
 
         /// The help a command prints when asked with `--help`.
         public static var help: Swift.String {
             var text = ""
-            Command_Primitive::Command.Help<Self>().serialize(schema, into: &text)
+            Command::Command.Help<Self>().serialize(schema, into: &text)
             return text
         }
 
@@ -126,9 +126,9 @@
         }
     }
 
-    extension Release.Server.Command: Command_Primitive::Command.`Protocol` {
-        public static var configuration: Command_Primitive::Command.Configuration {
-            Command_Primitive::Command.Configuration(
+    extension Release.Server.Command: Command::Command.`Protocol` {
+        public static var configuration: Command::Command.Configuration {
+            Command::Command.Configuration(
                 name: "release",
                 abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
                 discussion: """
@@ -142,12 +142,12 @@
             )
         }
 
-        public static var schema: Command_Primitive::Command.Schema.Definition<Self> {
-            Command_Primitive::Command.Schema.Definition<Self> {}
+        public static var schema: Command::Command.Schema.Definition<Self> {
+            Command::Command.Schema.Definition<Self> {}
         }
 
         /// Reading the arguments is all the command does; `main(arguments:_:)` runs the release with its server.
-        public mutating func run() async throws(Command_Primitive::Command.Error) {}
+        public mutating func run() async throws(Command::Command.Error) {}
     }
     extension Release.Server.Command {
         /// Runs a command through `/usr/bin/env`, so its name is looked up on the path, capturing what it writes.

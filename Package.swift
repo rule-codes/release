@@ -20,7 +20,7 @@ let package = Package(
         .trait(name: "Command", description: "Release Command: a release's command line, run from its owner's executable in one call")
     ],
     dependencies: [
-        .package(url: "https://github.com/rule-codes/arguments", branch: "main"),
+        .package(url: "https://github.com/rule-codes/command", branch: "main"),
         .package(url: "https://github.com/rule-codes/environment", branch: "main"),
         .package(url: "https://github.com/rule-codes/file-system", branch: "main"),
         .package(url: "https://github.com/rule-codes/path", branch: "main"),
@@ -39,7 +39,7 @@ let package = Package(
             dependencies: [
                 .target(name: "Release"),
                 .target(name: "Release Server"),
-                .product(name: "Command", package: "arguments"),
+                .product(name: "Command", package: "command"),
                 .product(name: "Environment", package: "environment"),
                 .product(name: "File System", package: "file-system"),
                 .product(name: "Path", package: "path"),
@@ -57,7 +57,7 @@ let package = Package(
             dependencies: [
                 .target(name: "Release Server"),
                 .target(name: "Release Command"),
-                .product(name: "Command", package: "arguments"),
+                .product(name: "Command", package: "command"),
             ]
         ),
     ],
