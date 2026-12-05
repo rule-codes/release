@@ -32,7 +32,7 @@
                 } else {
                     print(Command::Command.Diagnostic.message(for: error))
                 }
-                Process.Exit.normal(Command::Command.Diagnostic.exitCode(for: error))
+                Process.Exit.normal(Command::Command.Diagnostic.exit(for: error).code)
             }
             let home = Environment.read("HOME") ?? ""
             guard !home.isEmpty else {
