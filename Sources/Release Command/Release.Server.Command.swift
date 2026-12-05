@@ -116,7 +116,7 @@
 
             case .unbuilt(let why): "the binary or the image did not build; nothing was pushed:\n\(why)"
 
-            case .unchecked(let why): "the image failed its stack check; nothing was pushed:\n\(why)"
+            case .unchecked(let why): "the image failed its check; nothing was pushed:\n\(why)"
 
             case .unpushed(let why): "the image was not pushed; nothing was deployed:\n\(why)"
 
@@ -133,7 +133,7 @@
                 abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
                 discussion: """
                     Resolves afresh in the server's release clone and commits the resolution, builds the static Linux \
-                    binary and the image, runs the server's own stack.sh against the image, pushes it by digest, \
+                    binary and the image, checks the image with the server's own requests, pushes it by digest, \
                     deploys that digest and waits for the health address. Only a healthy release pushes its \
                     resolution to main. A release that fails after deploying stays deployed: nothing is put back, \
                     because the new version has already migrated the database. Needs docker running, docker logged \

@@ -38,9 +38,11 @@ extension Release {
         // swift-linter:disable:next raw concept
         // REASON: a path inside a repository, written with / on every platform, not a folder on this machine.
         /// The folder of the server's package inside the repository, relative to its root; empty when the package is
-        /// the repository's root. The build, the resolution a release commits, the image and `stack.sh` are that
-        /// package's.
+        /// the repository's root. The build, the resolution a release commits and the image are that package's.
         public let folder: Swift.String
+
+        /// The check of the image before it is pushed, or nil for a server that gives none.
+        public let check: Check?
 
         public init(
             product: Swift.String,
@@ -54,7 +56,8 @@ extension Release {
             platform: Swift.String = "linux/amd64",
             // swift-linter:disable:next raw concept
             // REASON: a path inside a repository, written with / on every platform, not a folder on this machine.
-            folder: Swift.String = ""
+            folder: Swift.String = "",
+            check: Check? = nil
         ) {
             self.product = product
             self.repository = repository
@@ -64,6 +67,7 @@ extension Release {
             self.toolchain = toolchain
             self.platform = platform
             self.folder = folder
+            self.check = check
         }
     }
 }
@@ -139,7 +143,11 @@ extension Release.Server {
         let imaged = run(["docker", "build", "--quiet", "--platform", platform, "--build-context", "binary=.build/image", "-t", tag, "."], in: package)
         guard imaged.status == 0 else { throw .unbuilt(Self.tail(imaged)) }
 
-        if driver.exists(package + "/stack.sh") {
+        if let check {
+            try await check.run(tag, platform: platform, name: "\(product)-\(short)", driver)
+        } else if driver.exists(package + "/stack.sh") {
+            // WHY: a server that has not yet given its check as values keeps the check it has; this goes once
+            // every server gives them (rule-codes/release#2).
             let checked = run(["./stack.sh", tag], in: package)
             driver.log(Self.trimmed(checked.output))
             guard checked.status == 0 else { throw .unchecked(Self.tail(checked)) }

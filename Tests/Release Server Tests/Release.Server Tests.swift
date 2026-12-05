@@ -19,8 +19,39 @@ final class Stand: Sendable {
     let stale: Bool?
     /// Each command with the directory it ran in.
     let places = Mutex<[(line: Swift.String, directory: Swift.String?)]>([])
+    /// The check the server gives as values, or nil when it gives none.
+    let values: Release.Server.Check?
+    /// What the image under check does: how it answers, and when.
+    let image: Image
+    let created = Mutex(0)
+    let asked = Mutex(0)
+    let logged = Mutex<[Swift.String]>([])
 
-    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil, refusals: Int = 0, folder: Swift.String = "", stale: Bool? = false) {
+    /// An image under check, as its stand-in answers.
+    struct Image: Sendable {
+        /// The status of each path the image is asked; a path not named answers 200.
+        var answers: [Swift.String: Swift.String] = [:]
+        /// How many times the database cannot be created before PostgreSQL is up.
+        var creations = 0
+        /// How many times the health path fails before the server is ready.
+        var waits = 0
+        /// Whether the server's container still runs.
+        var running = true
+    }
+
+    init(
+        deploys: Bool = true,
+        healthy: Bool = true,
+        runs: Bool = true,
+        checks: Bool? = nil,
+        refusals: Int = 0,
+        folder: Swift.String = "",
+        stale: Bool? = false,
+        values: Release.Server.Check? = nil,
+        image: Image = Image()
+    ) {
+        self.values = values
+        self.image = image
         self.folder = folder
         self.stale = stale
         self.deploys = deploys
@@ -38,7 +69,8 @@ final class Stand: Sendable {
             deploy: "deploy",
             health: "https://example.com/health",
             toolchain: .init(version: "6.4.2", sdk: "the-sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc"),
-            folder: folder
+            folder: folder,
+            check: values
         )
     }
 
@@ -51,7 +83,7 @@ final class Stand: Sendable {
             exists: { path in path == "/clone/.git" || (path == self.package + "/stack.sh" && self.checks != nil) },
             read: { path in path == "/home/deploy/Dockerfile" ? "FROM ghcr.io/owner/product@sha256:old\n" : nil },
             pause: { _ in },
-            log: { _ in },
+            log: { line in self.logged.withLock { $0.append(line) } },
             home: "/home",
             clone: "/clone",
             swift: "/toolchain/usr/bin/swift"
@@ -85,6 +117,28 @@ final class Stand: Sendable {
         case line.hasPrefix("git diff"): return ok()
         case line.hasSuffix("sdk list"): return ok("the-sdk\n")
         case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
+        case line.hasPrefix("docker exec"):
+            let count = created.withLock { count in
+                count += 1
+                return count
+            }
+            return count > image.creations ? ok() : failed
+
+        case line.hasPrefix("docker port"): return ok("127.0.0.1:4000\n[::1]:4000\n")
+        case line.hasPrefix("docker inspect --format {{.State.Running}}"): return ok(image.running ? "true\n" : "false\n")
+        case line.hasPrefix("docker logs"): return .init(status: 0, output: "", error: "Fatal error: the stack ended\n")
+
+        case line.hasPrefix("curl") && line.contains("--write-out"):
+            let path = Swift.String((arguments.last ?? "").dropFirst("http://127.0.0.1:4000".count))
+            return ok(image.answers[path] ?? "200")
+
+        case line.hasPrefix("curl") && line.contains("http://127.0.0.1:4000"):
+            let count = asked.withLock { count in
+                count += 1
+                return count
+            }
+            return image.running && count > image.waits ? ok() : failed
+
         case line.hasPrefix("docker inspect"): return ok("ghcr.io/owner/product@sha256:new\n")
         case line.hasPrefix("docker images"): return ok((1...5).map { "ghcr.io/owner/product:\($0)" }.joined(separator: "\n"))
         case line.hasPrefix("./stack.sh"): return checks == false ? failed : ok("stack: fine")
@@ -103,6 +157,9 @@ final class Stand: Sendable {
     }
 
     var commands: [Swift.String] { ran.withLock { $0 } }
+
+    /// What the release said it did.
+    var logs: [Swift.String] { logged.withLock { $0 } }
 
     /// The directory the first command that starts with `prefix` ran in.
     func directory(of prefix: Swift.String) -> Swift.String?? {

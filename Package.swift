@@ -58,6 +58,7 @@ let package = Package(
                 .target(name: "Release Server"),
                 .target(name: "Release Command"),
                 .product(name: "Command", package: "command"),
+                .product(name: "Environment", package: "environment"),
             ]
         ),
     ],
