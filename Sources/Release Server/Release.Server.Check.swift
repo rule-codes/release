@@ -13,13 +13,16 @@ extension Release.Server {
         public let database: Swift.String
 
         /// The name of the environment variable the image reads the database's address from. The address is
-        /// `postgres://postgres@<host>:5432/<database>`, on a PostgreSQL that trusts every connection.
+        /// `postgres://postgres@<host>:5432/<database>?sslmode=disable`, on a PostgreSQL that trusts every
+        /// connection. The query is part of the fixed format, not a value: the check's PostgreSQL has no TLS, so
+        /// `disable` is the one mode that is true of it, and a server cannot give another that would connect.
         public let variable: Swift.String
 
-        /// The rest of the environment the image starts with, by name.
+        /// The rest of the environment the image starts with, by name. `PORT` is not taken from here: the check gives
+        /// it from `port`.
         public let environment: [Swift.String: Swift.String]
 
-        /// The port the server listens on inside the image.
+        /// The port the server listens on inside the image, given to it as `PORT`.
         public let port: Int
 
         // swift-linter:disable:next raw concept
@@ -99,16 +102,24 @@ extension Release.Server.Check {
         guard created.status == 0 else { return "the database \(database) was not created in \(Self.creations) tries:\n\(said(created))" }
 
         var start = ["run", "--detach", "--name", names.server, "--network", names.network, "--platform", platform, "--publish", "127.0.0.1::\(port)"]
-        start += ["--env", "\(variable)=postgres://postgres@\(names.database):5432/\(database)"]
-        for (name, value) in environment.sorted(by: { $0.key < $1.key }) { start += ["--env", "\(name)=\(value)"] }
+        start += ["--env", "\(variable)=postgres://postgres@\(names.database):5432/\(database)?sslmode=disable"]
+        start += ["--env", "PORT=\(port)"]
+        // WHY: the port is published and asked as `port`; a PORT from the environment would make the server listen
+        // where the check does not ask.
+        for (name, value) in environment.sorted(by: { $0.key < $1.key }) where name != "PORT" { start += ["--env", "\(name)=\(value)"] }
         let started = docker(start + [image])
         guard started.status == 0 else { return "the image did not start:\n\(said(started))" }
         func log() -> Swift.String {
             let lines = said(docker(["logs", "--tail", "\(Self.lines)", names.server]))
             return lines.isEmpty ? "the server wrote nothing" : "the server's last lines:\n\(lines)"
         }
+        func running() -> Bool { Release.Server.trimmed(docker(["inspect", "--format", "{{.State.Running}}", names.server]).output) == "true" }
+        let stopped = "the server stopped before \(health) answered"
         let published = docker(["port", names.server, "\(port)/tcp"])
         guard let address = published.output.split(separator: "\n").first.map({ Release.Server.trimmed(Swift.String($0)) }), !address.isEmpty else {
+            // WHY: a container that has stopped has no published port, so a server that stops at once is told
+            // apart from one that was not published.
+            guard running() else { return "\(stopped)\n\(log())" }
             return "the image does not answer on port \(port):\n\(said(published))\n\(log())"
         }
 
@@ -117,8 +128,7 @@ extension Release.Server.Check {
         }
         var waits = 1
         while !healthy() {
-            let running = Release.Server.trimmed(docker(["inspect", "--format", "{{.State.Running}}", names.server]).output)
-            guard running == "true" else { return "the server stopped before \(health) answered\n\(log())" }
+            guard running() else { return "\(stopped)\n\(log())" }
             guard waits < Self.waits else { return "\(health) did not answer 200 in \(Self.waits) tries\n\(log())" }
             waits += 1
             await driver.pause(1)

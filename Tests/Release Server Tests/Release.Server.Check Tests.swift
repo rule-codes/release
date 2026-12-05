@@ -6,7 +6,7 @@ extension Release.Server.Check {
     static let values = Release.Server.Check(
         database: "product-development",
         variable: "DATABASE_URL",
-        environment: ["LOG_LEVEL": "debug", "ENVIRONMENT": "production"],
+        environment: ["LOG_LEVEL": "debug", "ENVIRONMENT": "production", "PORT": "9090"],
         port: 8080,
         requests: [
             .init(path: "/"),
@@ -35,7 +35,7 @@ struct `Release.Server.Check Tests` {
                     "docker network create check-product-c1",
                     "docker run --detach --name check-product-c1-database --network check-product-c1 --env POSTGRES_HOST_AUTH_METHOD=trust postgres:18",
                     "docker exec check-product-c1-database createdb --host 127.0.0.1 --username postgres product-development",
-                    "docker run --detach --name check-product-c1-server --network check-product-c1 --platform linux/amd64 --publish 127.0.0.1::8080 --env DATABASE_URL=postgres://postgres@check-product-c1-database:5432/product-development --env ENVIRONMENT=production --env LOG_LEVEL=debug ghcr.io/owner/product:c1",
+                    "docker run --detach --name check-product-c1-server --network check-product-c1 --platform linux/amd64 --publish 127.0.0.1::8080 --env DATABASE_URL=postgres://postgres@check-product-c1-database:5432/product-development?sslmode=disable --env PORT=8080 --env ENVIRONMENT=production --env LOG_LEVEL=debug ghcr.io/owner/product:c1",
                     "docker port check-product-c1-server 8080/tcp",
                     "curl --fail --silent --output /dev/null --max-time 5 http://127.0.0.1:4000/health",
                     curl + "GET http://127.0.0.1:4000/",
@@ -110,6 +110,26 @@ struct `Release.Server.Check Tests` {
         }
         #expect(stand.commands.filter { $0.hasSuffix("http://127.0.0.1:4000/health") }.count == 1)
         #expect(Array(stand.commands.suffix(2)) == remove)
+    }
+
+    @Test
+    func `a server that stopped before its port was read is reported as stopped, not as unpublished`() async {
+        let stand = Stand(values: .values, image: .init(running: false, published: false))
+        await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server's last lines:\nFatal error: the stack ended")) {
+            try await stand.release.run(stand.driver)
+        }
+        #expect(!stand.commands.contains { $0.hasSuffix("http://127.0.0.1:4000/health") })
+        #expect(Array(stand.commands.suffix(2)) == remove)
+    }
+
+    @Test
+    func `a server that is not published on its port is reported so`() async {
+        let stand = Stand(values: .values, image: .init(published: false))
+        await #expect(
+            throws: Release.Server.Failure.unchecked(
+                "the image does not answer on port 8080:\nno public port '8080/tcp' published\nthe server's last lines:\nFatal error: the stack ended"
+            )
+        ) { try await stand.release.run(stand.driver) }
     }
 
     @Test

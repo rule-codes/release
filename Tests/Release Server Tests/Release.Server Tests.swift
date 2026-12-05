@@ -37,6 +37,8 @@ final class Stand: Sendable {
         var waits = 0
         /// Whether the server's container still runs.
         var running = true
+        /// Whether Docker still knows the server's published port; a container that stopped has none.
+        var published = true
     }
 
     init(
@@ -124,7 +126,8 @@ final class Stand: Sendable {
             }
             return count > image.creations ? ok() : failed
 
-        case line.hasPrefix("docker port"): return ok("127.0.0.1:4000\n[::1]:4000\n")
+        case line.hasPrefix("docker port"):
+            return image.published ? ok("127.0.0.1:4000\n[::1]:4000\n") : .init(status: 1, output: "", error: "no public port '8080/tcp' published\n")
         case line.hasPrefix("docker inspect --format {{.State.Running}}"): return ok(image.running ? "true\n" : "false\n")
         case line.hasPrefix("docker logs"): return .init(status: 0, output: "", error: "Fatal error: the stack ended\n")
 

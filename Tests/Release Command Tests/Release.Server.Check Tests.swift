@@ -9,16 +9,18 @@
     /// `RELEASE_CHECK_DOCKER=1 swift test --traits Command`.
     @Suite(.enabled(if: Environment.read("RELEASE_CHECK_DOCKER") != nil), .serialized)
     struct `Release.Server.Check Docker Tests` {
-        /// A server in the image: `/health` answers 200 only when PostgreSQL takes a connection to the database its
-        /// `DATABASE_URL` names, `/environment` only when `MODE` reached it, `/` only under a host it serves, a post
-        /// only when it is the JSON it expects, and `/deep` ends the whole server, as a page that needs more stack
-        /// than a thread has does.
+        /// A server in the image, listening on the port `PORT` gives: `/health` answers 200 only when PostgreSQL
+        /// takes a connection to the database its `DATABASE_URL` names with `sslmode=disable`, `/environment` only
+        /// when `MODE` reached it, `/` only under a host it serves, a post only when it is the JSON it expects, and
+        /// `/deep` ends the whole server, as a page that needs more stack than a thread has does.
         static let script = #"""
             import os, socket, struct, urllib.parse
             from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
             def database():
                 url = urllib.parse.urlparse(os.environ["DATABASE_URL"])
+                if urllib.parse.parse_qs(url.query) != {"sslmode": ["disable"]}:
+                    return False
                 connection = socket.create_connection((url.hostname, url.port), 2)
                 body = b"user\0" + url.username.encode() + b"\0database\0" + url.path[1:].encode() + b"\0\0"
                 connection.sendall(struct.pack("!II", len(body) + 8, 196608) + body)
@@ -60,7 +62,7 @@
                     json = self.headers.get("Content-Type") == "application/json"
                     self.answer(200 if json and b"tools/list" in body else 400)
 
-            ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+            ThreadingHTTPServer(("0.0.0.0", int(os.environ["PORT"])), Handler).serve_forever()
             """#
 
         static let image = "release-check-fixture:test"

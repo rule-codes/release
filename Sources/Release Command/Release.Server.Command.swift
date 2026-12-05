@@ -137,7 +137,10 @@
                     deploys that digest and waits for the health address. Only a healthy release pushes its \
                     resolution to main. A release that fails after deploying stays deployed: nothing is put back, \
                     because the new version has already migrated the database. Needs docker running, docker logged \
-                    in to the registry, and clever logged in.
+                    in to the registry, and clever logged in. The check starts the image beside a throwaway \
+                    postgres:18, with the server's variable set to \
+                    postgres://postgres@<host>:5432/<database>?sslmode=disable, PORT set to the server's port, and \
+                    the rest of the server's environment.
                     """
             )
         }
