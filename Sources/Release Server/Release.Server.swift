@@ -98,7 +98,14 @@ extension Release.Server {
             guard done.status == 0 else { throw .unfetched(done.error) }
         }
 
-        let updated = run(swift + ["package", "update"], in: package)
+        var updated = run(swift + ["package", "update"], in: package)
+        if updated.status != 0 {
+            // WHY: SwiftPM checks the manifest against the revisions its saved workspace state holds before it
+            // fetches newer ones, so a trait that a dependency gained since the last release fails the update. An
+            // update takes every dependency to its latest, so the saved state holds nothing it needs.
+            _ = run(["rm", "-f", ".build/workspace-state.json"], in: package)
+            updated = run(swift + ["package", "update"], in: package)
+        }
         guard updated.status == 0 else { throw .unresolved(updated.error) }
         // WHY: a product whose main has never held a resolution gets an untracked file, which `git diff` without
         // `--cached` does not see; staging it first lets the first release commit it too. Every product's

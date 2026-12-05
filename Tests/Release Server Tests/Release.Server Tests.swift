@@ -14,11 +14,15 @@ final class Stand: Sendable {
     let checked = Mutex(0)
     /// The folder of the product's package inside its repository; empty for the root.
     let folder: Swift.String
+    /// Whether the clone's saved workspace state holds revisions the manifest no longer fits, so an update fails
+    /// until that state is removed; nil when no update ever succeeds.
+    let stale: Bool?
     /// Each command with the directory it ran in.
     let places = Mutex<[(line: Swift.String, directory: Swift.String?)]>([])
 
-    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil, refusals: Int = 0, folder: Swift.String = "") {
+    init(deploys: Bool = true, healthy: Bool = true, runs: Bool = true, checks: Bool? = nil, refusals: Int = 0, folder: Swift.String = "", stale: Bool? = false) {
         self.folder = folder
+        self.stale = stale
         self.deploys = deploys
         self.healthy = healthy
         self.refusals = refusals
@@ -65,6 +69,10 @@ final class Stand: Sendable {
         case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
         case line == "git rev-parse --short HEAD": return ok("c1\n")
         case line == "git rev-parse origin/main": return ok("c0\n")
+
+        case line.hasSuffix("package update"):
+            guard let stale else { return failed }
+            return !stale || commands.contains("rm -f .build/workspace-state.json") ? ok() : failed
 
         case line == "git add -- Package.resolved":
             // Every product's .gitignore names the file, and git refuses to stage an ignored file unless forced.
@@ -186,6 +194,24 @@ struct `Release.Server Tests` {
             #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
         }
         #expect(stand.commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/server/.build/image/product") })
+    }
+
+    @Test
+    func `an update that fails on the clone's saved workspace state runs once more without that state`() async throws {
+        let stand = Stand(stale: true)
+        _ = try await stand.release.run(stand.driver)
+        #expect(stand.commands.filter { $0.hasSuffix("package update") }.count == 2)
+        #expect(stand.directory(of: "rm -f .build/workspace-state.json") == .some("/clone"))
+        let plain = Stand()
+        _ = try await plain.release.run(plain.driver)
+        #expect(!plain.commands.contains("rm -f .build/workspace-state.json"))
+    }
+
+    @Test
+    func `an update that fails twice builds nothing`() async {
+        let stand = Stand(stale: nil)
+        await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
+        #expect(!stand.commands.contains { $0.contains(" build ") })
     }
 
     @Test
