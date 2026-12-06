@@ -116,6 +116,7 @@ final class Stand: Sendable {
         case line.hasPrefix("git diff"): return ok()
         case line.hasSuffix("sdk list"): return ok("the-sdk\n")
         case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
+
         case line.hasPrefix("docker exec"):
             let count = created.withLock { count in
                 count += 1
@@ -125,6 +126,7 @@ final class Stand: Sendable {
 
         case line.hasPrefix("docker port"):
             return image.published ? ok("127.0.0.1:4000\n[::1]:4000\n") : .init(status: 1, output: "", error: "no public port '8080/tcp' published\n")
+
         case line.hasPrefix("docker inspect --format {{.State.Running}}"): return ok(image.running ? "true\n" : "false\n")
         case line.hasPrefix("docker logs"): return .init(status: 0, output: "", error: "Fatal error: the stack ended\n")
 
