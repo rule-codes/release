@@ -103,7 +103,7 @@ final class Stand: Sendable {
 
         case line.hasSuffix("package update"):
             guard let stale else { return failed }
-            return !stale || commands.contains("rm -f .build/workspace-state.json") ? ok() : failed
+            return !stale || commands.contains("rm -f .build/workspace-state.json Package.resolved") ? ok() : failed
 
         case line == "git add -- Package.resolved":
             // Every product's .gitignore names the file, and git refuses to stage an ignored file unless forced.
@@ -253,14 +253,14 @@ struct `Release.Server Tests` {
     }
 
     @Test
-    func `an update that fails on the clone's saved workspace state runs once more without that state`() async throws {
+    func `an update that fails on the clone's saved workspace state or pins runs once more without them`() async throws {
         let stand = Stand(stale: true)
         _ = try await stand.release.run(stand.driver)
         #expect(stand.commands.filter { $0.hasSuffix("package update") }.count == 2)
-        #expect(stand.directory(of: "rm -f .build/workspace-state.json") == .some("/clone"))
+        #expect(stand.directory(of: "rm -f .build/workspace-state.json Package.resolved") == .some("/clone"))
         let plain = Stand()
         _ = try await plain.release.run(plain.driver)
-        #expect(!plain.commands.contains("rm -f .build/workspace-state.json"))
+        #expect(!plain.commands.contains("rm -f .build/workspace-state.json Package.resolved"))
     }
 
     @Test

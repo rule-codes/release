@@ -104,10 +104,10 @@ extension Release.Server {
 
         var updated = run(swift + ["package", "update"], in: package)
         if updated.status != 0 {
-            // WHY: SwiftPM checks the manifest against the revisions its saved workspace state holds before it
-            // fetches newer ones, so a trait that a dependency gained since the last release fails the update. An
-            // update takes every dependency to its latest, so the saved state holds nothing it needs.
-            _ = run(["rm", "-f", ".build/workspace-state.json"], in: package)
+            // WHY: SwiftPM checks the manifest against the revisions its saved workspace state and the committed
+            // pins hold before it fetches newer ones, so a trait that a dependency gained since the last release
+            // fails the update. An update takes every dependency to its latest, so neither holds anything it needs.
+            _ = run(["rm", "-f", ".build/workspace-state.json", "Package.resolved"], in: package)
             updated = run(swift + ["package", "update"], in: package)
         }
         guard updated.status == 0 else { throw .unresolved(updated.error) }
