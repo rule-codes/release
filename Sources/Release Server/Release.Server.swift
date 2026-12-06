@@ -145,12 +145,6 @@ extension Release.Server {
 
         if let check {
             try await check.run(tag, platform: platform, name: "\(product)-\(short)", driver)
-        } else if driver.exists(package + "/stack.sh") {
-            // WHY: a server that has not yet given its check as values keeps the check it has; this goes once
-            // every server gives them (rule-codes/release#2).
-            let checked = run(["./stack.sh", tag], in: package)
-            driver.log(Self.trimmed(checked.output))
-            guard checked.status == 0 else { throw .unchecked(Self.tail(checked)) }
         }
 
         let pushed = run(["docker", "push", "--quiet", tag])

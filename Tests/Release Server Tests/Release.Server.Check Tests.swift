@@ -133,17 +133,10 @@ struct `Release.Server.Check Tests` {
     }
 
     @Test
-    func `a server that gives its values is checked with them, not with a stack.sh beside its package`() async throws {
-        let stand = Stand(checks: false, values: .values, image: .init(answers: ["/unserved": "404"]))
-        _ = try await stand.release.run(stand.driver)
-        #expect(!stand.commands.contains { $0.hasPrefix("./stack.sh") })
-    }
-
-    @Test
-    func `a server that gives no values and has no stack.sh starts nothing before the push`() async throws {
+    func `a server that gives no values starts nothing before the push`() async throws {
         let stand = Stand()
         _ = try await stand.release.run(stand.driver)
-        #expect(!stand.commands.contains { $0.hasPrefix("docker run") || $0.hasPrefix("docker network") || $0.hasPrefix("./stack.sh") })
+        #expect(!stand.commands.contains { $0.hasPrefix("docker run") || $0.hasPrefix("docker network") })
     }
 
     @Test

@@ -8,7 +8,6 @@ final class Stand: Sendable {
     let deploys: Bool
     let healthy: Bool
     let runs: Bool
-    let checks: Bool?
     /// How many health checks fail before the address answers, as while a new domain's certificate is issued.
     let refusals: Int
     let checked = Mutex(0)
@@ -45,7 +44,6 @@ final class Stand: Sendable {
         deploys: Bool = true,
         healthy: Bool = true,
         runs: Bool = true,
-        checks: Bool? = nil,
         refusals: Int = 0,
         folder: Swift.String = "",
         stale: Bool? = false,
@@ -60,7 +58,6 @@ final class Stand: Sendable {
         self.healthy = healthy
         self.refusals = refusals
         self.runs = runs
-        self.checks = checks
     }
 
     var release: Release.Server {
@@ -82,7 +79,7 @@ final class Stand: Sendable {
     var driver: Release.Server.Driver {
         Release.Server.Driver(
             run: { arguments, directory in self.run(arguments, directory) },
-            exists: { path in path == "/clone/.git" || (path == self.package + "/stack.sh" && self.checks != nil) },
+            exists: { path in path == "/clone/.git" },
             read: { path in path == "/home/deploy/Dockerfile" ? "FROM ghcr.io/owner/product@sha256:old\n" : nil },
             pause: { _ in },
             log: { line in self.logged.withLock { $0.append(line) } },
@@ -144,7 +141,6 @@ final class Stand: Sendable {
 
         case line.hasPrefix("docker inspect"): return ok("ghcr.io/owner/product@sha256:new\n")
         case line.hasPrefix("docker images"): return ok((1...5).map { "ghcr.io/owner/product:\($0)" }.joined(separator: "\n"))
-        case line.hasPrefix("./stack.sh"): return checks == false ? failed : ok("stack: fine")
         case line.hasPrefix("./deploy.sh"): return deploys ? ok() : failed
         case line == "clever status": return ok(runs ? "Commit: d1 (running)" : "Commit: d0")
 
@@ -233,20 +229,20 @@ struct `Release.Server Tests` {
 
     @Test
     func `an image that fails the product's check is neither pushed nor deployed`() async throws {
-        let stand = Stand(checks: false)
+        let stand = Stand(values: .values)
         await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
         #expect(!stand.commands.contains { $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
     }
 
     @Test
     func `a package in a folder of its repository is resolved, built, imaged and checked there`() async throws {
-        let stand = Stand(checks: true, folder: "server")
+        let stand = Stand(folder: "server", values: .values, image: .init(answers: ["/unserved": "404"]))
         let outcome = try await stand.release.run(stand.driver)
         #expect(outcome.recorded)
         for prefix in [
             "/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "git diff --cached --quiet -- Package.resolved",
             "git commit --quiet -m Resolve every dependency", "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product",
-            "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --show-bin-path", "docker build", "./stack.sh",
+            "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --show-bin-path", "docker build",
         ] {
             #expect(stand.directory(of: prefix) == .some("/clone/server"), "\(prefix)")
         }
@@ -276,9 +272,9 @@ struct `Release.Server Tests` {
 
     @Test
     func `a package at the repository's root is resolved, built and imaged at the clone's root`() async throws {
-        let stand = Stand(checks: true)
+        let stand = Stand()
         _ = try await stand.release.run(stand.driver)
-        for prefix in ["/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "docker build", "./stack.sh"] {
+        for prefix in ["/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "docker build"] {
             #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
         }
     }
