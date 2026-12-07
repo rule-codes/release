@@ -1,1 +1,3 @@
-@_exported public import Release
+#if Server
+    @_exported public import Release
+#endif

@@ -17,21 +17,31 @@ let package = Package(
         .library(name: "Release Command", targets: ["Release Command"]),
     ],
     traits: [
-        .trait(name: "Command", description: "Release Command: a release's command line, run from its owner's executable in one call")
+        .trait(name: "Server", description: "Release Server: a server's release, over a process and a file system it is handed"),
+        .trait(
+            name: "Command",
+            description: "Release Command: a release's command line, run from its owner's executable in one call",
+            enabledTraits: ["Server"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/rule-codes/command", branch: "main"),
         .package(url: "https://github.com/rule-codes/environment", branch: "main"),
-        .package(url: "https://github.com/rule-codes/file-system", branch: "main"),
+        .package(url: "https://github.com/rule-codes/file-system", branch: "main", traits: ["Interface"]),
         .package(url: "https://github.com/rule-codes/path", branch: "main"),
-        .package(url: "https://github.com/rule-codes/process", branch: "main"),
+        .package(url: "https://github.com/rule-codes/process", branch: "main", traits: ["Interface"]),
     ],
     targets: [
         .target(name: "Release"),
         .target(
             name: "Release Server",
             dependencies: [
-                .target(name: "Release")
+                .target(name: "Release"),
+                .product(name: "File System", package: "file-system"),
+                .product(name: "File System Interface", package: "file-system"),
+                .product(name: "Path", package: "path"),
+                .product(name: "Process", package: "process"),
+                .product(name: "Process Interface", package: "process"),
             ]
         ),
         .target(
@@ -42,14 +52,21 @@ let package = Package(
                 .product(name: "Command", package: "command"),
                 .product(name: "Environment", package: "environment"),
                 .product(name: "File System", package: "file-system"),
+                .product(name: "File System Interface", package: "file-system"),
                 .product(name: "Path", package: "path"),
                 .product(name: "Process", package: "process"),
+                .product(name: "Process Interface", package: "process"),
             ]
         ),
         .testTarget(
             name: "Release Server Tests",
             dependencies: [
-                .target(name: "Release Server")
+                .target(name: "Release Server"),
+                .product(name: "File System", package: "file-system"),
+                .product(name: "File System Interface", package: "file-system"),
+                .product(name: "Path", package: "path"),
+                .product(name: "Process", package: "process"),
+                .product(name: "Process Interface", package: "process"),
             ]
         ),
         .testTarget(

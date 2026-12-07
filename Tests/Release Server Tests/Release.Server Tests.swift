@@ -1,298 +1,315 @@
-import Synchronization
-import Testing
-@testable import Release_Server
+#if Server
+    import File_System
+    import File_System_Interface
+    import Path
+    import Process
+    import Process_Interface
+    import Synchronization
+    import Testing
+    @testable import Release_Server
 
-/// A release against stand-ins for git, swift, docker, clever and curl, and for the files it looks at.
-final class Stand: Sendable {
-    let ran = Mutex<[Swift.String]>([])
-    let deploys: Bool
-    let healthy: Bool
-    let runs: Bool
-    /// How many health checks fail before the address answers, as while a new domain's certificate is issued.
-    let refusals: Int
-    let checked = Mutex(0)
-    /// The folder of the product's package inside its repository; empty for the root.
-    let folder: Swift.String
-    /// Whether the clone's saved workspace state holds revisions the manifest no longer fits, so an update fails
-    /// until that state is removed; nil when no update ever succeeds.
-    let stale: Bool?
-    /// Each command with the directory it ran in.
-    let places = Mutex<[(line: Swift.String, directory: Swift.String?)]>([])
-    /// The check the server gives as values, or nil when it gives none.
-    let values: Release.Server.Check?
-    /// What the image under check does: how it answers, and when.
-    let image: Image
-    let created = Mutex(0)
-    let asked = Mutex(0)
-    let logged = Mutex<[Swift.String]>([])
+    /// A release against stand-ins for git, swift, docker, clever and curl, and for the files it looks at.
+    final class Stand: Sendable {
+        let ran = Mutex<[Swift.String]>([])
+        let deploys: Bool
+        let healthy: Bool
+        let runs: Bool
+        /// How many health checks fail before the address answers, as while a new domain's certificate is issued.
+        let refusals: Int
+        let checked = Mutex(0)
+        /// The folder of the product's package inside its repository; empty for the root.
+        let folder: Swift.String
+        /// Whether the clone's saved workspace state holds revisions the manifest no longer fits, so an update fails
+        /// until that state is removed; nil when no update ever succeeds.
+        let stale: Bool?
+        /// Each command with the directory it ran in.
+        let places = Mutex<[(line: Swift.String, directory: Swift.String?)]>([])
+        /// The check the server gives as values, or nil when it gives none.
+        let values: Release.Server.Check?
+        /// What the image under check does: how it answers, and when.
+        let image: Image
+        let created = Mutex(0)
+        let asked = Mutex(0)
+        let logged = Mutex<[Swift.String]>([])
 
-    /// An image under check, as its stand-in answers.
-    struct Image: Sendable {
-        /// The status of each path the image is asked; a path not named answers 200.
-        var answers: [Swift.String: Swift.String] = [:]
-        /// How many times the database cannot be created before PostgreSQL is up.
-        var creations = 0
-        /// How many times the health path fails before the server is ready.
-        var waits = 0
-        /// Whether the server's container still runs.
-        var running = true
-        /// Whether Docker still knows the server's published port; a container that stopped has none.
-        var published = true
-    }
+        /// An image under check, as its stand-in answers.
+        struct Image: Sendable {
+            /// The status of each path the image is asked; a path not named answers 200.
+            var answers: [Swift.String: Swift.String] = [:]
+            /// How many times the database cannot be created before PostgreSQL is up.
+            var creations = 0
+            /// How many times the health path fails before the server is ready.
+            var waits = 0
+            /// Whether the server's container still runs.
+            var running = true
+            /// Whether Docker still knows the server's published port; a container that stopped has none.
+            var published = true
+        }
 
-    init(
-        deploys: Bool = true,
-        healthy: Bool = true,
-        runs: Bool = true,
-        refusals: Int = 0,
-        folder: Swift.String = "",
-        stale: Bool? = false,
-        values: Release.Server.Check? = nil,
-        image: Image = Image()
-    ) {
-        self.values = values
-        self.image = image
-        self.folder = folder
-        self.stale = stale
-        self.deploys = deploys
-        self.healthy = healthy
-        self.refusals = refusals
-        self.runs = runs
-    }
+        init(
+            deploys: Bool = true,
+            healthy: Bool = true,
+            runs: Bool = true,
+            refusals: Int = 0,
+            folder: Swift.String = "",
+            stale: Bool? = false,
+            values: Release.Server.Check? = nil,
+            image: Image = Image()
+        ) {
+            self.values = values
+            self.image = image
+            self.folder = folder
+            self.stale = stale
+            self.deploys = deploys
+            self.healthy = healthy
+            self.refusals = refusals
+            self.runs = runs
+        }
 
-    var release: Release.Server {
-        Release.Server(
-            product: "product",
-            repository: "https://example.com/product.git",
-            image: "ghcr.io/owner/product",
-            deploy: "deploy",
-            health: "https://example.com/health",
-            toolchain: .init(version: "6.4.2", sdk: "the-sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc"),
-            folder: folder,
-            check: values
-        )
-    }
+        var release: Release.Server {
+            Release.Server(
+                product: "product",
+                repository: "https://example.com/product.git",
+                image: "ghcr.io/owner/product",
+                deploy: "deploy",
+                health: "https://example.com/health",
+                toolchain: .init(version: "6.4.2", sdk: "the-sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc"),
+                folder: folder,
+                check: values
+            )
+        }
 
-    /// Where the product's package is in the clone.
-    var package: Swift.String { folder.isEmpty ? "/clone" : "/clone/" + folder }
+        /// Where the product's package is in the clone.
+        var package: Swift.String { folder.isEmpty ? "/clone" : "/clone/" + folder }
 
-    var driver: Release.Server.Driver {
-        Release.Server.Driver(
-            run: { arguments, directory in self.run(arguments, directory) },
-            exists: { path in path == "/clone/.git" },
-            read: { path in path == "/home/deploy/Dockerfile" ? "FROM ghcr.io/owner/product@sha256:old\n" : nil },
-            pause: { _ in },
-            log: { line in self.logged.withLock { $0.append(line) } },
-            home: "/home",
-            clone: "/clone",
-            swift: "/toolchain/usr/bin/swift"
-        )
-    }
+        var driver: Release.Server.Driver {
+            Release.Server.Driver(
+                running: Process.Running { input throws(Process.Error) in
+                    let made = self.run(input.configuration.arguments, input.configuration.directory.map { Swift.String($0) })
+                    return Process.Output(status: .exited(code: made.status), stdout: Array(made.output.utf8), stderr: Array(made.error.utf8))
+                },
+                reading: File.System.Reading(
+                    exists: { input in input.path == "/clone/.git" },
+                    info: { _ throws(Kernel.File.Stats.Error) in throw .handle(.invalid) },
+                    bytes: { input throws(File.System.Read.Full.Error) in
+                        guard input.path == "/home/deploy/Dockerfile" else { throw .isDirectory(input.path) }
+                        return Array("FROM ghcr.io/owner/product@sha256:old\n".utf8).map(Byte.init(bitPattern:))
+                    },
+                    list: { input throws(File.Directory.Contents.Error) in throw .pathNotFound(input.directory.path) }
+                ),
+                pause: { _ in },
+                log: { line in self.logged.withLock { $0.append(line) } },
+                home: "/home",
+                clone: "/clone",
+                swift: "/toolchain/usr/bin/swift"
+            )
+        }
 
-    func run(_ arguments: [Swift.String], _ directory: Swift.String?) -> Release.Server.Output {
-        let line = arguments.filter { !$0.hasPrefix("HOME=") && !$0.hasPrefix("PATH=") && $0 != "env" && $0 != "-i" }.joined(separator: " ")
-        let inDeploy = directory == "/home/deploy"
-        ran.withLock { $0.append((inDeploy ? "deploy: " : "") + line) }
-        places.withLock { $0.append((line, directory)) }
-        func ok(_ output: Swift.String = "") -> Release.Server.Output { .init(status: 0, output: output, error: "") }
-        let failed = Release.Server.Output(status: 1, output: "", error: "failed")
-        switch true {
-        case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
-        case line == "git rev-parse --short HEAD": return ok("c1\n")
-        case line == "git rev-parse origin/main": return ok("c0\n")
+        func run(_ arguments: [Swift.String], _ directory: Swift.String?) -> Release.Server.Output {
+            let line = arguments.filter { !$0.hasPrefix("HOME=") && !$0.hasPrefix("PATH=") && $0 != "env" && $0 != "-i" }.joined(separator: " ")
+            let inDeploy = directory == "/home/deploy"
+            ran.withLock { $0.append((inDeploy ? "deploy: " : "") + line) }
+            places.withLock { $0.append((line, directory)) }
+            func ok(_ output: Swift.String = "") -> Release.Server.Output { .init(status: 0, output: output, error: "") }
+            let failed = Release.Server.Output(status: 1, output: "", error: "failed")
+            switch true {
+            case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
+            case line == "git rev-parse --short HEAD": return ok("c1\n")
+            case line == "git rev-parse origin/main": return ok("c0\n")
 
-        case line.hasSuffix("package update"):
-            guard let stale else { return failed }
-            return !stale || commands.contains("rm -f .build/workspace-state.json Package.resolved") ? ok() : failed
+            case line.hasSuffix("package update"):
+                guard let stale else { return failed }
+                return !stale || commands.contains("rm -f .build/workspace-state.json Package.resolved") ? ok() : failed
 
-        case line == "git add -- Package.resolved":
-            // Every product's .gitignore names the file, and git refuses to stage an ignored file unless forced.
-            return .init(status: 1, output: "", error: "The following paths are ignored by one of your .gitignore files")
+            case line == "git add -- Package.resolved":
+                // Every product's .gitignore names the file, and git refuses to stage an ignored file unless forced.
+                return .init(status: 1, output: "", error: "The following paths are ignored by one of your .gitignore files")
 
-        case line == "git diff --cached --quiet -- Package.resolved":
-            // The resolution is new, as on a product's first release: only staged does git see it.
-            return commands.contains("git add --force -- Package.resolved") ? failed : ok()
+            case line == "git diff --cached --quiet -- Package.resolved":
+                // The resolution is new, as on a product's first release: only staged does git see it.
+                return commands.contains("git add --force -- Package.resolved") ? failed : ok()
 
-        case line.hasPrefix("git diff"): return ok()
-        case line.hasSuffix("sdk list"): return ok("the-sdk\n")
-        case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
+            case line.hasPrefix("git diff"): return ok()
+            case line.hasSuffix("sdk list"): return ok("the-sdk\n")
+            case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
 
-        case line.hasPrefix("docker exec"):
-            let count = created.withLock { count in
-                count += 1
-                return count
+            case line.hasPrefix("docker exec"):
+                let count = created.withLock { count in
+                    count += 1
+                    return count
+                }
+                return count > image.creations ? ok() : failed
+
+            case line.hasPrefix("docker port"):
+                return image.published ? ok("127.0.0.1:4000\n[::1]:4000\n") : .init(status: 1, output: "", error: "no public port '8080/tcp' published\n")
+
+            case line.hasPrefix("docker inspect --format {{.State.Running}}"): return ok(image.running ? "true\n" : "false\n")
+            case line.hasPrefix("docker logs"): return .init(status: 0, output: "", error: "Fatal error: the stack ended\n")
+
+            case line.hasPrefix("curl") && line.contains("--write-out"):
+                let path = Swift.String((arguments.last ?? "").dropFirst("http://127.0.0.1:4000".count))
+                return ok(image.answers[path] ?? "200")
+
+            case line.hasPrefix("curl") && line.contains("http://127.0.0.1:4000"):
+                let count = asked.withLock { count in
+                    count += 1
+                    return count
+                }
+                return image.running && count > image.waits ? ok() : failed
+
+            case line.hasPrefix("docker inspect"): return ok("ghcr.io/owner/product@sha256:new\n")
+            case line.hasPrefix("docker images"): return ok((1...5).map { "ghcr.io/owner/product:\($0)" }.joined(separator: "\n"))
+            case line.hasPrefix("./deploy.sh"): return deploys ? ok() : failed
+            case line == "clever status": return ok(runs ? "Commit: d1 (running)" : "Commit: d0")
+
+            case line.hasPrefix("curl"):
+                let count = checked.withLock { count in
+                    count += 1
+                    return count
+                }
+                return healthy && count > refusals ? ok() : failed
+
+            default: return ok()
             }
-            return count > image.creations ? ok() : failed
+        }
 
-        case line.hasPrefix("docker port"):
-            return image.published ? ok("127.0.0.1:4000\n[::1]:4000\n") : .init(status: 1, output: "", error: "no public port '8080/tcp' published\n")
+        var commands: [Swift.String] { ran.withLock { $0 } }
 
-        case line.hasPrefix("docker inspect --format {{.State.Running}}"): return ok(image.running ? "true\n" : "false\n")
-        case line.hasPrefix("docker logs"): return .init(status: 0, output: "", error: "Fatal error: the stack ended\n")
+        /// What the release said it did.
+        var logs: [Swift.String] { logged.withLock { $0 } }
 
-        case line.hasPrefix("curl") && line.contains("--write-out"):
-            let path = Swift.String((arguments.last ?? "").dropFirst("http://127.0.0.1:4000".count))
-            return ok(image.answers[path] ?? "200")
+        /// The directory the first command that starts with `prefix` ran in.
+        func directory(of prefix: Swift.String) -> Swift.String?? {
+            places.withLock { $0.first { $0.line.hasPrefix(prefix) }.map(\.directory) }
+        }
+    }
 
-        case line.hasPrefix("curl") && line.contains("http://127.0.0.1:4000"):
-            let count = asked.withLock { count in
-                count += 1
-                return count
+    @Suite
+    struct `Release.Server Tests` {
+        @Test
+        func `a healthy release ships its resolution, pushes it to main, and keeps three images`() async throws {
+            let stand = Stand()
+            let outcome = try await stand.release.run(stand.driver)
+            #expect(outcome == Release.Server.Outcome(commit: "c1", image: "ghcr.io/owner/product@sha256:new", previous: "ghcr.io/owner/product@sha256:old", recorded: true))
+            let commands = stand.commands
+            #expect(!commands.contains { $0.hasPrefix("git clone") })
+            #expect(commands.contains { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
+            #expect(commands.contains("/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product --force-resolved-versions"))
+            #expect(commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/.build/image/product") })
+            #expect(commands.contains("deploy: ./deploy.sh ghcr.io/owner/product@sha256:new"))
+            #expect(commands.contains("git push --quiet origin c1:refs/heads/main"))
+            #expect(commands.filter { $0.hasPrefix("docker rmi") } == ["docker rmi ghcr.io/owner/product:4", "docker rmi ghcr.io/owner/product:5"])
+        }
+
+        @Test
+        func `a resolution main has never held is staged and committed, though .gitignore names it`() async throws {
+            let stand = Stand()
+            _ = try await stand.release.run(stand.driver)
+            let commands = stand.commands
+            let added = try #require(commands.firstIndex(of: "git add --force -- Package.resolved"))
+            let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
+            #expect(added < committed)
+        }
+
+        @Test
+        func `an unhealthy release stays deployed, is never put back, and its resolution never reaches main`() async throws {
+            let stand = Stand(healthy: false)
+            await #expect(throws: Release.Server.Failure.unhealthy(image: "ghcr.io/owner/product@sha256:new", previous: "ghcr.io/owner/product@sha256:old")) {
+                try await stand.release.run(stand.driver)
             }
-            return image.running && count > image.waits ? ok() : failed
+            let commands = stand.commands
+            #expect(commands.filter { $0.contains("deploy.sh") }.count == 1)
+            #expect(!commands.contains { $0.hasPrefix("git push") })
+        }
 
-        case line.hasPrefix("docker inspect"): return ok("ghcr.io/owner/product@sha256:new\n")
-        case line.hasPrefix("docker images"): return ok((1...5).map { "ghcr.io/owner/product:\($0)" }.joined(separator: "\n"))
-        case line.hasPrefix("./deploy.sh"): return deploys ? ok() : failed
-        case line == "clever status": return ok(runs ? "Commit: d1 (running)" : "Commit: d0")
+        @Test
+        func `a deploy command that fails while Clever runs the deployment healthily is kept`() async throws {
+            let stand = Stand(deploys: false)
+            let outcome = try await stand.release.run(stand.driver)
+            #expect(outcome.recorded)
+            #expect(stand.commands.contains("deploy: clever status"))
+        }
 
-        case line.hasPrefix("curl"):
-            let count = checked.withLock { count in
-                count += 1
-                return count
+        @Test
+        func `a health address that answers only minutes after the deploy is waited for`() async throws {
+            let stand = Stand(refusals: 5)
+            let outcome = try await stand.release.run(stand.driver)
+            #expect(outcome.recorded)
+            #expect(stand.commands.filter { $0.hasPrefix("curl") }.count == 6)
+        }
+
+        @Test
+        func `a deployment Clever never runs fails the release`() async throws {
+            let stand = Stand(deploys: false, runs: false)
+            await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
+            #expect(stand.commands.filter { $0 == "deploy: clever status" }.count > Release.Server.attempts)
+        }
+
+        @Test
+        func `an image that fails the product's check is neither pushed nor deployed`() async throws {
+            let stand = Stand(values: .values)
+            await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
+            #expect(!stand.commands.contains { $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
+        }
+
+        @Test
+        func `a package in a folder of its repository is resolved, built, imaged and checked there`() async throws {
+            let stand = Stand(folder: "server", values: .values, image: .init(answers: ["/unserved": "404"]))
+            let outcome = try await stand.release.run(stand.driver)
+            #expect(outcome.recorded)
+            for prefix in [
+                "/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "git diff --cached --quiet -- Package.resolved",
+                "git commit --quiet -m Resolve every dependency", "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product",
+                "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --show-bin-path", "docker build",
+            ] {
+                #expect(stand.directory(of: prefix) == .some("/clone/server"), "\(prefix)")
             }
-            return healthy && count > refusals ? ok() : failed
+            for prefix in ["git fetch", "git checkout", "git rev-parse HEAD", "git push"] {
+                #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
+            }
+            #expect(stand.commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/server/.build/image/product") })
+        }
 
-        default: return ok()
+        @Test
+        func `an update that fails on the clone's saved workspace state or pins runs once more without them`() async throws {
+            let stand = Stand(stale: true)
+            _ = try await stand.release.run(stand.driver)
+            #expect(stand.commands.filter { $0.hasSuffix("package update") }.count == 2)
+            #expect(stand.directory(of: "rm -f .build/workspace-state.json Package.resolved") == .some("/clone"))
+            let plain = Stand()
+            _ = try await plain.release.run(plain.driver)
+            #expect(!plain.commands.contains("rm -f .build/workspace-state.json Package.resolved"))
+        }
+
+        @Test
+        func `an update that fails twice builds nothing`() async {
+            let stand = Stand(stale: nil)
+            await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
+            #expect(!stand.commands.contains { $0.contains(" build ") })
+        }
+
+        @Test
+        func `a package at the repository's root is resolved, built and imaged at the clone's root`() async throws {
+            let stand = Stand()
+            _ = try await stand.release.run(stand.driver)
+            for prefix in ["/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "docker build"] {
+                #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
+            }
+        }
+
+        @Test
+        func `a failed build's report names the compiler's errors, though its warnings came after them`() {
+            let warnings = Swift.Array(repeating: "warning: caching needs explicit modules", count: 30).joined(separator: "\n")
+            let output = Release.Server.Output(status: 1, output: "a.swift:3:1: error: no such module 'X'\n[9 / 10] Compiling", error: warnings + "\nerror: Build failed")
+            let report = Release.Server.tail(output)
+            #expect(report.hasPrefix("a.swift:3:1: error: no such module 'X'\nerror: Build failed"))
+            #expect(report.split(separator: "\n").filter { $0 == "error: Build failed" }.count == 1)
+        }
+
+        @Test
+        func `a toolchain found on the path strips with the llvm-objcopy on the path`() async throws {
+            #expect(Release.Server.objcopy(beside: "swift") == "llvm-objcopy")
+            #expect(Release.Server.objcopy(beside: "/usr/bin/swift") == "/usr/bin/llvm-objcopy")
         }
     }
-
-    var commands: [Swift.String] { ran.withLock { $0 } }
-
-    /// What the release said it did.
-    var logs: [Swift.String] { logged.withLock { $0 } }
-
-    /// The directory the first command that starts with `prefix` ran in.
-    func directory(of prefix: Swift.String) -> Swift.String?? {
-        places.withLock { $0.first { $0.line.hasPrefix(prefix) }.map(\.directory) }
-    }
-}
-
-@Suite
-struct `Release.Server Tests` {
-    @Test
-    func `a healthy release ships its resolution, pushes it to main, and keeps three images`() async throws {
-        let stand = Stand()
-        let outcome = try await stand.release.run(stand.driver)
-        #expect(outcome == Release.Server.Outcome(commit: "c1", image: "ghcr.io/owner/product@sha256:new", previous: "ghcr.io/owner/product@sha256:old", recorded: true))
-        let commands = stand.commands
-        #expect(!commands.contains { $0.hasPrefix("git clone") })
-        #expect(commands.contains { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
-        #expect(commands.contains("/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product --force-resolved-versions"))
-        #expect(commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/.build/image/product") })
-        #expect(commands.contains("deploy: ./deploy.sh ghcr.io/owner/product@sha256:new"))
-        #expect(commands.contains("git push --quiet origin c1:refs/heads/main"))
-        #expect(commands.filter { $0.hasPrefix("docker rmi") } == ["docker rmi ghcr.io/owner/product:4", "docker rmi ghcr.io/owner/product:5"])
-    }
-
-    @Test
-    func `a resolution main has never held is staged and committed, though .gitignore names it`() async throws {
-        let stand = Stand()
-        _ = try await stand.release.run(stand.driver)
-        let commands = stand.commands
-        let added = try #require(commands.firstIndex(of: "git add --force -- Package.resolved"))
-        let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
-        #expect(added < committed)
-    }
-
-    @Test
-    func `an unhealthy release stays deployed, is never put back, and its resolution never reaches main`() async throws {
-        let stand = Stand(healthy: false)
-        await #expect(throws: Release.Server.Failure.unhealthy(image: "ghcr.io/owner/product@sha256:new", previous: "ghcr.io/owner/product@sha256:old")) {
-            try await stand.release.run(stand.driver)
-        }
-        let commands = stand.commands
-        #expect(commands.filter { $0.contains("deploy.sh") }.count == 1)
-        #expect(!commands.contains { $0.hasPrefix("git push") })
-    }
-
-    @Test
-    func `a deploy command that fails while Clever runs the deployment healthily is kept`() async throws {
-        let stand = Stand(deploys: false)
-        let outcome = try await stand.release.run(stand.driver)
-        #expect(outcome.recorded)
-        #expect(stand.commands.contains("deploy: clever status"))
-    }
-
-    @Test
-    func `a health address that answers only minutes after the deploy is waited for`() async throws {
-        let stand = Stand(refusals: 5)
-        let outcome = try await stand.release.run(stand.driver)
-        #expect(outcome.recorded)
-        #expect(stand.commands.filter { $0.hasPrefix("curl") }.count == 6)
-    }
-
-    @Test
-    func `a deployment Clever never runs fails the release`() async throws {
-        let stand = Stand(deploys: false, runs: false)
-        await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
-        #expect(stand.commands.filter { $0 == "deploy: clever status" }.count > Release.Server.attempts)
-    }
-
-    @Test
-    func `an image that fails the product's check is neither pushed nor deployed`() async throws {
-        let stand = Stand(values: .values)
-        await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
-        #expect(!stand.commands.contains { $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
-    }
-
-    @Test
-    func `a package in a folder of its repository is resolved, built, imaged and checked there`() async throws {
-        let stand = Stand(folder: "server", values: .values, image: .init(answers: ["/unserved": "404"]))
-        let outcome = try await stand.release.run(stand.driver)
-        #expect(outcome.recorded)
-        for prefix in [
-            "/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "git diff --cached --quiet -- Package.resolved",
-            "git commit --quiet -m Resolve every dependency", "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product",
-            "/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --show-bin-path", "docker build",
-        ] {
-            #expect(stand.directory(of: prefix) == .some("/clone/server"), "\(prefix)")
-        }
-        for prefix in ["git fetch", "git checkout", "git rev-parse HEAD", "git push"] {
-            #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
-        }
-        #expect(stand.commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/server/.build/image/product") })
-    }
-
-    @Test
-    func `an update that fails on the clone's saved workspace state or pins runs once more without them`() async throws {
-        let stand = Stand(stale: true)
-        _ = try await stand.release.run(stand.driver)
-        #expect(stand.commands.filter { $0.hasSuffix("package update") }.count == 2)
-        #expect(stand.directory(of: "rm -f .build/workspace-state.json Package.resolved") == .some("/clone"))
-        let plain = Stand()
-        _ = try await plain.release.run(plain.driver)
-        #expect(!plain.commands.contains("rm -f .build/workspace-state.json Package.resolved"))
-    }
-
-    @Test
-    func `an update that fails twice builds nothing`() async {
-        let stand = Stand(stale: nil)
-        await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
-        #expect(!stand.commands.contains { $0.contains(" build ") })
-    }
-
-    @Test
-    func `a package at the repository's root is resolved, built and imaged at the clone's root`() async throws {
-        let stand = Stand()
-        _ = try await stand.release.run(stand.driver)
-        for prefix in ["/toolchain/usr/bin/swift package update", "git add --force -- Package.resolved", "docker build"] {
-            #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
-        }
-    }
-
-    @Test
-    func `a failed build's report names the compiler's errors, though its warnings came after them`() {
-        let warnings = Swift.Array(repeating: "warning: caching needs explicit modules", count: 30).joined(separator: "\n")
-        let output = Release.Server.Output(status: 1, output: "a.swift:3:1: error: no such module 'X'\n[9 / 10] Compiling", error: warnings + "\nerror: Build failed")
-        let report = Release.Server.tail(output)
-        #expect(report.hasPrefix("a.swift:3:1: error: no such module 'X'\nerror: Build failed"))
-        #expect(report.split(separator: "\n").filter { $0 == "error: Build failed" }.count == 1)
-    }
-
-    @Test
-    func `a toolchain found on the path strips with the llvm-objcopy on the path`() async throws {
-        #expect(Release.Server.objcopy(beside: "swift") == "llvm-objcopy")
-        #expect(Release.Server.objcopy(beside: "/usr/bin/swift") == "/usr/bin/llvm-objcopy")
-    }
-}
+#endif

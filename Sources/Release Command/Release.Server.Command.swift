@@ -3,8 +3,10 @@
     public import Release_Server
     import Environment
     import File_System
+    import File_System_Interface
     import Path
     import Process
+    import Process_Interface
 
     extension Release.Server {
         /// A server's release command: the executable a server releases itself with calls `main(arguments:_:)`
@@ -74,9 +76,8 @@
             clock: Waiting
         ) -> Release.Server.Driver where Waiting.Duration == Swift.Duration {
             Release.Server.Driver(
-                run: Release.Server.Command.run,
-                exists: Release.Server.Command.exists,
-                read: Release.Server.Command.read,
+                running: .spawn,
+                reading: .system,
                 pause: { seconds in
                     // swift-linter:disable:next try optional
                     // REASON: a clock's sleep throws untyped, and a cancelled wait only ends the pause early; the release then asks Clever again.
@@ -153,56 +154,11 @@
         public mutating func run() async throws(Command::Command.Error) {}
     }
     extension Release.Server.Command {
-        /// Runs a command through `/usr/bin/env`, so its name is looked up on the path, capturing what it writes.
-        @Sendable static func run(_ arguments: [Swift.String], _ directory: Swift.String?) -> Release.Server.Output {
-            let name = arguments.first ?? ""
-            var working: Path::Path?
-            if let directory {
-                do throws(Path::Path.Error) {
-                    working = try Path::Path(validating: directory)
-                } catch {
-                    return .init(status: 127, output: "", error: "\(name): \(error)")
-                }
-            }
-            let configuration = Process.Spawn.Configuration(
-                executable: "/usr/bin/env",
-                arguments: arguments,
-                stdout: .pipe,
-                stderr: .pipe,
-                directory: working
-            )
-            let output: Process.Output
-            do throws(Process.Error) {
-                output = try Process.Spawn.run(configuration)
-            } catch {
-                return .init(status: 127, output: "", error: "\(name): \(error)")
-            }
-            let status: Int32 =
-                switch output.status {
-                case .exited(let code): code
-                case .signaled(let signal), .stopped(let signal): 128 + signal
-                }
-            return .init(
-                status: status,
-                output: Swift.String(decoding: output.stdout ?? [], as: UTF8.self),
-                error: Swift.String(decoding: output.stderr ?? [], as: UTF8.self)
-            )
-        }
-
-        @Sendable static func exists(_ path: Swift.String) -> Bool {
+        static func exists(_ path: Swift.String) -> Bool {
             do throws(Path::Path.Error) {
                 return File.System.Stat.exists(at: try File.Path(validating: path))
             } catch {
                 return false
-            }
-        }
-
-        @Sendable static func read(_ path: Swift.String) -> Swift.String? {
-            do {
-                let bytes = try File(try File.Path(validating: path)).read.bytes()
-                return Swift.String(decoding: bytes.map(\.bitPattern), as: UTF8.self)
-            } catch {
-                return nil
             }
         }
     }
