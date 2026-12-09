@@ -87,8 +87,19 @@
                 log: { print($0) },
                 home: home,
                 clone: "\(home)/Library/Caches/\(clone(of: server.repository))",
-                swift: swift(server.toolchain.version, home: home)
+                swift: swift(server.toolchain.version, home: home),
+                path: searchPath(existing: Environment.read("PATH"), home: home)
             )
+        }
+
+        public static func searchPath(existing: Swift.String?, home: Swift.String) -> Swift.String {
+            var entries = (existing ?? "").split(separator: ":").map(Swift.String.init).filter { !$0.isEmpty }
+            for directory in ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+                if !entries.contains(directory) {
+                    entries.append(directory)
+                }
+            }
+            return entries.joined(separator: ":")
         }
 
         /// The folder name of a repository's release clone: the repository's own name, as `git clone` would give it.

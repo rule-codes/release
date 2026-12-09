@@ -49,6 +49,19 @@
             #expect(reason.hasSuffix("image@sha256:old"))
         }
 
+        @Test
+        func `the live driver augments PATH with standard tool directories without duplicates`() {
+            let path = Release.Server.Command.searchPath(existing: "/usr/bin:/opt/homebrew/bin", home: "/Users/example")
+            let parts = path.split(separator: ":").map(Swift.String.init)
+            #expect(parts == ["/usr/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Users/example/.local/bin", "/bin", "/usr/sbin", "/sbin"])
+            let driver = Release.Server.Command.driver(for: server, home: "/Users/example")
+            let output = driver.run(["sh", "-c", "printf %s \"$PATH\""], nil)
+            #expect(output.status == 0)
+            let runtimeParts = output.output.split(separator: ":").map(Swift.String.init)
+            #expect(runtimeParts.contains("/usr/local/bin"))
+            #expect(runtimeParts.contains("/opt/homebrew/bin"))
+        }
+
         var server: Release.Server {
             Release.Server(
                 product: "product",

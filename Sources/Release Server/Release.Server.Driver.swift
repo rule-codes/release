@@ -30,6 +30,8 @@
             /// The `swift` executable of the release's toolchain.
             public let swift: Swift.String
 
+            public let path: Swift.String?
+
             public init(
                 running: Process.Running,
                 reading: File.System.Reading,
@@ -37,7 +39,8 @@
                 log: @escaping @Sendable (Swift.String) -> Void,
                 home: Swift.String,
                 clone: Swift.String,
-                swift: Swift.String
+                swift: Swift.String,
+                path: Swift.String? = nil
             ) {
                 self.running = running
                 self.reading = reading
@@ -46,6 +49,7 @@
                 self.home = home
                 self.clone = clone
                 self.swift = swift
+                self.path = path
             }
         }
     }
@@ -63,9 +67,15 @@
                     return .init(status: 127, output: "", error: "\(name): \(error)")
                 }
             }
+            let envArguments =
+                if let path, !path.isEmpty, arguments.first != "env" {
+                    ["PATH=\(path)"] + arguments
+                } else {
+                    arguments
+                }
             let configuration = Process.Spawn.Configuration(
                 executable: "/usr/bin/env",
-                arguments: arguments,
+                arguments: envArguments,
                 stdout: .pipe,
                 stderr: .pipe,
                 directory: working
