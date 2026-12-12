@@ -6,28 +6,19 @@
     public import Process_Interface
 
     extension Release.Server {
-        /// What a release runs with on one machine: the commands it starts, the files it looks at, how it waits, where
-        /// it says what it did, and the machine's own places.
         public struct Driver: Sendable {
-            /// Runs a program: the release starts every command through it.
             public let running: Process.Running
 
-            /// Looks at the files of the machine; the release changes none through it.
             public let reading: File.System.Reading
 
-            /// Waits the given number of seconds.
             public let pause: @Sendable (_ seconds: Int) async -> Void
 
             public let log: @Sendable (Swift.String) -> Void
 
-            /// The home folder SwiftPM and git use; the build runs with only it and a fixed path in its environment.
-            /// The deployment folder is under it.
             public let home: Swift.String
 
-            /// The clone the release builds in; it is never a working checkout.
             public let clone: Swift.String
 
-            /// The `swift` executable of the release's toolchain.
             public let swift: Swift.String
 
             public let path: Swift.String?
@@ -55,8 +46,6 @@
     }
 
     extension Release.Server.Driver {
-        /// Runs a command through `/usr/bin/env`, so its name is looked up on the path, in a directory or the current
-        /// one, capturing what it writes. A command that cannot start answers with status 127 and the reason.
         package func run(_ arguments: [Swift.String], _ directory: Swift.String?) -> Release.Server.Output {
             let name = arguments.first ?? ""
             var working: Path::Path?
@@ -98,7 +87,6 @@
             )
         }
 
-        /// Whether a file or folder is at a path.
         package func exists(_ path: Swift.String) -> Bool {
             do throws(Path::Path.Error) {
                 return reading.exists(at: try File.Path(validating: path))
@@ -107,7 +95,6 @@
             }
         }
 
-        /// A text file's contents, or nil when it cannot be read.
         package func read(_ path: Swift.String) -> Swift.String? {
             do {
                 let bytes = try reading.bytes(at: try File.Path(validating: path))

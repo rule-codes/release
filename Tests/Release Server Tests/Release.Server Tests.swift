@@ -8,41 +8,27 @@
     import Testing
     @testable import Release_Server
 
-    /// A release against stand-ins for git, swift, docker, clever and curl, and for the files it looks at.
     final class Stand: Sendable {
         let ran = Mutex<[Swift.String]>([])
         let deploys: Bool
         let healthy: Bool
         let runs: Bool
-        /// How many health checks fail before the address answers, as while a new domain's certificate is issued.
         let refusals: Int
         let checked = Mutex(0)
-        /// The folder of the product's package inside its repository; empty for the root.
         let folder: Swift.String
-        /// Whether the clone's saved workspace state holds revisions the manifest no longer fits, so an update fails
-        /// until that state is removed; nil when no update ever succeeds.
         let stale: Bool?
-        /// Each command with the directory it ran in.
         let places = Mutex<[(line: Swift.String, directory: Swift.String?)]>([])
-        /// The check the server gives as values, or nil when it gives none.
         let values: Release.Server.Check?
-        /// What the image under check does: how it answers, and when.
         let image: Image
         let created = Mutex(0)
         let asked = Mutex(0)
         let logged = Mutex<[Swift.String]>([])
 
-        /// An image under check, as its stand-in answers.
         struct Image: Sendable {
-            /// The status of each path the image is asked; a path not named answers 200.
             var answers: [Swift.String: Swift.String] = [:]
-            /// How many times the database cannot be created before PostgreSQL is up.
             var creations = 0
-            /// How many times the health path fails before the server is ready.
             var waits = 0
-            /// Whether the server's container still runs.
             var running = true
-            /// Whether Docker still knows the server's published port; a container that stopped has none.
             var published = true
         }
 
@@ -79,7 +65,6 @@
             )
         }
 
-        /// Where the product's package is in the clone.
         var package: Swift.String { folder.isEmpty ? "/clone" : "/clone/" + folder }
 
         var driver: Release.Server.Driver {
@@ -122,11 +107,9 @@
                 return !stale || commands.contains("rm -f .build/workspace-state.json Package.resolved") ? ok() : failed
 
             case line == "git add -- Package.resolved":
-                // Every product's .gitignore names the file, and git refuses to stage an ignored file unless forced.
                 return .init(status: 1, output: "", error: "The following paths are ignored by one of your .gitignore files")
 
             case line == "git diff --cached --quiet -- Package.resolved":
-                // The resolution is new, as on a product's first release: only staged does git see it.
                 return commands.contains("git add --force -- Package.resolved") ? failed : ok()
 
             case line.hasPrefix("git diff"): return ok()
@@ -175,10 +158,8 @@
 
         var commands: [Swift.String] { ran.withLock { $0 } }
 
-        /// What the release said it did.
         var logs: [Swift.String] { logged.withLock { $0 } }
 
-        /// The directory the first command that starts with `prefix` ran in.
         func directory(of prefix: Swift.String) -> Swift.String?? {
             places.withLock { $0.first { $0.line.hasPrefix(prefix) }.map(\.directory) }
         }

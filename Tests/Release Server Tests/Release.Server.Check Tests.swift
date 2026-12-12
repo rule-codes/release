@@ -3,7 +3,6 @@
     @testable import Release_Server
 
     extension Release.Server.Check {
-        /// A server's values as a server gives them: paths, a JSON-RPC post, a host it serves and one it does not.
         static let values = Release.Server.Check(
             database: "product-development",
             variable: "DATABASE_URL",
@@ -51,7 +50,6 @@
 
         @Test
         func `a request with another status than expected stops the release, names itself, and nothing is pushed`() async {
-            // The host the server does not serve answers 200, and one page ends the server, so curl has no status.
             let stand = Stand(values: .values, image: .init(answers: ["/mcp": "000"]))
             await #expect(
                 throws: Release.Server.Failure.unchecked(

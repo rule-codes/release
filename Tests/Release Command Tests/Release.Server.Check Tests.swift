@@ -4,15 +4,8 @@
     import Testing
     @testable import Release_Server
 
-    /// The check against a real image, a real PostgreSQL and a real Docker, through the live driver. It needs a
-    /// running Docker that can pull `postgres:18` and `python:3-alpine`, so it runs only when asked:
-    /// `RELEASE_CHECK_DOCKER=1 swift test --traits Command`.
     @Suite(.enabled(if: Environment.read("RELEASE_CHECK_DOCKER") != nil), .serialized)
     struct `Release.Server.Check Docker Tests` {
-        /// A server in the image, listening on the port `PORT` gives: `/health` answers 200 only when PostgreSQL
-        /// takes a connection to the database its `DATABASE_URL` names with `sslmode=disable`, `/environment` only
-        /// when `MODE` reached it, `/` only under a host it serves, a post only when it is the JSON it expects, and
-        /// `/deep` ends the whole server, as a page that needs more stack than a thread has does.
         static let script = #"""
             import os, socket, struct, urllib.parse
             from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -93,7 +86,6 @@
             )
         }
 
-        /// Docker's own platform, so the image runs without emulation, after the image is made from the script.
         func platform() throws -> Swift.String {
             _ = driver.run(["docker", "rm", "--force", "release-check-fixture"], nil)
             try #require(driver.run(["docker", "create", "--name", "release-check-fixture", "python:3-alpine", "python", "-c", Self.script], nil).status == 0)
@@ -104,7 +96,6 @@
             return Swift.String(platform.output.prefix { !$0.isWhitespace })
         }
 
-        /// The containers and networks a check left, which must be none.
         func left(_ name: Swift.String) -> Swift.String {
             driver.run(["docker", "ps", "--all", "--filter", "name=check-\(name)", "--format", "{{.Names}}"], nil).output
                 + driver.run(["docker", "network", "ls", "--filter", "name=check-\(name)", "--format", "{{.Name}}"], nil).output

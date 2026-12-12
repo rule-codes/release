@@ -9,22 +9,12 @@
     import Process_Interface
 
     extension Release.Server {
-        /// A server's release command: the executable a server releases itself with calls `main(arguments:_:)`
-        /// with its `Release.Server`, and nothing else. It reads the arguments, finds the machine's places, runs the
-        /// release with the live driver, and says why when it stopped.
-        ///
-        /// The machine's places come from its home folder: the clone is `Library/Caches/<product>` under it, and
-        /// `swift` is the installed swift.org toolchain of the release's Swift version when there is one, else
-        /// `/usr/bin/swift`.
         public struct Command: Sendable, Equatable {
             public init() {}
         }
     }
 
     extension Release.Server.Command {
-        /// Reads the command line, releases the server, and ends the process: with 0 when the release is healthy,
-        /// 0 after printing the help it was asked for, the arguments' own code when they could not be read, and 1
-        /// when the release stopped, after printing why and what it left behind.
         public static func main(arguments: [Swift.String]? = nil, _ server: Release.Server) async -> Never {
             do throws(Command::Command.Error) {
                 _ = try parse(arguments ?? Array(CommandLine.arguments.dropFirst()))
@@ -50,26 +40,20 @@
             }
         }
 
-        /// The arguments read, or the reason they cannot be.
         public static func parse(_ arguments: [Swift.String]) throws(Command::Command.Error) -> Self {
             try Command::Command.parse(Self.self, from: arguments, initial: Self())
         }
 
-        /// The help a command prints when asked with `--help`.
         public static var help: Swift.String {
             var text = ""
             Command::Command.Help<Self>().serialize(schema, into: &text)
             return text
         }
 
-        /// The live driver for a server's release on this machine, with `home` as its home folder, waiting on the
-        /// continuous clock.
         public static func driver(for server: Release.Server, home: Swift.String) -> Release.Server.Driver {
             driver(for: server, home: home, clock: _Concurrency.ContinuousClock())
         }
 
-        /// The live driver for a server's release on this machine, with `home` as its home folder, waiting on
-        /// `clock`.
         public static func driver<Waiting: _Concurrency.Clock & Sendable>(
             for server: Release.Server,
             home: Swift.String,
@@ -102,9 +86,6 @@
             return entries.joined(separator: ":")
         }
 
-        /// The folder name of a repository's release clone: the repository's own name, as `git clone` would give it.
-        /// Not the product's name: a product in a folder of its repository is usually named as that folder, and a
-        /// clone with the same name makes SwiftPM take the repository's root package for the product's own.
         public static func clone(of repository: Swift.String) -> Swift.String {
             var name = repository[...]
             while name.hasSuffix("/") { name = name.dropLast() }
@@ -113,13 +94,11 @@
             return Swift.String(name)
         }
 
-        /// The installed swift.org toolchain's `swift` for a Swift version, else `/usr/bin/swift`.
         public static func swift(_ version: Swift.String, home: Swift.String) -> Swift.String {
             let installed = "\(home)/Library/Developer/Toolchains/swift-\(version)-RELEASE.xctoolchain/usr/bin/swift"
             return exists(installed) ? installed : "/usr/bin/swift"
         }
 
-        /// Why a release stopped, and what it left behind, in words.
         public static func reason(_ failure: Release.Server.Failure) -> Swift.String {
             switch failure {
             case .unfetched(let why): "the release clone could not reach main; nothing was built:\n\(why)"
@@ -161,7 +140,6 @@
             Command::Command.Schema.Definition<Self> {}
         }
 
-        /// Reading the arguments is all the command does; `main(arguments:_:)` runs the release with its server.
         public mutating func run() async throws(Command::Command.Error) {}
     }
     extension Release.Server.Command {
