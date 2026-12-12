@@ -77,10 +77,10 @@
                     return Process.Output(status: .exited(code: made.status), stdout: Array(made.output.utf8), stderr: Array(made.error.utf8))
                 },
                 reading: File.System.Reading(
-                    exists: { input in input.path == "/clone/.git" },
+                    exists: { input in input.path.string == "/clone/.git" },
                     info: { _ throws(Kernel.File.Stats.Error) in throw .handle(.invalid) },
                     bytes: { input throws(File.System.Read.Full.Error) in
-                        guard input.path == "/home/deploy/Dockerfile" else { throw .isDirectory(input.path) }
+                        guard input.path.string == "/home/deploy/Dockerfile" else { throw .isDirectory(input.path) }
                         return Array("FROM ghcr.io/owner/product@sha256:old\n".utf8).map(Byte.init(bitPattern:))
                     },
                     list: { input throws(File.Directory.Contents.Error) in throw .pathNotFound(input.directory.path) }
