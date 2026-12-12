@@ -78,7 +78,7 @@
 
             var updated = run(swift + ["package", "update"], in: package)
             if updated.status != 0 {
-                _ = run(["rm", "-f", ".build/workspace-state.json", "Package.resolved"], in: package)
+                _ = run(["rm", "-rf", ".build/workspace-state.json", ".build/checkouts", "Package.resolved"], in: package)
                 updated = run(swift + ["package", "update"], in: package)
             }
             guard updated.status == 0 else { throw .unresolved(updated.error) }
