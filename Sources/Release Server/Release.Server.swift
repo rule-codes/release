@@ -102,7 +102,7 @@
             guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
 
             let memory = Self.trimmed(run(["docker", "info", "--format", "{{.MemTotal}}"]).output)
-            let tested = run(tests(in: package, jobs: Self.jobs(memory: memory)), in: package)
+            let tested = run(tests(of: clone, jobs: Self.jobs(memory: memory)), in: package)
             guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
             for line in Self.summary(tested) { driver.log("tests: " + line) }
             driver.log("tested \(commit) with \(toolchain.image): these pins are the ones built and shipped")
@@ -159,12 +159,14 @@
             return Outcome(commit: commit, image: digest, previous: previous, recorded: recorded)
         }
 
-        func tests(in package: Swift.String, jobs: Int) -> [Swift.String] {
-            let root = "/" + (package.split(separator: "/").last.map(Swift.String.init) ?? product)
+        func tests(of clone: Swift.String, jobs: Int) -> [Swift.String] {
+            let package = folder.isEmpty ? clone : clone + "/" + folder
+            let root = "/" + (clone.split(separator: "/").last.map(Swift.String.init) ?? product)
+            let workdir = folder.isEmpty ? root : root + "/" + folder
             return [
                 "docker", "run", "--rm", "--network", "none",
-                "--volume", "\(package):\(root)", "--volume", "\(package)/.build/repositories:/resolved:ro",
-                "--volume", "release-\(product)-tests:/build", "--workdir", root, toolchain.image,
+                "--volume", "\(clone):\(root)", "--volume", "\(package)/.build/repositories:/resolved:ro",
+                "--volume", "release-\(product)-tests:/build", "--workdir", workdir, toolchain.image,
                 "sh", "-c", Self.offline(jobs: jobs),
             ]
         }

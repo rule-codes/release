@@ -223,12 +223,13 @@
         }
 
         @Test
-        func `the test container mounts the package at its own folder name, so a dependency named package keeps its identity`() async throws {
+        func `the test container mounts the whole clone at its own name and works in the package's folder, so the package keeps its name and reaches its parent`() async throws {
             let stand = Stand(folder: "rule-codes-host")
             _ = try await stand.release.run(stand.driver)
             let tested = try #require(stand.commands.first { $0.hasPrefix("docker run --rm") })
-            #expect(tested.contains(" --volume /clone/rule-codes-host:/rule-codes-host "))
-            #expect(tested.contains(" --workdir /rule-codes-host "))
+            #expect(tested.contains(" --volume /clone:/clone "))
+            #expect(tested.contains(" --workdir /clone/rule-codes-host "))
+            #expect(tested.contains(" --volume /clone/rule-codes-host/.build/repositories:/resolved:ro "))
             #expect(!tested.contains(":/package "))
         }
 
