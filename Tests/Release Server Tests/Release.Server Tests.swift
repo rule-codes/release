@@ -119,9 +119,7 @@
             case line.hasSuffix("sdk list"): return ok("the-sdk\n")
             case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
 
-            case line == "docker info --format {{.MemTotal}}": return ok("17179869184\n")
-
-            case line.hasPrefix("docker run --rm"):
+            case line.hasSuffix("swift test --force-resolved-versions"):
                 guard passes else { return .init(status: 1, output: "Test a fake test failed\nTest run with 2 tests failed", error: "error: 1 test failed") }
                 return ok("Test `PostgreSQL` skipped: POSTGRES_HOST is not set\nTest run with 2 tests passed after 0.1 seconds.\n")
 
@@ -196,7 +194,7 @@
             let stand = Stand(passes: false)
             await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
             let commands = stand.commands
-            #expect(commands.contains { $0.hasPrefix("docker run --rm") })
+            #expect(commands.contains("/toolchain/usr/bin/swift test --force-resolved-versions"))
             #expect(!commands.contains { $0.contains("objcopy") || $0.hasPrefix("docker build") || $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
         }
 
@@ -207,53 +205,22 @@
             let commands = stand.commands
             let update = try #require(commands.firstIndex { $0.hasSuffix("package update") })
             let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
-            let tested = try #require(
-                commands.firstIndex(
-                    of:
-                        "docker run --rm --network none --volume /clone:/clone --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /clone swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build --jobs 2"
-                )
-            )
+            let tested = try #require(commands.firstIndex(of: "/toolchain/usr/bin/swift test --force-resolved-versions"))
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
             let imaged = try #require(commands.firstIndex { $0.hasPrefix("docker build") })
             #expect(update < committed && committed < built && built < tested && tested < imaged)
             #expect(!commands[(committed + 1)...].contains { $0.hasSuffix("package update") || $0.hasPrefix("git commit") || $0.hasPrefix("git checkout") })
-            #expect(stand.directory(of: "docker run --rm") == .some("/clone"))
+            #expect(stand.directory(of: "/toolchain/usr/bin/swift test") == .some("/clone"))
             #expect(stand.logs.contains("tests: Test `PostgreSQL` skipped: POSTGRES_HOST is not set"))
             #expect(stand.logs.contains("tests: Test run with 2 tests passed after 0.1 seconds."))
         }
 
         @Test
-        func `the test container mounts the whole clone at its own name and works in the package's folder, so the package keeps its name and reaches its parent`() async throws {
+        func `the tests run on this machine in the package's folder, with no container and without asking Docker for memory`() async throws {
             let stand = Stand(folder: "rule-codes-host")
             _ = try await stand.release.run(stand.driver)
-            let tested = try #require(stand.commands.first { $0.hasPrefix("docker run --rm") })
-            #expect(tested.contains(" --volume /clone:/clone "))
-            #expect(tested.contains(" --workdir /clone/rule-codes-host "))
-            #expect(tested.contains(" --volume /clone/rule-codes-host/.build/repositories:/resolved:ro "))
-            #expect(!tested.contains(":/package "))
-        }
-
-        @Test
-        func `the test container copies the repositories after the Linux build fetched every pin it needs`() async throws {
-            let stand = Stand()
-            _ = try await stand.release.run(stand.driver)
-            let commands = stand.commands
-            let built = try #require(commands.firstIndex { $0.contains(" build -c release --swift-sdk ") && $0.hasSuffix("--force-resolved-versions") })
-            let tested = try #require(commands.firstIndex { $0.hasPrefix("docker run --rm") && $0.contains("cp -R /resolved /build/repositories") })
-            #expect(built < tested)
-        }
-
-        @Test
-        func `the test container has no network and no credentials and takes the repositories the release resolved`() async throws {
-            let stand = Stand()
-            _ = try await stand.release.run(stand.driver)
-            let tested = try #require(stand.commands.first { $0.hasPrefix("docker run --rm") })
-            #expect(tested.contains(" --network none "))
-            #expect(tested.contains(" --volume /clone/.build/repositories:/resolved:ro "))
-            #expect(tested.contains("cp -R /resolved /build/repositories && exec swift test --force-resolved-versions "))
-            #expect(
-                !tested.contains(" --env ") && !tested.contains(" -e ") && !tested.contains("ssh") && !tested.contains(".gitconfig") && !tested.contains(".netrc") && !tested.contains("credential")
-            )
+            #expect(stand.directory(of: "/toolchain/usr/bin/swift test") == .some("/clone/rule-codes-host"))
+            #expect(!stand.commands.contains { $0.hasPrefix("docker run --rm") || $0.hasPrefix("docker info") })
         }
 
         @Test
@@ -370,18 +337,9 @@
         }
 
         @Test
-        func `the test container compiles one job for each 8 GiB that Docker gives it`() {
-            #expect(Release.Server.jobs(memory: "8290402304") == 1)
-            #expect(Release.Server.jobs(memory: "17179869184") == 2)
-            #expect(Release.Server.jobs(memory: "16756838400") == 1)
-            #expect(Release.Server.jobs(memory: "2147483648") == 1)
-            #expect(Release.Server.jobs(memory: "") == 2)
-        }
-
-        @Test
-        func `a report names the exit status, and says a status of 137 is most often a container out of memory`() {
+        func `a report names the exit status, and says a status of 137 is most often a process out of memory`() {
             let killed = Release.Server.tail(Release.Server.Output(status: 137, output: "[11839 / 12763] SQLite", error: ""))
-            #expect(killed.hasSuffix("exit status 137: the process was killed, most often because its container ran out of memory"))
+            #expect(killed.hasSuffix("exit status 137: the process was killed, most often because it ran out of memory"))
             #expect(Release.Server.tail(Release.Server.Output(status: 1, output: "", error: "error: x")).hasSuffix("exit status 1"))
         }
 

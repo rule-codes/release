@@ -48,14 +48,6 @@
         }
 
         @Test
-        func `Release.Server.Toolchain.image by hand`() {
-            let toolchain = Self.toolchain
-            Self.record("Release.Server.Toolchain.image", expected: 1) {
-                Benchmark.consume(toolchain.image)
-            }
-        }
-
-        @Test
         func `Release.Server.init(product:repository:image:deploy:health:toolchain:platform:folder:check:) by hand`() {
             Self.record("Release.Server.init(product:repository:image:deploy:health:toolchain:platform:folder:check:)", expected: 0) {
                 Benchmark.consume(Self.server)

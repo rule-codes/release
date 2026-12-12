@@ -34,8 +34,4 @@
             }
         }
     }
-
-    extension Release.Server.Toolchain {
-        public var image: Swift.String { "swift:\(version)" }
-    }
 #endif

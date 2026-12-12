@@ -101,11 +101,10 @@
             let built = run(swift + release + ["--product", product, "--force-resolved-versions"], in: package)
             guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
 
-            let memory = Self.trimmed(run(["docker", "info", "--format", "{{.MemTotal}}"]).output)
-            let tested = run(tests(of: clone, jobs: Self.jobs(memory: memory)), in: package)
+            let tested = run(swift + ["test", "--force-resolved-versions"], in: package)
             guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
             for line in Self.summary(tested) { driver.log("tests: " + line) }
-            driver.log("tested \(commit) with \(toolchain.image): these pins are the ones built and shipped")
+            driver.log("tested \(commit) on this machine with Swift \(toolchain.version): these pins are the ones built and shipped")
 
             let bin = Self.trimmed(run(swift + release + ["--show-bin-path"], in: package).output)
             let image = package + "/.build/image"
@@ -159,27 +158,6 @@
             return Outcome(commit: commit, image: digest, previous: previous, recorded: recorded)
         }
 
-        func tests(of clone: Swift.String, jobs: Int) -> [Swift.String] {
-            let package = folder.isEmpty ? clone : clone + "/" + folder
-            let root = "/" + (clone.split(separator: "/").last.map(Swift.String.init) ?? product)
-            let workdir = folder.isEmpty ? root : root + "/" + folder
-            return [
-                "docker", "run", "--rm", "--network", "none",
-                "--volume", "\(clone):\(root)", "--volume", "\(package)/.build/repositories:/resolved:ro",
-                "--volume", "release-\(product)-tests:/build", "--workdir", workdir, toolchain.image,
-                "sh", "-c", Self.offline(jobs: jobs),
-            ]
-        }
-
-        static func offline(jobs: Int) -> Swift.String {
-            "rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build --jobs \(jobs)"
-        }
-
-        static func jobs(memory: Swift.String) -> Int {
-            guard let bytes = Int(memory), bytes > 0 else { return 2 }
-            return max(1, bytes / (8 << 30))
-        }
-
         static func summary(_ output: Output) -> [Swift.String] {
             (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
                 .filter { $0.contains("skipped") || $0.contains("Test run with") || $0.hasPrefix("Executed ") }
@@ -215,7 +193,7 @@
             let last = lines.suffix(20).filter { !seen.contains($0) }
             let status =
                 output.status == 137
-                ? "exit status 137: the process was killed, most often because its container ran out of memory"
+                ? "exit status 137: the process was killed, most often because it ran out of memory"
                 : "exit status \(output.status)"
             return (errors + last + [Substring(status)]).joined(separator: "\n")
         }
