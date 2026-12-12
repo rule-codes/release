@@ -101,7 +101,8 @@
             let built = run(swift + release + ["--product", product, "--force-resolved-versions"], in: package)
             guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
 
-            let tested = run(tests(in: package), in: package)
+            let memory = Self.trimmed(run(["docker", "info", "--format", "{{.MemTotal}}"]).output)
+            let tested = run(tests(in: package, jobs: Self.jobs(memory: memory)), in: package)
             guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
             for line in Self.summary(tested) { driver.log("tests: " + line) }
             driver.log("tested \(commit) with \(toolchain.image): these pins are the ones built and shipped")
@@ -158,17 +159,24 @@
             return Outcome(commit: commit, image: digest, previous: previous, recorded: recorded)
         }
 
-        func tests(in package: Swift.String) -> [Swift.String] {
+        func tests(in package: Swift.String, jobs: Int) -> [Swift.String] {
             let root = "/" + (package.split(separator: "/").last.map(Swift.String.init) ?? product)
             return [
                 "docker", "run", "--rm", "--network", "none",
                 "--volume", "\(package):\(root)", "--volume", "\(package)/.build/repositories:/resolved:ro",
                 "--volume", "release-\(product)-tests:/build", "--workdir", root, toolchain.image,
-                "sh", "-c", Self.offline,
+                "sh", "-c", Self.offline(jobs: jobs),
             ]
         }
 
-        static let offline = "rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build"
+        static func offline(jobs: Int) -> Swift.String {
+            "rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build --jobs \(jobs)"
+        }
+
+        static func jobs(memory: Swift.String) -> Int {
+            guard let bytes = Int(memory), bytes > 0 else { return 2 }
+            return max(1, bytes / (4 << 30))
+        }
 
         static func summary(_ output: Output) -> [Swift.String] {
             (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
@@ -203,7 +211,11 @@
             var seen = Swift.Set<Substring>()
             let errors = lines.filter { $0.contains("error:") && seen.insert($0).inserted }.prefix(40)
             let last = lines.suffix(20).filter { !seen.contains($0) }
-            return (errors + last).joined(separator: "\n")
+            let status =
+                output.status == 137
+                ? "exit status 137: the process was killed, most often because its container ran out of memory"
+                : "exit status \(output.status)"
+            return (errors + last + [Substring(status)]).joined(separator: "\n")
         }
     }
 #endif

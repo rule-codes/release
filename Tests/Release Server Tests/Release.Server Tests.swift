@@ -119,6 +119,8 @@
             case line.hasSuffix("sdk list"): return ok("the-sdk\n")
             case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
 
+            case line == "docker info --format {{.MemTotal}}": return ok("17179869184\n")
+
             case line.hasPrefix("docker run --rm"):
                 guard passes else { return .init(status: 1, output: "Test a fake test failed\nTest run with 2 tests failed", error: "error: 1 test failed") }
                 return ok("Test `PostgreSQL` skipped: POSTGRES_HOST is not set\nTest run with 2 tests passed after 0.1 seconds.\n")
@@ -208,7 +210,7 @@
             let tested = try #require(
                 commands.firstIndex(
                     of:
-                        "docker run --rm --network none --volume /clone:/clone --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /clone swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build"
+                        "docker run --rm --network none --volume /clone:/clone --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /clone swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build --jobs 4"
                 )
             )
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
@@ -356,6 +358,21 @@
             let report = Release.Server.tail(output)
             #expect(report.hasPrefix("a.swift:3:1: error: no such module 'X'\nerror: Build failed"))
             #expect(report.split(separator: "\n").filter { $0 == "error: Build failed" }.count == 1)
+        }
+
+        @Test
+        func `the test container compiles one job for each 4 GiB that Docker gives it`() {
+            #expect(Release.Server.jobs(memory: "8290402304") == 1)
+            #expect(Release.Server.jobs(memory: "17179869184") == 4)
+            #expect(Release.Server.jobs(memory: "2147483648") == 1)
+            #expect(Release.Server.jobs(memory: "") == 2)
+        }
+
+        @Test
+        func `a report names the exit status, and says a status of 137 is most often a container out of memory`() {
+            let killed = Release.Server.tail(Release.Server.Output(status: 137, output: "[11839 / 12763] SQLite", error: ""))
+            #expect(killed.hasSuffix("exit status 137: the process was killed, most often because its container ran out of memory"))
+            #expect(Release.Server.tail(Release.Server.Output(status: 1, output: "", error: "error: x")).hasSuffix("exit status 1"))
         }
 
         @Test
