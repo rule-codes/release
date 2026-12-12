@@ -105,6 +105,8 @@
 
             case .unresolved(let why): "the dependencies did not resolve; nothing was built:\n\(why)"
 
+            case .untested(let why): "the product's tests failed or did not build on the resolved pins; nothing was built:\n\(why)"
+
             case .unbuilt(let why): "the binary or the image did not build; nothing was pushed:\n\(why)"
 
             case .unchecked(let why): "the image failed its check; nothing was pushed:\n\(why)"
@@ -123,7 +125,8 @@
                 name: "release",
                 abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
                 discussion: """
-                    Resolves afresh in the server's release clone and commits the resolution, builds the static Linux \
+                    Resolves afresh in the server's release clone and commits the resolution, runs the package's tests \
+                    on exactly those pins in the toolchain's swift image on Linux, builds the static Linux \
                     binary and the image, checks the image with the server's own requests, pushes it by digest, \
                     deploys that digest and waits for the health address. Only a healthy release pushes its \
                     resolution to main. A release that fails after deploying stays deployed: nothing is put back, \

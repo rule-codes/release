@@ -136,7 +136,7 @@
         func `a server that gives no values starts nothing before the push`() async throws {
             let stand = Stand()
             _ = try await stand.release.run(stand.driver)
-            #expect(!stand.commands.contains { $0.hasPrefix("docker run") || $0.hasPrefix("docker network") })
+            #expect(!stand.commands.contains { $0.hasPrefix("docker run --detach") || $0.hasPrefix("docker network") })
         }
 
         @Test

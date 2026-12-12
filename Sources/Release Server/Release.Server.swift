@@ -93,6 +93,11 @@
             let previous = Self.running(driver.read(deploy + "/Dockerfile"))
             driver.log("release \(commit) (running: \(previous ?? "nothing"))")
 
+            let tested = run(tests(in: package), in: package)
+            guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
+            for line in Self.summary(tested) { driver.log("tests: " + line) }
+            driver.log("tested \(commit) with \(toolchain.image): these pins are the ones built and shipped")
+
             if !run(swift + ["sdk", "list"]).output.split(separator: "\n").contains(Substring(toolchain.sdk)) {
                 let installed = run(swift + ["sdk", "install", toolchain.bundle, "--checksum", toolchain.checksum])
                 guard installed.status == 0 else { throw .unbuilt(installed.error) }
@@ -150,6 +155,19 @@
             }
             driver.log("released \(commit) as \(digest); before it: \(previous ?? "nothing")")
             return Outcome(commit: commit, image: digest, previous: previous, recorded: recorded)
+        }
+
+        func tests(in package: Swift.String) -> [Swift.String] {
+            [
+                "docker", "run", "--rm", "--volume", "\(package):/package", "--volume", "release-\(product)-tests:/build", "--workdir", "/package",
+                toolchain.image, "swift", "test", "--force-resolved-versions", "--scratch-path", "/build",
+            ]
+        }
+
+        static func summary(_ output: Output) -> [Swift.String] {
+            (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
+                .filter { $0.contains("skipped") || $0.contains("Test run with") || $0.hasPrefix("Executed ") }
+                .map { trimmed(Swift.String($0)) }
         }
 
         func healthy(_ run: ([Swift.String], Swift.String?) -> Output) -> Bool {

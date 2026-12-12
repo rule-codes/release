@@ -5,6 +5,8 @@
 
             case unresolved(String)
 
+            case untested(String)
+
             case unbuilt(String)
 
             case unchecked(String)

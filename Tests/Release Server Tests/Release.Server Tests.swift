@@ -13,6 +13,7 @@
         let deploys: Bool
         let healthy: Bool
         let runs: Bool
+        let passes: Bool
         let refusals: Int
         let checked = Mutex(0)
         let folder: Swift.String
@@ -36,6 +37,7 @@
             deploys: Bool = true,
             healthy: Bool = true,
             runs: Bool = true,
+            passes: Bool = true,
             refusals: Int = 0,
             folder: Swift.String = "",
             stale: Bool? = false,
@@ -50,6 +52,7 @@
             self.healthy = healthy
             self.refusals = refusals
             self.runs = runs
+            self.passes = passes
         }
 
         var release: Release.Server {
@@ -116,6 +119,10 @@
             case line.hasSuffix("sdk list"): return ok("the-sdk\n")
             case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
 
+            case line.hasPrefix("docker run --rm"):
+                guard passes else { return .init(status: 1, output: "Test a fake test failed\nTest run with 2 tests failed", error: "error: 1 test failed") }
+                return ok("Test `PostgreSQL` skipped: POSTGRES_HOST is not set\nTest run with 2 tests passed after 0.1 seconds.\n")
+
             case line.hasPrefix("docker exec"):
                 let count = created.withLock { count in
                     count += 1
@@ -180,6 +187,35 @@
             #expect(commands.contains("deploy: ./deploy.sh ghcr.io/owner/product@sha256:new"))
             #expect(commands.contains("git push --quiet origin c1:refs/heads/main"))
             #expect(commands.filter { $0.hasPrefix("docker rmi") } == ["docker rmi ghcr.io/owner/product:4", "docker rmi ghcr.io/owner/product:5"])
+        }
+
+        @Test
+        func `a product whose test fails on the resolved pins stops the release before the image`() async {
+            let stand = Stand(passes: false)
+            await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
+            let commands = stand.commands
+            #expect(commands.contains { $0.hasPrefix("docker run --rm") })
+            #expect(!commands.contains { $0.contains(" build ") || $0.hasPrefix("docker build") || $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
+        }
+
+        @Test
+        func `a product whose tests pass on the resolved pins builds those same pins and logs what it ran and skipped`() async throws {
+            let stand = Stand()
+            _ = try await stand.release.run(stand.driver)
+            let commands = stand.commands
+            let update = try #require(commands.firstIndex { $0.hasSuffix("package update") })
+            let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
+            let tested = try #require(
+                commands.firstIndex(
+                    of: "docker run --rm --volume /clone:/package --volume release-product-tests:/build --workdir /package swift:6.4.2 swift test --force-resolved-versions --scratch-path /build"
+                )
+            )
+            let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
+            #expect(update < committed && committed < tested && tested < built)
+            #expect(!commands[(tested + 1)...].contains { $0.hasSuffix("package update") || $0.hasPrefix("git commit") || $0.hasPrefix("git checkout") })
+            #expect(stand.directory(of: "docker run --rm") == .some("/clone"))
+            #expect(stand.logs.contains("tests: Test `PostgreSQL` skipped: POSTGRES_HOST is not set"))
+            #expect(stand.logs.contains("tests: Test run with 2 tests passed after 0.1 seconds."))
         }
 
         @Test
