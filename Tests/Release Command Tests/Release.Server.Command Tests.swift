@@ -16,7 +16,7 @@
             #expect(Release.Server.Command.help.contains("clever logged in"))
         }
 
-        @Test
+        @Test(.disabled(if: Self.windows, "the live driver spawns through /usr/bin/env: it runs on a POSIX host, where a release runs"))
         func `the live driver runs a command in a folder and captures what it writes`() {
             let driver = Release.Server.Command.driver(for: server, home: "/home")
             let output = driver.run(["pwd"], "/usr")
@@ -33,7 +33,7 @@
             #expect(Release.Server.Command.clone(of: "git@example.com:owner/thing.git/") == "thing")
         }
 
-        @Test
+        @Test(.disabled(if: Self.windows, "the live driver spawns through /usr/bin/env: it runs on a POSIX host, where a release runs"))
         func `the live driver reads files and says whether a path exists`() {
             let driver = Release.Server.Command.driver(for: server, home: "/home")
             #expect(driver.exists("/usr/bin"))
@@ -50,16 +50,28 @@
         }
 
         @Test
-        func `the live driver augments PATH with standard tool directories without duplicates`() {
+        func `the search path adds the standard tool directories without duplicates`() {
             let path = Release.Server.Command.searchPath(existing: "/usr/bin:/opt/homebrew/bin", home: "/Users/example")
             let parts = path.split(separator: ":").map(Swift.String.init)
             #expect(parts == ["/usr/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Users/example/.local/bin", "/bin", "/usr/sbin", "/sbin"])
+        }
+
+        @Test(.disabled(if: Self.windows, "the live driver spawns through /usr/bin/env: it runs on a POSIX host, where a release runs"))
+        func `the live driver runs a command with the search path`() {
             let driver = Release.Server.Command.driver(for: server, home: "/Users/example")
             let output = driver.run(["sh", "-c", "printf %s \"$PATH\""], nil)
             #expect(output.status == 0)
             let runtimeParts = output.output.split(separator: ":").map(Swift.String.init)
             #expect(runtimeParts.contains("/usr/local/bin"))
             #expect(runtimeParts.contains("/opt/homebrew/bin"))
+        }
+
+        static var windows: Bool {
+            #if os(Windows)
+                true
+            #else
+                false
+            #endif
         }
 
         var server: Release.Server {
