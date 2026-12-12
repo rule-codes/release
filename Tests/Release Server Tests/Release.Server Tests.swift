@@ -210,7 +210,7 @@
             let tested = try #require(
                 commands.firstIndex(
                     of:
-                        "docker run --rm --network none --volume /clone:/clone --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /clone swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build --jobs 4"
+                        "docker run --rm --network none --volume /clone:/clone --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /clone swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build --jobs 2"
                 )
             )
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
@@ -370,9 +370,10 @@
         }
 
         @Test
-        func `the test container compiles one job for each 4 GiB that Docker gives it`() {
+        func `the test container compiles one job for each 8 GiB that Docker gives it`() {
             #expect(Release.Server.jobs(memory: "8290402304") == 1)
-            #expect(Release.Server.jobs(memory: "17179869184") == 4)
+            #expect(Release.Server.jobs(memory: "17179869184") == 2)
+            #expect(Release.Server.jobs(memory: "16756838400") == 1)
             #expect(Release.Server.jobs(memory: "2147483648") == 1)
             #expect(Release.Server.jobs(memory: "") == 2)
         }

@@ -177,7 +177,7 @@
 
         static func jobs(memory: Swift.String) -> Int {
             guard let bytes = Int(memory), bytes > 0 else { return 2 }
-            return max(1, bytes / (4 << 30))
+            return max(1, bytes / (8 << 30))
         }
 
         static func summary(_ output: Output) -> [Swift.String] {
