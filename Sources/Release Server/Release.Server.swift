@@ -93,11 +93,6 @@
             let previous = Self.running(driver.read(deploy + "/Dockerfile"))
             driver.log("release \(commit) (running: \(previous ?? "nothing"))")
 
-            let tested = run(tests(in: package), in: package)
-            guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
-            for line in Self.summary(tested) { driver.log("tests: " + line) }
-            driver.log("tested \(commit) with \(toolchain.image): these pins are the ones built and shipped")
-
             if !run(swift + ["sdk", "list"]).output.split(separator: "\n").contains(Substring(toolchain.sdk)) {
                 let installed = run(swift + ["sdk", "install", toolchain.bundle, "--checksum", toolchain.checksum])
                 guard installed.status == 0 else { throw .unbuilt(installed.error) }
@@ -105,6 +100,12 @@
             let release = ["build", "-c", "release", "--swift-sdk", toolchain.triple]
             let built = run(swift + release + ["--product", product, "--force-resolved-versions"], in: package)
             guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
+
+            let tested = run(tests(in: package), in: package)
+            guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
+            for line in Self.summary(tested) { driver.log("tests: " + line) }
+            driver.log("tested \(commit) with \(toolchain.image): these pins are the ones built and shipped")
+
             let bin = Self.trimmed(run(swift + release + ["--show-bin-path"], in: package).output)
             let image = package + "/.build/image"
             let objcopy = Self.objcopy(beside: driver.swift)

@@ -195,7 +195,7 @@
             await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
             let commands = stand.commands
             #expect(commands.contains { $0.hasPrefix("docker run --rm") })
-            #expect(!commands.contains { $0.contains(" build ") || $0.hasPrefix("docker build") || $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
+            #expect(!commands.contains { $0.contains("objcopy") || $0.hasPrefix("docker build") || $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
         }
 
         @Test
@@ -212,11 +212,22 @@
                 )
             )
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
-            #expect(update < committed && committed < tested && tested < built)
-            #expect(!commands[(tested + 1)...].contains { $0.hasSuffix("package update") || $0.hasPrefix("git commit") || $0.hasPrefix("git checkout") })
+            let imaged = try #require(commands.firstIndex { $0.hasPrefix("docker build") })
+            #expect(update < committed && committed < built && built < tested && tested < imaged)
+            #expect(!commands[(committed + 1)...].contains { $0.hasSuffix("package update") || $0.hasPrefix("git commit") || $0.hasPrefix("git checkout") })
             #expect(stand.directory(of: "docker run --rm") == .some("/clone"))
             #expect(stand.logs.contains("tests: Test `PostgreSQL` skipped: POSTGRES_HOST is not set"))
             #expect(stand.logs.contains("tests: Test run with 2 tests passed after 0.1 seconds."))
+        }
+
+        @Test
+        func `the test container copies the repositories after the Linux build fetched every pin it needs`() async throws {
+            let stand = Stand()
+            _ = try await stand.release.run(stand.driver)
+            let commands = stand.commands
+            let built = try #require(commands.firstIndex { $0.contains(" build -c release --swift-sdk ") && $0.hasSuffix("--force-resolved-versions") })
+            let tested = try #require(commands.firstIndex { $0.hasPrefix("docker run --rm") && $0.contains("cp -R /resolved /build/repositories") })
+            #expect(built < tested)
         }
 
         @Test
