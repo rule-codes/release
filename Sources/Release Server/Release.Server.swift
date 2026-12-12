@@ -159,10 +159,14 @@
 
         func tests(in package: Swift.String) -> [Swift.String] {
             [
-                "docker", "run", "--rm", "--volume", "\(package):/package", "--volume", "release-\(product)-tests:/build", "--workdir", "/package",
-                toolchain.image, "swift", "test", "--force-resolved-versions", "--scratch-path", "/build",
+                "docker", "run", "--rm", "--network", "none",
+                "--volume", "\(package):/package", "--volume", "\(package)/.build/repositories:/resolved:ro",
+                "--volume", "release-\(product)-tests:/build", "--workdir", "/package", toolchain.image,
+                "sh", "-c", Self.offline,
             ]
         }
+
+        static let offline = "rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build"
 
         static func summary(_ output: Output) -> [Swift.String] {
             (output.output.split(separator: "\n") + output.error.split(separator: "\n"))

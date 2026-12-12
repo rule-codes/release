@@ -126,7 +126,8 @@
                 abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
                 discussion: """
                     Resolves afresh in the server's release clone and commits the resolution, runs the package's tests \
-                    on exactly those pins in the toolchain's swift image on Linux, builds the static Linux \
+                    on exactly those pins in the toolchain's swift image on Linux, with no network, from the \
+                    repositories this clone resolved, builds the static Linux \
                     binary and the image, checks the image with the server's own requests, pushes it by digest, \
                     deploys that digest and waits for the health address. Only a healthy release pushes its \
                     resolution to main. A release that fails after deploying stays deployed: nothing is put back, \

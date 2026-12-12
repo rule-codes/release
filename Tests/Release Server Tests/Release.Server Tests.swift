@@ -207,7 +207,8 @@
             let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
             let tested = try #require(
                 commands.firstIndex(
-                    of: "docker run --rm --volume /clone:/package --volume release-product-tests:/build --workdir /package swift:6.4.2 swift test --force-resolved-versions --scratch-path /build"
+                    of:
+                        "docker run --rm --network none --volume /clone:/package --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /package swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build"
                 )
             )
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
@@ -216,6 +217,19 @@
             #expect(stand.directory(of: "docker run --rm") == .some("/clone"))
             #expect(stand.logs.contains("tests: Test `PostgreSQL` skipped: POSTGRES_HOST is not set"))
             #expect(stand.logs.contains("tests: Test run with 2 tests passed after 0.1 seconds."))
+        }
+
+        @Test
+        func `the test container has no network and no credentials and takes the repositories the release resolved`() async throws {
+            let stand = Stand()
+            _ = try await stand.release.run(stand.driver)
+            let tested = try #require(stand.commands.first { $0.hasPrefix("docker run --rm") })
+            #expect(tested.contains(" --network none "))
+            #expect(tested.contains(" --volume /clone/.build/repositories:/resolved:ro "))
+            #expect(tested.contains("cp -R /resolved /build/repositories && exec swift test --force-resolved-versions "))
+            #expect(
+                !tested.contains(" --env ") && !tested.contains(" -e ") && !tested.contains("ssh") && !tested.contains(".gitconfig") && !tested.contains(".netrc") && !tested.contains("credential")
+            )
         }
 
         @Test
