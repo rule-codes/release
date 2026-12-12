@@ -361,6 +361,14 @@
         }
 
         @Test
+        func `a failed test run's report names the failing test, though the build's progress came after it`() {
+            let progress = Swift.Array(repeating: "[2746 / 2747] Rule Codes Host Tests-test-runner", count: 30).joined(separator: "\n")
+            let failed = "\u{2718} Test \"a pass logs\" recorded an issue at A Tests.swift:114:9: Expectation failed"
+            let report = Release.Server.tail(Release.Server.Output(status: 1, output: failed, error: progress))
+            #expect(report.hasPrefix(failed))
+        }
+
+        @Test
         func `the test container compiles one job for each 4 GiB that Docker gives it`() {
             #expect(Release.Server.jobs(memory: "8290402304") == 1)
             #expect(Release.Server.jobs(memory: "17179869184") == 4)

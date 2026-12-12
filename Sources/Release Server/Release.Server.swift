@@ -209,7 +209,7 @@
         static func tail(_ output: Output) -> Swift.String {
             let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
             var seen = Swift.Set<Substring>()
-            let errors = lines.filter { $0.contains("error:") && seen.insert($0).inserted }.prefix(40)
+            let errors = lines.filter { ($0.contains("error:") || $0.hasPrefix("✘")) && seen.insert($0).inserted }.prefix(40)
             let last = lines.suffix(20).filter { !seen.contains($0) }
             let status =
                 output.status == 137
