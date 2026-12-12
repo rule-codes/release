@@ -159,10 +159,11 @@
         }
 
         func tests(in package: Swift.String) -> [Swift.String] {
-            [
+            let root = "/" + (package.split(separator: "/").last.map(Swift.String.init) ?? product)
+            return [
                 "docker", "run", "--rm", "--network", "none",
-                "--volume", "\(package):/package", "--volume", "\(package)/.build/repositories:/resolved:ro",
-                "--volume", "release-\(product)-tests:/build", "--workdir", "/package", toolchain.image,
+                "--volume", "\(package):\(root)", "--volume", "\(package)/.build/repositories:/resolved:ro",
+                "--volume", "release-\(product)-tests:/build", "--workdir", root, toolchain.image,
                 "sh", "-c", Self.offline,
             ]
         }

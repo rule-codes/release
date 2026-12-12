@@ -208,7 +208,7 @@
             let tested = try #require(
                 commands.firstIndex(
                     of:
-                        "docker run --rm --network none --volume /clone:/package --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /package swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build"
+                        "docker run --rm --network none --volume /clone:/clone --volume /clone/.build/repositories:/resolved:ro --volume release-product-tests:/build --workdir /clone swift:6.4.2 sh -c rm -rf /build/repositories && cp -R /resolved /build/repositories && exec swift test --force-resolved-versions --scratch-path /build"
                 )
             )
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
@@ -218,6 +218,16 @@
             #expect(stand.directory(of: "docker run --rm") == .some("/clone"))
             #expect(stand.logs.contains("tests: Test `PostgreSQL` skipped: POSTGRES_HOST is not set"))
             #expect(stand.logs.contains("tests: Test run with 2 tests passed after 0.1 seconds."))
+        }
+
+        @Test
+        func `the test container mounts the package at its own folder name, so a dependency named package keeps its identity`() async throws {
+            let stand = Stand(folder: "rule-codes-host")
+            _ = try await stand.release.run(stand.driver)
+            let tested = try #require(stand.commands.first { $0.hasPrefix("docker run --rm") })
+            #expect(tested.contains(" --volume /clone/rule-codes-host:/rule-codes-host "))
+            #expect(tested.contains(" --workdir /rule-codes-host "))
+            #expect(!tested.contains(":/package "))
         }
 
         @Test
