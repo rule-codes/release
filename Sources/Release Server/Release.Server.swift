@@ -101,7 +101,7 @@
             let built = run(swift + release + ["--product", product, "--force-resolved-versions"], in: package)
             guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
 
-            let tested = run(swift + ["test", "--force-resolved-versions"], in: package)
+            let tested = run(fixed + driver.testing + [driver.swift, "test", "--force-resolved-versions"], in: package)
             guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
             for line in Self.summary(tested) { driver.log("tests: " + line) }
             driver.log("tested \(commit) on this machine with Swift \(toolchain.version): these pins are the ones built and shipped")

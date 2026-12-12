@@ -72,8 +72,17 @@
                 home: home,
                 clone: "\(home)/Library/Caches/\(clone(of: server.repository))",
                 swift: swift(server.toolchain.version, home: home),
-                path: searchPath(existing: Environment.read("PATH"), home: home)
+                path: searchPath(existing: Environment.read("PATH"), home: home),
+                testing: testing { Environment.read($0) }
             )
+        }
+
+        package static func testing(_ read: (Swift.String) -> Swift.String?) -> [Swift.String] {
+            let names = ["USER", "LOGNAME", "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER", "POSTGRES_DB", "POSTGRES_SSLMODE", "POSTGRES_SSLROOTCERT"]
+            return names.compactMap { name in
+                guard let value = read(name), !value.isEmpty else { return nil }
+                return name + "=" + value
+            }
         }
 
         public static func searchPath(existing: Swift.String?, home: Swift.String) -> Swift.String {

@@ -24,6 +24,7 @@
         let created = Mutex(0)
         let asked = Mutex(0)
         let logged = Mutex<[Swift.String]>([])
+        let testing: [Swift.String]
 
         struct Image: Sendable {
             var answers: [Swift.String: Swift.String] = [:]
@@ -42,8 +43,10 @@
             folder: Swift.String = "",
             stale: Bool? = false,
             values: Release.Server.Check? = nil,
-            image: Image = Image()
+            image: Image = Image(),
+            testing: [Swift.String] = []
         ) {
+            self.testing = testing
             self.values = values
             self.image = image
             self.folder = folder
@@ -89,7 +92,8 @@
                 log: { line in self.logged.withLock { $0.append(line) } },
                 home: "/home",
                 clone: "/clone",
-                swift: "/toolchain/usr/bin/swift"
+                swift: "/toolchain/usr/bin/swift",
+                testing: testing
             )
         }
 
@@ -221,6 +225,15 @@
             _ = try await stand.release.run(stand.driver)
             #expect(stand.directory(of: "/toolchain/usr/bin/swift test") == .some("/clone/rule-codes-host"))
             #expect(!stand.commands.contains { $0.hasPrefix("docker run --rm") || $0.hasPrefix("docker info") })
+        }
+
+        @Test
+        func `the tests see the driver's user and test database, which the build steps do not`() async throws {
+            let stand = Stand(testing: ["USER=coen", "POSTGRES_HOST=localhost"])
+            _ = try await stand.release.run(stand.driver)
+            let commands = stand.commands
+            #expect(commands.contains("USER=coen POSTGRES_HOST=localhost /toolchain/usr/bin/swift test --force-resolved-versions"))
+            #expect(!commands.contains { $0.contains("USER=") && !$0.hasSuffix("swift test --force-resolved-versions") })
         }
 
         @Test

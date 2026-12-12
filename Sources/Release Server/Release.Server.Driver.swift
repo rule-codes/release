@@ -23,6 +23,8 @@
 
             public let path: Swift.String?
 
+            public let testing: [Swift.String]
+
             public init(
                 running: Process.Running,
                 reading: File.System.Reading,
@@ -31,7 +33,8 @@
                 home: Swift.String,
                 clone: Swift.String,
                 swift: Swift.String,
-                path: Swift.String? = nil
+                path: Swift.String? = nil,
+                testing: [Swift.String] = []
             ) {
                 self.running = running
                 self.reading = reading
@@ -41,6 +44,7 @@
                 self.clone = clone
                 self.swift = swift
                 self.path = path
+                self.testing = testing
             }
         }
     }

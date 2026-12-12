@@ -50,6 +50,12 @@
         }
 
         @Test
+        func `the tests see the user and the test database of this machine, but never a password`() {
+            let set = ["USER": "coen", "POSTGRES_HOST": "localhost", "POSTGRES_PASSWORD": "secret", "POSTGRES_DB": ""]
+            #expect(Release.Server.Command.testing { set[$0] } == ["USER=coen", "POSTGRES_HOST=localhost"])
+        }
+
+        @Test
         func `the search path adds the standard tool directories without duplicates`() {
             let path = Release.Server.Command.searchPath(existing: "/usr/bin:/opt/homebrew/bin", home: "/Users/example")
             let parts = path.split(separator: ":").map(Swift.String.init)
