@@ -27,6 +27,12 @@
         let testing: [Swift.String]
         let kept: Bool
         let clock = Mutex(0)
+        let queued: Mutex<[Int: Swift.String]>
+        let arrival: (after: Int, ticket: Int, process: Swift.String)?
+        let departs: Int
+        let head: Swift.String
+        let listed = Mutex(0)
+        let killed = Mutex(0)
 
         struct Image: Sendable {
             var answers: [Swift.String: Swift.String] = [:]
@@ -48,8 +54,16 @@
             values: Release.Server.Check? = nil,
             image: Image = Image(),
             testing: [Swift.String] = [],
-            kept: Bool = false
+            kept: Bool = false,
+            queued: [Int: Swift.String] = [:],
+            arrival: (after: Int, ticket: Int, process: Swift.String)? = nil,
+            departs: Int = .max,
+            head: Swift.String = ""
         ) {
+            self.queued = Mutex(queued)
+            self.arrival = arrival
+            self.departs = departs
+            self.head = head
             self.kept = kept
             self.testing = testing
             self.values = values
@@ -116,6 +130,39 @@
             func ok(_ output: Swift.String = "") -> Release.Server.Output { .init(status: 0, output: output, error: "") }
             let failed = Release.Server.Output(status: 1, output: "", error: "failed")
             switch true {
+            case line == "ls /clone.releases":
+                let count = listed.withLock { count in
+                    count += 1
+                    return count
+                }
+                return queued.withLock { queued in
+                    if let arrival, count > arrival.after { queued[arrival.ticket] = queued[arrival.ticket] ?? arrival.process }
+                    return ok(queued.keys.sorted().map { "\($0)\n" }.joined())
+                }
+
+            case line.hasPrefix("sh -c set -C"):
+                guard let ticket = Int(arguments.last?.split(separator: "/").last ?? "") else { return failed }
+                return queued.withLock { queued in
+                    guard queued[ticket] == nil else { return failed }
+                    queued[ticket] = "1"
+                    return ok()
+                }
+
+            case line.hasPrefix("cat /clone.releases/"):
+                return ok(queued.withLock { $0[Int(line.split(separator: "/").last ?? "") ?? 0] } ?? "")
+
+            case line.hasPrefix("kill -0 "):
+                let count = killed.withLock { count in
+                    count += 1
+                    return count
+                }
+                return count <= departs ? ok() : failed
+
+            case line.hasPrefix("rm -f /clone.releases/"):
+                _ = queued.withLock { $0.removeValue(forKey: Int(line.split(separator: "/").last ?? "") ?? 0) }
+                return ok()
+
+            case line == "git ls-remote origin refs/heads/main": return ok(head.isEmpty ? "" : head + "\trefs/heads/main\n")
             case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
             case line == "git rev-parse --short HEAD": return ok("c1\n")
             case line == "git rev-parse origin/main": return ok("c0\n")
@@ -183,6 +230,8 @@
         }
 
         var commands: [Swift.String] { ran.withLock { $0 } }
+
+        var steps: [Swift.String] { commands.filter { !$0.contains("/clone.releases") } }
 
         var logs: [Swift.String] { logged.withLock { $0 } }
 
@@ -417,6 +466,66 @@
             let killed = Release.Server.tail(Release.Server.Output(status: 137, output: "[11839 / 12763] SQLite", error: ""))
             #expect(killed.hasSuffix("exit status 137: the process was killed, most often because it ran out of memory"))
             #expect(Release.Server.tail(Release.Server.Output(status: 1, output: "", error: "error: x")).hasSuffix("exit status 1"))
+        }
+
+        @Test
+        func `a release that a newer release follows in the queue ends without building and names it`() async {
+            let stand = Stand(queued: [1: "100"], arrival: (after: 1, ticket: 3, process: "300"))
+            await #expect(throws: Release.Server.Failure.replaced("the release queued after it as ticket 3, by process 300")) {
+                try await stand.release.run(stand.driver)
+            }
+            #expect(!stand.commands.contains { $0.hasPrefix("git") || $0.contains(" build ") || $0.contains(" test ") })
+            #expect(stand.commands.last == "rm -f /clone.releases/2")
+        }
+
+        @Test
+        func `a release waits for an older release of its product, and runs once that one ends`() async throws {
+            let stand = Stand(queued: [1: "100"], departs: 3)
+            let outcome = try await stand.release.run(stand.driver)
+            #expect(outcome.recorded)
+            let commands = stand.commands
+            let waited = try #require(commands.lastIndex { $0.hasPrefix("kill -0 100") })
+            let fetched = try #require(commands.firstIndex(of: "git fetch --quiet origin"))
+            #expect(waited < fetched)
+            #expect(commands.filter { $0 == "kill -0 100" }.count == 4)
+            #expect(stand.logs.contains("another release of this product runs; this release waits for its turn as ticket 2"))
+            #expect(commands.contains("rm -f /clone.releases/1"))
+            #expect(commands.last == "rm -f /clone.releases/2")
+        }
+
+        @Test
+        func `a ticket whose process has ended does not hold the queue`() async throws {
+            let stand = Stand(queued: [1: "100"], departs: 0)
+            _ = try await stand.release.run(stand.driver)
+            #expect(stand.commands.contains("rm -f /clone.releases/1"))
+            #expect(!stand.logs.contains { $0.contains("waits for its turn") })
+        }
+
+        @Test
+        func `a release that a newer release joins while it resolves ends before it builds`() async {
+            let stand = Stand(arrival: (after: 2, ticket: 5, process: "500"))
+            await #expect(throws: Release.Server.Failure.replaced("the release queued after it as ticket 5, by process 500")) {
+                try await stand.release.run(stand.driver)
+            }
+            #expect(stand.commands.contains { $0.hasSuffix("package update") })
+            #expect(!stand.commands.contains { $0.contains(" build ") || $0.contains(" test ") || $0.hasPrefix("docker push") })
+        }
+
+        @Test
+        func `a release that finds a newer head on main before it builds ends and names that head`() async {
+            let stand = Stand(head: "c9")
+            await #expect(throws: Release.Server.Failure.replaced("the release of main's newer head c9")) {
+                try await stand.release.run(stand.driver)
+            }
+            #expect(!stand.commands.contains { $0.contains(" build ") || $0.contains(" test ") || $0.hasPrefix("docker") })
+            #expect(stand.commands.last == "rm -f /clone.releases/1")
+        }
+
+        @Test
+        func `a release whose head is still main's goes on to build`() async throws {
+            let stand = Stand(head: "c0")
+            _ = try await stand.release.run(stand.driver)
+            #expect(stand.commands.contains { $0.contains(" build -c release ") })
         }
 
         @Test

@@ -62,6 +62,13 @@
         public static let scratch = ".build/tests"
 
         public func run(_ driver: Driver) async throws(Failure) -> Outcome {
+            let queue = Queue.enter(driver)
+            defer { queue?.leave(driver) }
+            try await queue?.wait(driver)
+            return try await release(driver, queue)
+        }
+
+        func release(_ driver: Driver, _ queue: Queue?) async throws(Failure) -> Outcome {
             let clone = driver.clone
             let package = folder.isEmpty ? clone : clone + "/" + folder
             let deploy = driver.home + "/" + self.deploy
@@ -87,6 +94,7 @@
                 guard done.status == 0 else { throw .unfetched(done.error) }
             }
 
+            let fetched = Self.trimmed(run(["git", "rev-parse", "origin/main"]).output)
             took("the fetch")
 
             var updated = run(swift + ["package", "update"], in: package)
@@ -107,6 +115,11 @@
             let previous = Self.running(driver.read(deploy + "/Dockerfile"))
             driver.log("release \(commit) (running: \(previous ?? "nothing"))")
             took("the update")
+
+            try queue?.replaced(driver)
+            if let newer = Self.newer(than: fetched, run(["git", "ls-remote", "origin", "refs/heads/main"]).output) {
+                throw .replaced("the release of main's newer head \(newer)")
+            }
 
             let tag: Swift.String
             if let kept = kept(of: tree, driver) {
@@ -162,6 +175,11 @@
             driver.log("time: the release took \(Self.seconds(driver.elapsed() - began)) s")
             driver.log("released \(commit) as \(digest); before it: \(previous ?? "nothing")")
             return Outcome(commit: commit, image: digest, previous: previous, recorded: recorded)
+        }
+
+        static func newer(than fetched: Swift.String, _ listed: Swift.String) -> Swift.String? {
+            let head = Swift.String(listed.prefix { $0.isHexDigit })
+            return fetched.isEmpty || head.isEmpty || head == fetched ? nil : head
         }
 
         func kept(of tree: Swift.String, _ driver: Driver) -> Swift.String? {

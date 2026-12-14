@@ -14,6 +14,8 @@
             case unpushed(String)
 
             case unhealthy(image: String, previous: String?)
+
+            case replaced(String)
         }
     }
 #endif

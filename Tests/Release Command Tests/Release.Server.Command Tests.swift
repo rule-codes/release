@@ -50,6 +50,13 @@
         }
 
         @Test
+        func `a replaced release says that nothing was built and names the release that replaces it`() {
+            let reason = Release.Server.Command.reason(.replaced("the release of main's newer head c9"))
+            #expect(reason.contains("nothing was built"))
+            #expect(reason.hasSuffix("the release of main's newer head c9"))
+        }
+
+        @Test
         func `the tests see the user and the test database of this machine, but never a password`() {
             let set = ["USER": "coen", "POSTGRES_HOST": "localhost", "POSTGRES_PASSWORD": "secret", "POSTGRES_DB": ""]
             #expect(Release.Server.Command.testing { set[$0] } == ["USER=coen", "POSTGRES_HOST=localhost"])

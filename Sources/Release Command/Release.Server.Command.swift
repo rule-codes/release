@@ -35,6 +35,10 @@
                 _ = try await server.run(driver(for: server, home: home))
                 Process.Exit.normal(0)
             } catch {
+                if case .replaced = error {
+                    print("not released: " + reason(error))
+                    Process.Exit.normal(0)
+                }
                 print("error: " + reason(error))
                 Process.Exit.normal(1)
             }
@@ -123,6 +127,9 @@
 
             case .unpushed(let why): "the image was not pushed; nothing was deployed:\n\(why)"
 
+            case .replaced(let newer):
+                "a newer release of this product replaces this one, and nothing was built: \(newer)"
+
             case .unhealthy(let image, let previous):
                 "the release failed its health check; \(image) stays deployed and nothing was put back. The way back is the database backup taken before this release, with the image before it: \(previous ?? "nothing")"
             }
@@ -137,7 +144,9 @@
                 discussion: """
                     Resolves afresh in the server's release clone and commits the resolution, builds the static Linux \
                     binary and at the same time runs the package's tests on exactly those pins on this machine, builds the image, checks the image with the server's own requests, pushes it by digest, \
-                    deploys that digest and waits for the health address. Only a healthy release pushes its \
+                    deploys that digest and waits for the health address. Of the releases of one product queued on this \
+                    machine only the newest runs: one that a newer release follows in the queue, or that finds a newer \
+                    head on main before it builds, ends without building and names the release that replaces it. Only a healthy release pushes its \
                     resolution to main. A release that fails after deploying stays deployed: nothing is put back, \
                     because the new version has already migrated the database. Needs docker running, docker logged \
                     in to the registry, and clever logged in. The check starts the image beside a throwaway \

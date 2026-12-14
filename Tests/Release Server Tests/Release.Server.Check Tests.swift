@@ -63,7 +63,7 @@
             ) { try await stand.release.run(stand.driver) }
             let commands = stand.commands
             #expect(!commands.contains { $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
-            #expect(Array(commands.suffix(2)) == remove)
+            #expect(Array(stand.steps.suffix(2)) == remove)
         }
 
         @Test
@@ -95,7 +95,7 @@
             let commands = stand.commands
             #expect(commands.filter { $0.hasPrefix("docker exec") }.count == Release.Server.Check.creations)
             #expect(!commands.contains { $0.hasPrefix("docker run --detach --name check-product-c1-server") })
-            #expect(Array(commands.suffix(2)) == remove)
+            #expect(Array(stand.steps.suffix(2)) == remove)
         }
 
         @Test
@@ -114,7 +114,7 @@
             let commands = stand.commands
             #expect(commands.filter { $0.hasSuffix("http://127.0.0.1:4000/health") }.count == Release.Server.Check.waits)
             #expect(!commands.contains { $0.contains("--write-out") || $0.hasPrefix("docker push") })
-            #expect(Array(commands.suffix(2)) == remove)
+            #expect(Array(stand.steps.suffix(2)) == remove)
         }
 
         @Test
@@ -124,7 +124,7 @@
                 try await stand.release.run(stand.driver)
             }
             #expect(stand.commands.filter { $0.hasSuffix("http://127.0.0.1:4000/health") }.count == 1)
-            #expect(Array(stand.commands.suffix(2)) == remove)
+            #expect(Array(stand.steps.suffix(2)) == remove)
         }
 
         @Test
@@ -134,7 +134,7 @@
                 try await stand.release.run(stand.driver)
             }
             #expect(!stand.commands.contains { $0.hasSuffix("http://127.0.0.1:4000/health") })
-            #expect(Array(stand.commands.suffix(2)) == remove)
+            #expect(Array(stand.steps.suffix(2)) == remove)
         }
 
         @Test
