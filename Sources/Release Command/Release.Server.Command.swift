@@ -143,7 +143,7 @@
                 abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
                 discussion: """
                     Resolves afresh in the server's release clone and commits the resolution, builds the static Linux \
-                    binary and at the same time runs the package's tests on exactly those pins on this machine, builds the image, checks the image with the server's own requests, pushes it by digest, \
+                    binary once, takes the test result of main's head from census or else runs the package's tests once after the build, builds the image, checks the image with the server's own requests, pushes it by digest, \
                     deploys that digest and waits for the health address. Of the releases of one product queued on this \
                     machine only the newest runs: one that a newer release follows in the queue, or that finds a newer \
                     head on main before it builds, ends without building and names the release that replaces it. Only a healthy release pushes its \

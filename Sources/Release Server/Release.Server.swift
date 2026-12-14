@@ -59,8 +59,6 @@
 
         public static let label = "release.tree"
 
-        public static let scratch = ".build/tests"
-
         public func run(_ driver: Driver) async throws(Failure) -> Outcome {
             let queue = Queue.enter(driver)
             defer { queue?.leave(driver) }
@@ -127,7 +125,7 @@
                 driver.log("\(kept) was built and tested from this tree \(tree); it is not built or tested again")
             } else {
                 tag = "\(self.image):\(short)"
-                try await build(tag, tree: tree, in: package, driver)
+                try await build(tag, tree: tree, head: fetched, in: package, driver)
                 took("the build, the tests and the image")
             }
 
@@ -188,27 +186,34 @@
             return listed.output.split(separator: "\n").lazy.map { Self.trimmed(Swift.String($0)) }.first { !$0.isEmpty && !$0.contains("<none>") }
         }
 
-        func build(_ tag: Swift.String, tree: Swift.String, in package: Swift.String, _ driver: Driver) async throws(Failure) {
+        func build(_ tag: Swift.String, tree: Swift.String, head: Swift.String, in package: Swift.String, _ driver: Driver) async throws(Failure) {
             func run(_ arguments: [Swift.String]) -> Output { driver.run(arguments, package) }
             let fixed = ["env", "-i", "HOME=\(driver.home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
             let swift = fixed + [driver.swift]
+            let census = tested(at: head, driver)
+            if case .red(let checked, let detail) = census {
+                throw .untested("census's \(Census.kind) check of \(checked) is red; nothing was built:\n\(detail)")
+            }
             if !run(swift + ["sdk", "list"]).output.split(separator: "\n").contains(Substring(toolchain.sdk)) {
                 let installed = run(swift + ["sdk", "install", toolchain.bundle, "--checksum", toolchain.checksum])
                 guard installed.status == 0 else { throw .unbuilt(installed.error) }
             }
             let release = ["build", "-c", "release", "--swift-sdk", toolchain.triple]
             let building = swift + release + ["--product", product, "--force-resolved-versions"]
-            let testing = fixed + driver.testing + [driver.swift, "test", "--scratch-path", Self.scratch, "--force-resolved-versions"]
-            async let binary = Self.timed(driver) { driver.run(building, package) }
-            let tests = await Self.timed(driver) { driver.run(testing, package) }
-            let (built, compiling) = await binary
-            let (tested, examining) = tests
-            driver.log("time: the Linux build took \(Self.seconds(compiling)) s, beside the tests")
-            driver.log("time: the tests took \(Self.seconds(examining)) s, beside the Linux build")
+            let (built, compiling) = await Self.timed(driver) { driver.run(building, package) }
+            driver.log("time: the Linux build took \(Self.seconds(compiling)) s")
             guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
-            guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
-            for line in Self.summary(tested) { driver.log("tests: " + line) }
-            driver.log("tested these pins on this machine with Swift \(toolchain.version): they are the ones built and shipped")
+            if case .green(let checked, let at) = census {
+                driver.log("tests: census's \(Census.kind) check of \(checked) is green (\(at)); they are not run again")
+            } else {
+                driver.log("tests: census holds no \(Census.kind) result of \(head) or a later head of main; they run once, after the build")
+                let testing = fixed + driver.testing + [driver.swift, "test", "--force-resolved-versions"]
+                let (tested, examining) = await Self.timed(driver) { driver.run(testing, package) }
+                driver.log("time: the tests took \(Self.seconds(examining)) s, after the Linux build")
+                guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
+                for line in Self.summary(tested) { driver.log("tests: " + line) }
+                driver.log("tested these pins on this machine with Swift \(toolchain.version): they are the ones built and shipped")
+            }
 
             let bin = Self.trimmed(run(swift + release + ["--show-bin-path"]).output)
             let image = package + "/.build/image"
@@ -221,6 +226,15 @@
             if !tree.isEmpty { imaging += ["--label", "\(Self.label)=\(tree)"] }
             let imaged = run(imaging + ["-t", tag, "."])
             guard imaged.status == 0 else { throw .unbuilt(Self.tail(imaged)) }
+        }
+
+        func tested(at head: Swift.String, _ driver: Driver) -> Census? {
+            guard let repository = Census.repository(of: repository) else { return nil }
+            let listed = driver.run(Census.question(repository), nil)
+            guard listed.status == 0 else { return nil }
+            return Census.answer(listed.output, at: head) { checked in
+                driver.run(["git", "merge-base", "--is-ancestor", head, checked], driver.clone).status == 0
+            }
         }
 
         @concurrent

@@ -33,6 +33,8 @@
         let head: Swift.String
         let listed = Mutex(0)
         let killed = Mutex(0)
+        let census: Swift.String?
+        let later: Set<Swift.String>
 
         struct Image: Sendable {
             var answers: [Swift.String: Swift.String] = [:]
@@ -58,8 +60,12 @@
             queued: [Int: Swift.String] = [:],
             arrival: (after: Int, ticket: Int, process: Swift.String)? = nil,
             departs: Int = .max,
-            head: Swift.String = ""
+            head: Swift.String = "",
+            census: Swift.String? = nil,
+            later: Set<Swift.String> = []
         ) {
+            self.census = census
+            self.later = later
             self.queued = Mutex(queued)
             self.arrival = arrival
             self.departs = departs
@@ -80,7 +86,7 @@
         var release: Release.Server {
             Release.Server(
                 product: "product",
-                repository: "https://example.com/product.git",
+                repository: "https://github.com/owner/product.git",
                 image: "ghcr.io/owner/product",
                 deploy: "deploy",
                 health: "https://example.com/health",
@@ -183,7 +189,14 @@
             case line.hasSuffix("sdk list"): return ok("the-sdk\n")
             case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
 
-            case line.hasSuffix("swift test --scratch-path .build/tests --force-resolved-versions"):
+            case line.hasPrefix("curl -fsS -m 30 https://rule.codes/repositories/checks.json"):
+                guard let census else { return .init(status: 22, output: "", error: "curl: (22) The requested URL returned error: 502") }
+                return ok(census)
+
+            case line.hasPrefix("git merge-base --is-ancestor c0 "):
+                return later.contains(Swift.String(line.dropFirst("git merge-base --is-ancestor c0 ".count))) ? ok() : failed
+
+            case line.hasSuffix("swift test --force-resolved-versions"):
                 guard passes else { return .init(status: 1, output: "Test a fake test failed\nTest run with 2 tests failed", error: "error: 1 test failed") }
                 return ok("Test `PostgreSQL` skipped: POSTGRES_HOST is not set\nTest run with 2 tests passed after 0.1 seconds.\n")
 
@@ -262,7 +275,7 @@
             let stand = Stand(passes: false)
             await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
             let commands = stand.commands
-            #expect(commands.contains("/toolchain/usr/bin/swift test --scratch-path .build/tests --force-resolved-versions"))
+            #expect(commands.contains("/toolchain/usr/bin/swift test --force-resolved-versions"))
             #expect(!commands.contains { $0.contains("objcopy") || $0.hasPrefix("docker build") || $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
         }
 
@@ -273,10 +286,10 @@
             let commands = stand.commands
             let update = try #require(commands.firstIndex { $0.hasSuffix("package update") })
             let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
-            let tested = try #require(commands.firstIndex(of: "/toolchain/usr/bin/swift test --scratch-path .build/tests --force-resolved-versions"))
+            let tested = try #require(commands.firstIndex(of: "/toolchain/usr/bin/swift test --force-resolved-versions"))
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
             let imaged = try #require(commands.firstIndex { $0.hasPrefix("docker build") })
-            #expect(update < committed && committed < built && committed < tested && built < imaged && tested < imaged)
+            #expect(update < committed && committed < built && built < tested && tested < imaged)
             #expect(!commands[(committed + 1)...].contains { $0.hasSuffix("package update") || $0.hasPrefix("git commit") || $0.hasPrefix("git checkout") })
             #expect(stand.directory(of: "/toolchain/usr/bin/swift test") == .some("/clone"))
             #expect(stand.logs.contains("tests: Test `PostgreSQL` skipped: POSTGRES_HOST is not set"))
@@ -284,12 +297,72 @@
         }
 
         @Test
-        func `the tests build in a folder of their own, so that they run beside the Linux build`() async throws {
+        func `without a result in census the tests run once, after the Linux build, in its build folder`() async throws {
             let stand = Stand()
             _ = try await stand.release.run(stand.driver)
-            let tested = try #require(stand.commands.first { $0.contains(" test ") })
-            #expect(tested.contains("--scratch-path .build/tests"))
-            #expect(!stand.commands.contains { $0.contains(" build -c release ") && $0.contains("--scratch-path") })
+            let commands = stand.commands
+            let asked = try #require(commands.firstIndex(of: "curl -fsS -m 30 https://rule.codes/repositories/checks.json?repository=owner/product&kind=linux"))
+            let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.contains("--product") })
+            let tested = try #require(commands.firstIndex { $0.contains(" test ") })
+            #expect(asked < built && built < tested)
+            #expect(commands.filter { $0.contains(" test ") }.count == 1)
+            #expect(!commands.contains { $0.contains("--scratch-path") })
+            #expect(stand.logs.contains("tests: census holds no linux result of c0 or a later head of main; they run once, after the build"))
+        }
+
+        @Test
+        func `a green check in census of the fetched head builds once and runs no tests`() async throws {
+            let stand = Stand(census: #"{"checks":[{"repository":"owner/product","head":"c0","kind":"linux","state":"green","detail":"its tests pass","run":"https://example.com/runs/1"}]}"#)
+            let outcome = try await stand.release.run(stand.driver)
+            #expect(outcome.recorded)
+            let commands = stand.commands
+            #expect(commands.filter { $0.contains(" build -c release ") && $0.contains("--product") }.count == 1)
+            #expect(!commands.contains { $0.contains(" test ") })
+            #expect(commands.contains { $0.hasPrefix("docker build") })
+            #expect(stand.logs.contains("tests: census's linux check of c0 is green (https://example.com/runs/1); they are not run again"))
+        }
+
+        @Test
+        func `a green check in census of a later head of main stands for the fetched head`() async throws {
+            let stand = Stand(census: #"{"checks":[{"head":"c5","kind":"linux","state":"green","run":"r"}]}"#, later: ["c5"])
+            _ = try await stand.release.run(stand.driver)
+            #expect(stand.commands.contains("git merge-base --is-ancestor c0 c5"))
+            #expect(!stand.commands.contains { $0.contains(" test ") })
+        }
+
+        @Test
+        func `a check in census of a head that is not the fetched one or after it does not count, and the tests run`() async throws {
+            let stand = Stand(census: #"{"checks":[{"head":"b9","kind":"linux","state":"green","run":"r"}]}"#)
+            _ = try await stand.release.run(stand.driver)
+            #expect(stand.commands.filter { $0.contains(" test ") }.count == 1)
+        }
+
+        @Test
+        func `a red check in census of the fetched head stops the release before anything is built`() async {
+            let stand = Stand(census: #"{"checks":[{"head":"c0","kind":"linux","state":"red","detail":"a test failed"}]}"#)
+            await #expect(throws: Release.Server.Failure.untested("census's linux check of c0 is red; nothing was built:\na test failed")) {
+                try await stand.release.run(stand.driver)
+            }
+            #expect(!stand.commands.contains { $0.contains(" build ") || $0.contains(" test ") || $0.hasPrefix("docker build") || $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
+        }
+
+        @Test
+        func `a check in census that is excepted, of another kind or unreadable is no result`() {
+            let none: (Swift.String) -> Bool = { _ in false }
+            #expect(Release.Server.Census.answer(#"{"checks":[{"head":"c0","kind":"linux","state":"excepted"}]}"#, at: "c0", later: none) == nil)
+            #expect(Release.Server.Census.answer(#"{"checks":[{"head":"c0","kind":"macos","state":"green"}]}"#, at: "c0", later: none) == nil)
+            #expect(Release.Server.Census.answer("<html>", at: "c0", later: none) == nil)
+            #expect(Release.Server.Census.answer(#"{"checks":[]}"#, at: "c0", later: none) == nil)
+            #expect(Release.Server.Census.answer(#"{"checks":[{"head":"c0","kind":"linux","state":"green","run":"r"}]}"#, at: "", later: none) == nil)
+        }
+
+        @Test
+        func `census names a GitHub remote by its owner and name, and holds no other remote`() {
+            #expect(Release.Server.Census.repository(of: "https://github.com/rule-works/delivery.git") == "rule-works/delivery")
+            #expect(Release.Server.Census.repository(of: "https://github.com/rule-codes/identity") == "rule-codes/identity")
+            #expect(Release.Server.Census.repository(of: "git@github.com:rule-works/rule-codes-host.git") == "rule-works/rule-codes-host")
+            #expect(Release.Server.Census.repository(of: "https://example.com/product.git") == nil)
+            #expect(Release.Server.Census.repository(of: "https://github.com/owner") == nil)
         }
 
         @Test
@@ -335,8 +408,8 @@
             let stand = Stand(testing: ["USER=coen", "POSTGRES_HOST=localhost"])
             _ = try await stand.release.run(stand.driver)
             let commands = stand.commands
-            #expect(commands.contains("USER=coen POSTGRES_HOST=localhost /toolchain/usr/bin/swift test --scratch-path .build/tests --force-resolved-versions"))
-            #expect(!commands.contains { $0.contains("USER=") && !$0.hasSuffix("swift test --scratch-path .build/tests --force-resolved-versions") })
+            #expect(commands.contains("USER=coen POSTGRES_HOST=localhost /toolchain/usr/bin/swift test --force-resolved-versions"))
+            #expect(!commands.contains { $0.contains("USER=") && !$0.hasSuffix("swift test --force-resolved-versions") })
         }
 
         @Test
@@ -373,7 +446,7 @@
             let stand = Stand(refusals: 5)
             let outcome = try await stand.release.run(stand.driver)
             #expect(outcome.recorded)
-            #expect(stand.commands.filter { $0.hasPrefix("curl") }.count == 6)
+            #expect(stand.commands.filter { $0.hasPrefix("curl") && $0.contains("https://example.com/health") }.count == 6)
         }
 
         @Test
