@@ -86,7 +86,7 @@
                 },
                 reading: File.System.Reading(
                     exists: { input in input.path.string == "/clone/.git" },
-                    info: { _ throws(Kernel.File.Stats.Error) in throw .handle(.invalid) },
+                    info: { _ throws(POSIX.Kernel.File.Stats.Error) in throw .handle(.invalid) },
                     bytes: { input throws(File.System.Read.Full.Error) in
                         guard input.path.string == "/home/deploy/Dockerfile" else { throw .isDirectory(input.path) }
                         return Array("FROM ghcr.io/owner/product@sha256:old\n".utf8).map(Byte.init(bitPattern:))
