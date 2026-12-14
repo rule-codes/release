@@ -67,6 +67,21 @@
         }
 
         @Test
+        func `each address the image's sitemap names is asked, and one that does not answer 200 stops the release`() async {
+            let mapped = Release.Server.Check(database: "product", variable: "DATABASE_URL", requests: [.init(path: "/")], map: "/sitemap.xml")
+            let sitemap = "<urlset><url><loc>https://example.com/</loc></url><url><loc>https://example.com/pricing</loc></url><url><loc>https://example.com</loc></url></urlset>"
+            #expect(Release.Server.Check.addresses(in: sitemap) == ["/", "/pricing", "/"])
+            let stand = Stand(values: mapped, image: .init(answers: ["/pricing": "308"], map: sitemap))
+            await #expect(throws: Release.Server.Failure.unchecked("GET /pricing answers 308, not 200\nthe server's last lines:\nFatal error: the stack ended")) {
+                try await stand.release.run(stand.driver)
+            }
+            let empty = Stand(values: mapped, image: .init())
+            await #expect(throws: Release.Server.Failure.unchecked("/sitemap.xml names no address\nthe server's last lines:\nFatal error: the stack ended")) {
+                try await empty.release.run(empty.driver)
+            }
+        }
+
+        @Test
         func `a database is tried for until PostgreSQL takes it`() async throws {
             let stand = Stand(values: .values, image: .init(answers: ["/unserved": "404"], creations: 7))
             _ = try await stand.release.run(stand.driver)

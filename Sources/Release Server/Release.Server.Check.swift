@@ -15,6 +15,10 @@
 
             public let requests: [Request]
 
+            // swift-linter:disable:next raw concept
+            // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
+            public let map: Swift.String?
+
             public init(
                 database: Swift.String,
                 variable: Swift.String,
@@ -23,7 +27,10 @@
                 // swift-linter:disable:next raw concept
                 // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
                 health: Swift.String = "/health",
-                requests: [Request]
+                requests: [Request],
+                // swift-linter:disable:next raw concept
+                // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
+                map: Swift.String? = nil
             ) {
                 self.database = database
                 self.variable = variable
@@ -31,6 +38,19 @@
                 self.port = port
                 self.health = health
                 self.requests = requests
+                self.map = map
+            }
+        }
+    }
+
+    extension Release.Server.Check {
+        static func addresses(in sitemap: Swift.String) -> [Swift.String] {
+            sitemap.split(separator: "<loc>", omittingEmptySubsequences: false).dropFirst().compactMap { piece in
+                guard let end = piece.firstRange(of: "</loc>") else { return nil }
+                let address = piece[..<end.lowerBound]
+                guard let scheme = address.firstRange(of: "://") else { return Swift.String(address) }
+                let rest = address[scheme.upperBound...]
+                return rest.firstIndex(of: "/").map { Swift.String(rest[$0...]) } ?? "/"
             }
         }
     }
@@ -103,6 +123,12 @@
             }
 
             var wrong: [Swift.String] = []
+            var requests = requests
+            if let map {
+                let listed = Self.addresses(in: driver.run(["curl", "--silent", "--max-time", "30", "http://\(address)\(map)"], nil).output)
+                if listed.isEmpty { wrong.append("\(map) names no address") }
+                for path in listed where !requests.contains(where: { $0.path == path && $0.host == nil }) { requests.append(.init(path: path)) }
+            }
             for request in requests {
                 let asked = driver.run(["curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "30"] + request.arguments(at: address), nil)
                 let status = Release.Server.trimmed(asked.output)

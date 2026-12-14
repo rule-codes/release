@@ -28,6 +28,7 @@
 
         struct Image: Sendable {
             var answers: [Swift.String: Swift.String] = [:]
+            var map: Swift.String = ""
             var creations = 0
             var waits = 0
             var running = true
@@ -139,6 +140,8 @@
 
             case line.hasPrefix("docker inspect --format {{.State.Running}}"): return ok(image.running ? "true\n" : "false\n")
             case line.hasPrefix("docker logs"): return .init(status: 0, output: "", error: "Fatal error: the stack ended\n")
+
+            case line.hasPrefix("curl --silent --max-time 30 http://127.0.0.1:4000"): return ok(image.map)
 
             case line.hasPrefix("curl") && line.contains("--write-out"):
                 let path = Swift.String((arguments.last ?? "").dropFirst("http://127.0.0.1:4000".count))
