@@ -59,7 +59,8 @@
             home: Swift.String,
             clock: Waiting
         ) -> Release.Server.Driver where Waiting.Duration == Swift.Duration {
-            Release.Server.Driver(
+            let began = clock.now
+            return Release.Server.Driver(
                 running: .spawn,
                 reading: .system,
                 pause: { seconds in
@@ -73,7 +74,8 @@
                 clone: "\(home)/Library/Caches/\(clone(of: server.repository))",
                 swift: swift(server.toolchain.version, home: home),
                 path: searchPath(existing: Environment.read("PATH"), home: home),
-                testing: testing { Environment.read($0) }
+                testing: testing { Environment.read($0) },
+                elapsed: { began.duration(to: clock.now) }
             )
         }
 
@@ -135,7 +137,7 @@
                 abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
                 discussion: """
                     Resolves afresh in the server's release clone and commits the resolution, builds the static Linux \
-                    binary, runs the package's tests on exactly those pins on this machine, builds the image, checks the image with the server's own requests, pushes it by digest, \
+                    binary and at the same time runs the package's tests on exactly those pins on this machine, builds the image, checks the image with the server's own requests, pushes it by digest, \
                     deploys that digest and waits for the health address. Only a healthy release pushes its \
                     resolution to main. A release that fails after deploying stays deployed: nothing is put back, \
                     because the new version has already migrated the database. Needs docker running, docker logged \

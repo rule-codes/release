@@ -25,6 +25,8 @@
         let asked = Mutex(0)
         let logged = Mutex<[Swift.String]>([])
         let testing: [Swift.String]
+        let kept: Bool
+        let clock = Mutex(0)
 
         struct Image: Sendable {
             var answers: [Swift.String: Swift.String] = [:]
@@ -45,8 +47,10 @@
             stale: Bool? = false,
             values: Release.Server.Check? = nil,
             image: Image = Image(),
-            testing: [Swift.String] = []
+            testing: [Swift.String] = [],
+            kept: Bool = false
         ) {
+            self.kept = kept
             self.testing = testing
             self.values = values
             self.image = image
@@ -94,7 +98,13 @@
                 home: "/home",
                 clone: "/clone",
                 swift: "/toolchain/usr/bin/swift",
-                testing: testing
+                testing: testing,
+                elapsed: {
+                    self.clock.withLock { seconds in
+                        seconds += 2
+                        return .seconds(seconds)
+                    }
+                }
             )
         }
 
@@ -109,6 +119,8 @@
             case line == "git rev-parse HEAD": return ok(inDeploy ? "d1\n" : "c1\n")
             case line == "git rev-parse --short HEAD": return ok("c1\n")
             case line == "git rev-parse origin/main": return ok("c0\n")
+            case line == "git rev-parse HEAD^{tree}": return ok("t1\n")
+            case line.hasPrefix("docker images --filter"): return ok(kept ? "ghcr.io/owner/product:<none>\nghcr.io/owner/product:c0\n" : "")
 
             case line.hasSuffix("package update"):
                 guard let stale else { return failed }
@@ -124,7 +136,7 @@
             case line.hasSuffix("sdk list"): return ok("the-sdk\n")
             case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
 
-            case line.hasSuffix("swift test --force-resolved-versions"):
+            case line.hasSuffix("swift test --scratch-path .build/tests --force-resolved-versions"):
                 guard passes else { return .init(status: 1, output: "Test a fake test failed\nTest run with 2 tests failed", error: "error: 1 test failed") }
                 return ok("Test `PostgreSQL` skipped: POSTGRES_HOST is not set\nTest run with 2 tests passed after 0.1 seconds.\n")
 
@@ -201,7 +213,7 @@
             let stand = Stand(passes: false)
             await #expect(throws: Release.Server.Failure.self) { try await stand.release.run(stand.driver) }
             let commands = stand.commands
-            #expect(commands.contains("/toolchain/usr/bin/swift test --force-resolved-versions"))
+            #expect(commands.contains("/toolchain/usr/bin/swift test --scratch-path .build/tests --force-resolved-versions"))
             #expect(!commands.contains { $0.contains("objcopy") || $0.hasPrefix("docker build") || $0.hasPrefix("docker push") || $0.contains("deploy.sh") })
         }
 
@@ -212,14 +224,53 @@
             let commands = stand.commands
             let update = try #require(commands.firstIndex { $0.hasSuffix("package update") })
             let committed = try #require(commands.firstIndex { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
-            let tested = try #require(commands.firstIndex(of: "/toolchain/usr/bin/swift test --force-resolved-versions"))
+            let tested = try #require(commands.firstIndex(of: "/toolchain/usr/bin/swift test --scratch-path .build/tests --force-resolved-versions"))
             let built = try #require(commands.firstIndex { $0.contains(" build -c release ") && $0.hasSuffix("--force-resolved-versions") })
             let imaged = try #require(commands.firstIndex { $0.hasPrefix("docker build") })
-            #expect(update < committed && committed < built && built < tested && tested < imaged)
+            #expect(update < committed && committed < built && committed < tested && built < imaged && tested < imaged)
             #expect(!commands[(committed + 1)...].contains { $0.hasSuffix("package update") || $0.hasPrefix("git commit") || $0.hasPrefix("git checkout") })
             #expect(stand.directory(of: "/toolchain/usr/bin/swift test") == .some("/clone"))
             #expect(stand.logs.contains("tests: Test `PostgreSQL` skipped: POSTGRES_HOST is not set"))
             #expect(stand.logs.contains("tests: Test run with 2 tests passed after 0.1 seconds."))
+        }
+
+        @Test
+        func `the tests build in a folder of their own, so that they run beside the Linux build`() async throws {
+            let stand = Stand()
+            _ = try await stand.release.run(stand.driver)
+            let tested = try #require(stand.commands.first { $0.contains(" test ") })
+            #expect(tested.contains("--scratch-path .build/tests"))
+            #expect(!stand.commands.contains { $0.contains(" build -c release ") && $0.contains("--scratch-path") })
+        }
+
+        @Test
+        func `a release logs the seconds each step took, and the seconds of the whole`() async throws {
+            let stand = Stand(values: .values, image: .init(answers: ["/unserved": "404"]))
+            _ = try await stand.release.run(stand.driver)
+            let times = stand.logs.filter { $0.hasPrefix("time: ") }
+            for step in ["the fetch", "the update", "the Linux build", "the tests", "the build, the tests and the image", "the check", "the push", "the deployment", "the release"] {
+                #expect(times.contains { $0.hasPrefix("time: \(step) took ") && $0.contains(" s") }, "\(step)")
+            }
+            #expect(times.contains("time: the fetch took 2 s"))
+        }
+
+        @Test
+        func `an image built from this tree is checked, pushed and deployed without a second build or test`() async throws {
+            let stand = Stand(kept: true)
+            let outcome = try await stand.release.run(stand.driver)
+            #expect(outcome.recorded)
+            let commands = stand.commands
+            #expect(commands.contains("docker images --filter label=release.tree=t1 --format {{.Repository}}:{{.Tag}} ghcr.io/owner/product"))
+            #expect(!commands.contains { $0.contains(" build ") || $0.contains(" test ") || $0.contains("objcopy") || $0.hasPrefix("docker build") })
+            #expect(commands.contains("docker push --quiet ghcr.io/owner/product:c0"))
+            #expect(commands.contains("deploy: ./deploy.sh ghcr.io/owner/product@sha256:new"))
+        }
+
+        @Test
+        func `a fresh image is labelled with the tree it was built from`() async throws {
+            let stand = Stand()
+            _ = try await stand.release.run(stand.driver)
+            #expect(stand.commands.contains { $0.hasPrefix("docker build") && $0.contains("--label release.tree=t1 -t ghcr.io/owner/product:c1 .") })
         }
 
         @Test
@@ -235,8 +286,8 @@
             let stand = Stand(testing: ["USER=coen", "POSTGRES_HOST=localhost"])
             _ = try await stand.release.run(stand.driver)
             let commands = stand.commands
-            #expect(commands.contains("USER=coen POSTGRES_HOST=localhost /toolchain/usr/bin/swift test --force-resolved-versions"))
-            #expect(!commands.contains { $0.contains("USER=") && !$0.hasSuffix("swift test --force-resolved-versions") })
+            #expect(commands.contains("USER=coen POSTGRES_HOST=localhost /toolchain/usr/bin/swift test --scratch-path .build/tests --force-resolved-versions"))
+            #expect(!commands.contains { $0.contains("USER=") && !$0.hasSuffix("swift test --scratch-path .build/tests --force-resolved-versions") })
         }
 
         @Test

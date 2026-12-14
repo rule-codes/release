@@ -25,6 +25,8 @@
 
             public let testing: [Swift.String]
 
+            public let elapsed: @Sendable () -> Swift.Duration
+
             public init(
                 running: Process.Running,
                 reading: File.System.Reading,
@@ -34,7 +36,8 @@
                 clone: Swift.String,
                 swift: Swift.String,
                 path: Swift.String? = nil,
-                testing: [Swift.String] = []
+                testing: [Swift.String] = [],
+                elapsed: @escaping @Sendable () -> Swift.Duration = { .zero }
             ) {
                 self.running = running
                 self.reading = reading
@@ -45,6 +48,7 @@
                 self.swift = swift
                 self.path = path
                 self.testing = testing
+                self.elapsed = elapsed
             }
         }
     }

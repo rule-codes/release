@@ -57,6 +57,10 @@
 
         public static let kept = 3
 
+        public static let label = "release.tree"
+
+        public static let scratch = ".build/tests"
+
         public func run(_ driver: Driver) async throws(Failure) -> Outcome {
             let clone = driver.clone
             let package = folder.isEmpty ? clone : clone + "/" + folder
@@ -66,6 +70,13 @@
             }
             let fixed = ["env", "-i", "HOME=\(driver.home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
             let swift = fixed + [driver.swift]
+            let began = driver.elapsed()
+            var mark = began
+            func took(_ step: Swift.String) {
+                let now = driver.elapsed()
+                driver.log("time: \(step) took \(Self.seconds(now - mark)) s")
+                mark = now
+            }
 
             if !driver.exists(clone + "/.git") {
                 let cloned = run(["git", "clone", "--quiet", repository, clone], in: nil)
@@ -75,6 +86,8 @@
                 let done = run(step)
                 guard done.status == 0 else { throw .unfetched(done.error) }
             }
+
+            took("the fetch")
 
             var updated = run(swift + ["package", "update"], in: package)
             if updated.status != 0 {
@@ -90,35 +103,24 @@
             }
             let commit = Self.trimmed(run(["git", "rev-parse", "HEAD"]).output)
             let short = Self.trimmed(run(["git", "rev-parse", "--short", "HEAD"]).output)
+            let tree = Self.trimmed(run(["git", "rev-parse", "HEAD^{tree}"]).output)
             let previous = Self.running(driver.read(deploy + "/Dockerfile"))
             driver.log("release \(commit) (running: \(previous ?? "nothing"))")
+            took("the update")
 
-            if !run(swift + ["sdk", "list"]).output.split(separator: "\n").contains(Substring(toolchain.sdk)) {
-                let installed = run(swift + ["sdk", "install", toolchain.bundle, "--checksum", toolchain.checksum])
-                guard installed.status == 0 else { throw .unbuilt(installed.error) }
+            let tag: Swift.String
+            if let kept = kept(of: tree, driver) {
+                tag = kept
+                driver.log("\(kept) was built and tested from this tree \(tree); it is not built or tested again")
+            } else {
+                tag = "\(self.image):\(short)"
+                try await build(tag, tree: tree, in: package, driver)
+                took("the build, the tests and the image")
             }
-            let release = ["build", "-c", "release", "--swift-sdk", toolchain.triple]
-            let built = run(swift + release + ["--product", product, "--force-resolved-versions"], in: package)
-            guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
-
-            let tested = run(fixed + driver.testing + [driver.swift, "test", "--force-resolved-versions"], in: package)
-            guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
-            for line in Self.summary(tested) { driver.log("tests: " + line) }
-            driver.log("tested \(commit) on this machine with Swift \(toolchain.version): these pins are the ones built and shipped")
-
-            let bin = Self.trimmed(run(swift + release + ["--show-bin-path"], in: package).output)
-            let image = package + "/.build/image"
-            let objcopy = Self.objcopy(beside: driver.swift)
-            for step in [["mkdir", "-p", image], [objcopy, "--strip-all", "\(bin)/\(product)", "\(image)/\(product)"]] {
-                let done = run(step)
-                guard done.status == 0 else { throw .unbuilt(done.error) }
-            }
-            let tag = "\(self.image):\(short)"
-            let imaged = run(["docker", "build", "--quiet", "--platform", platform, "--build-context", "binary=.build/image", "-t", tag, "."], in: package)
-            guard imaged.status == 0 else { throw .unbuilt(Self.tail(imaged)) }
 
             if let check {
                 try await check.run(tag, platform: platform, name: "\(product)-\(short)", driver)
+                took("the check")
             }
 
             let pushed = run(["docker", "push", "--quiet", tag])
@@ -126,6 +128,7 @@
             let digest = Self.trimmed(run(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", tag]).output)
             guard digest.contains("@sha256:") else { throw .unpushed("no digest for \(tag)") }
             driver.log("image \(digest)")
+            took("the push")
 
             let deployed = run(["./deploy.sh", digest], in: deploy).status == 0
             if !(deployed && healthy(run)) {
@@ -144,6 +147,8 @@
                 driver.log("Clever runs \(wanted) and \(health) answers after \(tries) waits; keeping it")
             }
 
+            took("the deployment")
+
             let main = Self.trimmed(run(["git", "rev-parse", "origin/main"]).output)
             let recorded = commit == main || run(["git", "push", "--quiet", "origin", "\(commit):refs/heads/main"]).status == 0
             if !recorded {
@@ -154,9 +159,60 @@
             for old in images.dropFirst(Self.kept) {
                 _ = run(["docker", "rmi", Swift.String(old)])
             }
+            driver.log("time: the release took \(Self.seconds(driver.elapsed() - began)) s")
             driver.log("released \(commit) as \(digest); before it: \(previous ?? "nothing")")
             return Outcome(commit: commit, image: digest, previous: previous, recorded: recorded)
         }
+
+        func kept(of tree: Swift.String, _ driver: Driver) -> Swift.String? {
+            guard !tree.isEmpty else { return nil }
+            let listed = driver.run(["docker", "images", "--filter", "label=\(Self.label)=\(tree)", "--format", "{{.Repository}}:{{.Tag}}", image], nil)
+            return listed.output.split(separator: "\n").lazy.map { Self.trimmed(Swift.String($0)) }.first { !$0.isEmpty && !$0.contains("<none>") }
+        }
+
+        func build(_ tag: Swift.String, tree: Swift.String, in package: Swift.String, _ driver: Driver) async throws(Failure) {
+            func run(_ arguments: [Swift.String]) -> Output { driver.run(arguments, package) }
+            let fixed = ["env", "-i", "HOME=\(driver.home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+            let swift = fixed + [driver.swift]
+            if !run(swift + ["sdk", "list"]).output.split(separator: "\n").contains(Substring(toolchain.sdk)) {
+                let installed = run(swift + ["sdk", "install", toolchain.bundle, "--checksum", toolchain.checksum])
+                guard installed.status == 0 else { throw .unbuilt(installed.error) }
+            }
+            let release = ["build", "-c", "release", "--swift-sdk", toolchain.triple]
+            let building = swift + release + ["--product", product, "--force-resolved-versions"]
+            let testing = fixed + driver.testing + [driver.swift, "test", "--scratch-path", Self.scratch, "--force-resolved-versions"]
+            async let binary = Self.timed(driver) { driver.run(building, package) }
+            let tests = await Self.timed(driver) { driver.run(testing, package) }
+            let (built, compiling) = await binary
+            let (tested, examining) = tests
+            driver.log("time: the Linux build took \(Self.seconds(compiling)) s, beside the tests")
+            driver.log("time: the tests took \(Self.seconds(examining)) s, beside the Linux build")
+            guard built.status == 0 else { throw .unbuilt(Self.tail(built)) }
+            guard tested.status == 0 else { throw .untested(Self.tail(tested)) }
+            for line in Self.summary(tested) { driver.log("tests: " + line) }
+            driver.log("tested these pins on this machine with Swift \(toolchain.version): they are the ones built and shipped")
+
+            let bin = Self.trimmed(run(swift + release + ["--show-bin-path"]).output)
+            let image = package + "/.build/image"
+            let objcopy = Self.objcopy(beside: driver.swift)
+            for step in [["mkdir", "-p", image], [objcopy, "--strip-all", "\(bin)/\(product)", "\(image)/\(product)"]] {
+                let done = run(step)
+                guard done.status == 0 else { throw .unbuilt(done.error) }
+            }
+            var imaging = ["docker", "build", "--quiet", "--platform", platform, "--build-context", "binary=.build/image"]
+            if !tree.isEmpty { imaging += ["--label", "\(Self.label)=\(tree)"] }
+            let imaged = run(imaging + ["-t", tag, "."])
+            guard imaged.status == 0 else { throw .unbuilt(Self.tail(imaged)) }
+        }
+
+        @concurrent
+        static func timed(_ driver: Driver, _ work: @Sendable () -> Output) async -> (Output, Swift.Duration) {
+            let from = driver.elapsed()
+            let output = work()
+            return (output, driver.elapsed() - from)
+        }
+
+        static func seconds(_ duration: Swift.Duration) -> Int64 { duration.components.seconds }
 
         static func summary(_ output: Output) -> [Swift.String] {
             (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
