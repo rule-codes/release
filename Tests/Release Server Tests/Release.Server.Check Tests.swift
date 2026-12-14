@@ -7,12 +7,12 @@
             database: "product-development",
             variable: "DATABASE_URL",
             environment: ["LOG_LEVEL": "debug", "ENVIRONMENT": "production", "PORT": "9090"],
-            port: 8080,
+            port: .init(8080),
             requests: [
                 .init(path: "/"),
                 .json(path: "/mcp", headers: ["Accept": "application/json"], body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#),
-                .init(path: "/", host: "docs.example.com"),
-                .init(path: "/unserved", host: "other.example.com", status: 404),
+                .init(path: "/", host: .registeredName("docs.example.com")),
+                .init(path: "/unserved", host: .registeredName("other.example.com"), status: 404),
             ]
         )
     }

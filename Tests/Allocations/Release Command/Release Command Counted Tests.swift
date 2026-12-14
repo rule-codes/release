@@ -30,7 +30,7 @@
         func `Release.Server.Command.run() by hand`() {
             var command = Release.Server.Command()
             Self.record("Release.Server.Command.run()", expected: 0) {
-                try? await command.run()
+                do { try await command.run() } catch {}
                 Benchmark.consume(command)
             }
         }
@@ -39,7 +39,7 @@
         func `Release.Server.Command.parse(_:) by hand`() {
             let arguments: [Swift.String] = []
             Self.record("Release.Server.Command.parse(_:)", expected: 0) {
-                Benchmark.consume(try? Release.Server.Command.parse(arguments))
+                do { Benchmark.consume(try Release.Server.Command.parse(arguments)) } catch {}
             }
         }
 
@@ -72,9 +72,9 @@
         }
 
         @Test
-        func `Release.Server.Command.searchPath(existing:home:) by hand`() {
-            Self.record("Release.Server.Command.searchPath(existing:home:)", expected: 11) {
-                Benchmark.consume(Release.Server.Command.searchPath(existing: "/usr/bin:/bin", home: Self.home))
+        func `Release.Server.Command.path(existing:home:) by hand`() {
+            Self.record("Release.Server.Command.path(existing:home:)", expected: 11) {
+                Benchmark.consume(Release.Server.Command.path(existing: "/usr/bin:/bin", home: Self.home))
             }
         }
 

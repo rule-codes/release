@@ -1,4 +1,8 @@
 #if Server
+    internal import ASCII
+    public import IETF_RFC_3986
+    public import IETF_RFC_9110
+
     extension Release.Server.Check {
         public struct Request: Sendable, Equatable {
             public let method: Swift.String
@@ -7,27 +11,23 @@
             // REASON: the path and query of a request as it is written after the address, handed to curl as written; not a folder on this machine.
             public let path: Swift.String
 
-            public let host: Swift.String?
+            public let host: IETF.RFC.`3986`.URI.Host?
 
             public let headers: [Swift.String: Swift.String]
 
             public let body: Swift.String?
 
-            // swift-linter:disable:next raw concept
-            // REASON: the status as curl prints it, only ever compared with that text; the check never reads its class or meaning.
-            public let status: Int
+            public let status: IETF.RFC.`9110`.Status
 
             public init(
                 method: Swift.String = "GET",
                 // swift-linter:disable:next raw concept
                 // REASON: the path and query of a request as it is written after the address, handed to curl as written; not a folder on this machine.
                 path: Swift.String,
-                host: Swift.String? = nil,
+                host: IETF.RFC.`3986`.URI.Host? = nil,
                 headers: [Swift.String: Swift.String] = [:],
                 body: Swift.String? = nil,
-                // swift-linter:disable:next raw concept
-                // REASON: the status as curl prints it, only ever compared with that text; the check never reads its class or meaning.
-                status: Int = 200
+                status: IETF.RFC.`9110`.Status = .ok
             ) {
                 self.method = method
                 self.path = path
@@ -44,12 +44,10 @@
             // swift-linter:disable:next raw concept
             // REASON: the path and query of a request as it is written after the address, handed to curl as written; not a folder on this machine.
             path: Swift.String,
-            host: Swift.String? = nil,
+            host: IETF.RFC.`3986`.URI.Host? = nil,
             headers: [Swift.String: Swift.String] = [:],
             body: Swift.String,
-            // swift-linter:disable:next raw concept
-            // REASON: the status as curl prints it, only ever compared with that text; the check never reads its class or meaning.
-            status: Int = 200
+            status: IETF.RFC.`9110`.Status = .ok
         ) -> Self {
             Self(
                 method: "POST",
@@ -62,12 +60,12 @@
         }
 
         var name: Swift.String {
-            "\(method) \(path)" + (host.map { " under \($0)" } ?? "")
+            "\(method) \(path)" + (host.map { " under \(Swift.String(ascii: $0))" } ?? "")
         }
 
         func arguments(at address: Swift.String) -> [Swift.String] {
             var arguments = ["--request", method]
-            if let host { arguments += ["--header", "Host: \(host)"] }
+            if let host { arguments += ["--header", "Host: \(Swift.String(ascii: host))"] }
             for (name, value) in headers.sorted(by: { $0.key < $1.key }) { arguments += ["--header", "\(name): \(value)"] }
             if let body { arguments += ["--data-binary", body] }
             return arguments + ["http://\(address)\(path)"]

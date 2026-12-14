@@ -1,4 +1,7 @@
 #if Server
+    public import IETF_RFC_3986
+    internal import IETF_RFC_9110
+
     extension Release.Server {
         public struct Check: Sendable, Equatable {
             public let database: Swift.String
@@ -7,7 +10,7 @@
 
             public let environment: [Swift.String: Swift.String]
 
-            public let port: Int
+            public let port: IETF.RFC.`3986`.URI.Port
 
             // swift-linter:disable:next raw concept
             // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
@@ -23,7 +26,7 @@
                 database: Swift.String,
                 variable: Swift.String,
                 environment: [Swift.String: Swift.String] = [:],
-                port: Int = 8080,
+                port: IETF.RFC.`3986`.URI.Port = .init(8080),
                 // swift-linter:disable:next raw concept
                 // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
                 health: Swift.String = "/health",
@@ -93,9 +96,9 @@
             }
             guard created.status == 0 else { return "the database \(database) was not created in \(Self.creations) tries:\n\(said(created))" }
 
-            var start = ["run", "--detach", "--name", names.server, "--network", names.network, "--platform", platform, "--publish", "127.0.0.1::\(port)"]
+            var start = ["run", "--detach", "--name", names.server, "--network", names.network, "--platform", platform, "--publish", "127.0.0.1::\(port.value)"]
             start += ["--env", "\(variable)=postgres://postgres@\(names.database):5432/\(database)?sslmode=disable"]
-            start += ["--env", "PORT=\(port)"]
+            start += ["--env", "PORT=\(port.value)"]
             for (name, value) in environment.sorted(by: { $0.key < $1.key }) where name != "PORT" { start += ["--env", "\(name)=\(value)"] }
             let started = docker(start + [image])
             guard started.status == 0 else { return "the image did not start:\n\(said(started))" }
@@ -105,10 +108,10 @@
             }
             func running() -> Bool { Release.Server.trimmed(docker(["inspect", "--format", "{{.State.Running}}", names.server]).output) == "true" }
             let stopped = "the server stopped before \(health) answered"
-            let published = docker(["port", names.server, "\(port)/tcp"])
+            let published = docker(["port", names.server, "\(port.value)/tcp"])
             guard let address = published.output.split(separator: "\n").first.map({ Release.Server.trimmed(Swift.String($0)) }), !address.isEmpty else {
                 guard running() else { return "\(stopped)\n\(log())" }
-                return "the image does not answer on port \(port):\n\(said(published))\n\(log())"
+                return "the image does not answer on port \(port.value):\n\(said(published))\n\(log())"
             }
 
             func healthy() -> Bool {
@@ -132,10 +135,10 @@
             for request in requests {
                 let asked = driver.run(["curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "30"] + request.arguments(at: address), nil)
                 let status = Release.Server.trimmed(asked.output)
-                if status == "\(request.status)" {
+                if status == "\(request.status.code)" {
                     driver.log("check: \(request.name) answers \(status)")
                 } else {
-                    wrong.append("\(request.name) answers \(status.isEmpty ? "000" : status), not \(request.status)")
+                    wrong.append("\(request.name) answers \(status.isEmpty ? "000" : status), not \(request.status.code)")
                 }
             }
             guard wrong.isEmpty else { return (wrong + [log()]).joined(separator: "\n") }

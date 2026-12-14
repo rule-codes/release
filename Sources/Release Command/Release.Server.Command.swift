@@ -66,14 +66,13 @@
                 pause: { seconds in
                     // swift-linter:disable:next try optional
                     // REASON: a clock's sleep throws untyped, and a cancelled wait only ends the pause early; the release then asks Clever again.
-                    // swiftlint:disable:next no_try_optional
                     try? await clock.sleep(for: .seconds(seconds))
                 },
                 log: { print($0) },
                 home: home,
                 clone: "\(home)/Library/Caches/\(clone(of: server.repository))",
                 swift: swift(server.toolchain.version, home: home),
-                path: searchPath(existing: Environment.read("PATH"), home: home),
+                path: path(existing: Environment.read("PATH"), home: home),
                 testing: testing { Environment.read($0) },
                 elapsed: { began.duration(to: clock.now) }
             )
@@ -87,7 +86,7 @@
             }
         }
 
-        public static func searchPath(existing: Swift.String?, home: Swift.String) -> Swift.String {
+        public static func path(existing: Swift.String?, home: Swift.String) -> Swift.String {
             var entries = (existing ?? "").split(separator: ":").map(Swift.String.init).filter { !$0.isEmpty }
             for directory in ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
                 if !entries.contains(directory) {

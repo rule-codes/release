@@ -5,7 +5,7 @@
     @testable import Release_Server
 
     @Suite(.enabled(if: Environment.read("RELEASE_CHECK_DOCKER") != nil), .serialized)
-    struct `Release.Server.Check Docker Tests` {
+    struct `Release.Server.Check Tests` {
         static let script = #"""
             import os, socket, struct, urllib.parse
             from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -79,8 +79,8 @@
                 environment: ["MODE": "check"],
                 requests: [
                     .init(path: "/environment"),
-                    .init(path: "/", host: "served.example"),
-                    .init(path: "/", host: "other.example", status: 404),
+                    .init(path: "/", host: .registeredName("served.example")),
+                    .init(path: "/", host: .registeredName("other.example"), status: 404),
                     .json(path: "/mcp", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#),
                 ] + more
             )

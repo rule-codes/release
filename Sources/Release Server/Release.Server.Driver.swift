@@ -21,6 +21,8 @@
 
             public let swift: Swift.String
 
+            // swift-linter:disable:next raw concept
+            // REASON: the PATH variable handed to each child: folders joined by colons, as the shell writes it; not one path on this machine.
             public let path: Swift.String?
 
             public let testing: [Swift.String]
@@ -35,6 +37,8 @@
                 home: Swift.String,
                 clone: Swift.String,
                 swift: Swift.String,
+                // swift-linter:disable:next raw concept
+                // REASON: the PATH variable handed to each child: folders joined by colons, as the shell writes it; not one path on this machine.
                 path: Swift.String? = nil,
                 testing: [Swift.String] = [],
                 elapsed: @escaping @Sendable () -> Swift.Duration = { .zero }

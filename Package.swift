@@ -29,6 +29,9 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/environment", branch: "main"),
         .package(url: "https://github.com/rule-codes/file-system", branch: "main", traits: ["Interface"]),
         .package(url: "https://github.com/rule-codes/path", branch: "main"),
+        .package(url: "https://github.com/rule-codes/ascii", branch: "main", traits: ["Serializer"]),
+        .package(url: "https://github.com/rule-codes/ietf-rfc-3986", branch: "main", traits: ["Coder"]),
+        .package(url: "https://github.com/rule-codes/ietf-rfc-9110", branch: "main"),
         .package(url: "https://github.com/rule-codes/process", branch: "main", traits: ["Interface"]),
     ],
     targets: [
@@ -37,6 +40,9 @@ let package = Package(
             name: "Release Server",
             dependencies: [
                 .target(name: "Release"),
+                .product(name: "ASCII", package: "ascii"),
+                .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
+                .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
                 .product(name: "File System", package: "file-system"),
                 .product(name: "File System Interface", package: "file-system"),
                 .product(name: "Path", package: "path"),

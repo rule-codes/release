@@ -57,7 +57,7 @@
 
         @Test
         func `the search path adds the standard tool directories without duplicates`() {
-            let path = Release.Server.Command.searchPath(existing: "/usr/bin:/opt/homebrew/bin", home: "/Users/example")
+            let path = Release.Server.Command.path(existing: "/usr/bin:/opt/homebrew/bin", home: "/Users/example")
             let parts = path.split(separator: ":").map(Swift.String.init)
             #expect(parts == ["/usr/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Users/example/.local/bin", "/bin", "/usr/sbin", "/sbin"])
         }
