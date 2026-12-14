@@ -404,6 +404,15 @@
         }
 
         @Test
+        func `a failed test run on macOS, whose lines start with another mark than Linux's, still names the failing test`() {
+            let progress = Swift.Array(repeating: "[2746 / 2747] Rule Codes Host Tests-test-runner", count: 30).joined(separator: "\n")
+            let issue = "\u{100884}  Test \"a pass logs\" recorded an issue at A Tests.swift:114:9: Expectation failed"
+            let failed = "\u{100884}  Test \"a pass logs\" failed after 0.004 seconds with 1 issue."
+            let report = Release.Server.tail(Release.Server.Output(status: 1, output: issue + "\n" + failed, error: progress))
+            #expect(report.hasPrefix(issue + "\n" + failed))
+        }
+
+        @Test
         func `a report names the exit status, and says a status of 137 is most often a process out of memory`() {
             let killed = Release.Server.tail(Release.Server.Output(status: 137, output: "[11839 / 12763] SQLite", error: ""))
             #expect(killed.hasSuffix("exit status 137: the process was killed, most often because it ran out of memory"))
