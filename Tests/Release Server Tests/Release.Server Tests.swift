@@ -106,7 +106,7 @@
                 },
                 reading: File.System.Reading(
                     exists: { input in input.path.string == "/clone/.git" },
-                    info: { _ throws(POSIX.Kernel.File.Stats.Error) in throw .handle(.invalid) },
+                    info: { _ throws(Kernel.File.Stats.Error) in throw .handle(.invalid) },
                     bytes: { input throws(File.System.Read.Full.Error) in
                         guard input.path.string == "/home/deploy/Dockerfile" else { throw .isDirectory(input.path) }
                         return Array("FROM ghcr.io/owner/product@sha256:old\n".utf8).map(Byte.init(bitPattern:))
@@ -188,6 +188,7 @@
             case line.hasPrefix("git diff"): return ok()
             case line.hasSuffix("sdk list"): return ok("the-sdk\n")
             case line.hasSuffix("--show-bin-path"): return ok("/bin-path\n")
+            case line.hasSuffix("sdk configure --show-configuration the-sdk x86_64-swift-linux-musl"): return ok("sdkRootPath: /sdk\nswiftResourcesPath: /sdk/usr/lib/swift_static\n")
 
             case line.hasPrefix("curl -fsS -m 30 https://rule.codes/repositories/checks.json"):
                 guard let census else { return .init(status: 22, output: "", error: "curl: (22) The requested URL returned error: 502") }
@@ -264,7 +265,8 @@
             #expect(!commands.contains { $0.hasPrefix("git clone") })
             #expect(commands.contains { $0.hasPrefix("git commit --quiet -m Resolve every dependency") })
             #expect(commands.contains("/toolchain/usr/bin/swift build -c release --swift-sdk x86_64-swift-linux-musl --product product --force-resolved-versions"))
-            #expect(commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/.build/image/product") })
+            #expect(commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-debug /bin-path/product /clone/.build/image/product") })
+            #expect(commands.contains("cp /sdk/usr/libexec/swift/linux-static/swift-backtrace-static /clone/.build/image/swift-backtrace-static"))
             #expect(commands.contains("deploy: ./deploy.sh ghcr.io/owner/product@sha256:new"))
             #expect(commands.contains("git push --quiet origin c1:refs/heads/main"))
             #expect(commands.filter { $0.hasPrefix("docker rmi") } == ["docker rmi ghcr.io/owner/product:4", "docker rmi ghcr.io/owner/product:5"])
@@ -478,7 +480,7 @@
             for prefix in ["git fetch", "git checkout", "git rev-parse HEAD", "git push"] {
                 #expect(stand.directory(of: prefix) == .some("/clone"), "\(prefix)")
             }
-            #expect(stand.commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-all /bin-path/product /clone/server/.build/image/product") })
+            #expect(stand.commands.contains { $0.hasPrefix("/toolchain/usr/bin/llvm-objcopy --strip-debug /bin-path/product /clone/server/.build/image/product") })
         }
 
         @Test

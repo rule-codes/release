@@ -218,7 +218,10 @@
             let bin = Self.trimmed(run(swift + release + ["--show-bin-path"]).output)
             let image = package + "/.build/image"
             let objcopy = Self.objcopy(beside: driver.swift)
-            for step in [["mkdir", "-p", image], [objcopy, "--strip-all", "\(bin)/\(product)", "\(image)/\(product)"]] {
+            let configured = run(swift + ["sdk", "configure", "--show-configuration", toolchain.sdk, toolchain.triple])
+            guard let root = Self.root(configured.output) else { throw .unbuilt("the SDK \(toolchain.sdk) names no root: \(configured.error)") }
+            let backtracer = [root + "/usr/libexec/swift/linux-static/" + Self.backtracer, "\(image)/\(Self.backtracer)"]
+            for step in [["mkdir", "-p", image], [objcopy, "--strip-debug", "\(bin)/\(product)", "\(image)/\(product)"], ["cp"] + backtracer] {
                 let done = run(step)
                 guard done.status == 0 else { throw .unbuilt(done.error) }
             }
@@ -258,6 +261,13 @@
 
         static func running(_ dockerfile: Swift.String?) -> Swift.String? {
             dockerfile?.split(separator: "\n").first { $0.hasPrefix("FROM ") }.map { Swift.String($0.dropFirst(5)) }
+        }
+
+        public static let backtracer = "swift-backtrace-static"
+
+        static func root(_ configuration: Swift.String) -> Swift.String? {
+            let prefix = "sdkRootPath: "
+            return configuration.split(separator: "\n").first { $0.hasPrefix(prefix) }.map { trimmed(Swift.String($0.dropFirst(prefix.count))) }
         }
 
         static func objcopy(beside swift: Swift.String) -> Swift.String {
