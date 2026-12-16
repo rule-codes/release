@@ -1,9 +1,5 @@
 #if (os(macOS) || os(Linux)) && !DEBUG
     import Benchmark
-    import File_System
-    import File_System_Interface
-    import Process
-    import Process_Interface
     import Release_Server
     import Testing
 
@@ -20,23 +16,8 @@
                 product: "product",
                 repository: "https://example.com/product.git",
                 image: "ghcr.io/owner/product",
-                deploy: "deploy",
                 health: "https://example.com/health",
                 toolchain: Self.toolchain
-            )
-        }
-
-        static var refusing: Release.Server.Driver {
-            Release.Server.Driver(
-                running: Process.Running { _ throws(Process.Error) in
-                    Process.Output(status: .exited(code: 1), stdout: [], stderr: [])
-                },
-                reading: .system,
-                pause: { _ in },
-                log: { _ in },
-                home: "/nonexistent-home",
-                clone: "/nonexistent-clone",
-                swift: "/usr/bin/swift"
             )
         }
 
@@ -48,8 +29,8 @@
         }
 
         @Test
-        func `Release.Server.init(product:repository:image:deploy:health:toolchain:platform:folder:check:) by hand`() {
-            Self.record("Release.Server.init(product:repository:image:deploy:health:toolchain:platform:folder:check:)", expected: 0) {
+        func `Release.Server.init(product:repository:image:health:toolchain:platform:folder:check:) by hand`() {
+            Self.record("Release.Server.init(product:repository:image:health:toolchain:platform:folder:check:)", expected: 0) {
                 Benchmark.consume(Self.server)
             }
         }
@@ -82,31 +63,5 @@
             }
         }
 
-        @Test
-        func `Release.Server.Output.init(status:output:error:) by hand`() {
-            Self.record("Release.Server.Output.init(status:output:error:)", expected: 0) {
-                Benchmark.consume(Release.Server.Output(status: 0, output: "", error: ""))
-            }
-        }
-
-        @Test
-        func `Release.Server.Driver.init(running:reading:pause:log:home:clone:swift:path:) by hand`() {
-            Self.record("Release.Server.Driver.init(running:reading:pause:log:home:clone:swift:path:)", expected: 0) {
-                Benchmark.consume(Self.refusing)
-            }
-        }
-
-        @Test
-        func `Release.Server.run(_:) by hand`() {
-            let server = Self.server
-            let driver = Self.refusing
-            Self.record("Release.Server.run(_:)", expected: 10) {
-                do throws(Release.Server.Failure) {
-                    Benchmark.consume(try await server.run(driver))
-                } catch {
-                    Benchmark.consume(error)
-                }
-            }
-        }
     }
 #endif

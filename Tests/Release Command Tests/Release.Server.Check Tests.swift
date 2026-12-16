@@ -1,5 +1,7 @@
 #if Command
     import Environment
+    import Process_Interface
+    import Release_Clever
     import Release_Command
     import Testing
     @testable import Release_Server
@@ -59,14 +61,21 @@
             """#
 
         static let image = "release-check-fixture:test"
-        let driver = Release.Server.Command.driver(for: server, home: "/home")
+        let program = Release.Server.Program(running: .spawn, path: Release.Server.Command.path(existing: Environment.read("PATH"), home: "/home"))
+        var machine: Release.Server.Machine {
+            Release.Server.Command.machine(
+                for: Self.server,
+                on: .init(id: "app_check", name: "check"),
+                home: "/home",
+                program: program
+            )
+        }
 
         static var server: Release.Server {
             Release.Server(
                 product: "product",
                 repository: "https://example.com/owner/repository.git",
                 image: "ghcr.io/owner/product",
-                deploy: "deploy",
                 health: "https://example.com/health",
                 toolchain: .init(version: "0.0.0", sdk: "sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
             )
@@ -87,24 +96,24 @@
         }
 
         func platform() throws -> Swift.String {
-            _ = driver.run(["docker", "rm", "--force", "release-check-fixture"], nil)
-            try #require(driver.run(["docker", "create", "--name", "release-check-fixture", "python:3-alpine", "python", "-c", Self.script], nil).status == 0)
-            try #require(driver.run(["docker", "commit", "release-check-fixture", Self.image], nil).status == 0)
-            _ = driver.run(["docker", "rm", "--force", "release-check-fixture"], nil)
-            let platform = driver.run(["docker", "version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"], nil)
+            _ = program.run(["docker", "rm", "--force", "release-check-fixture"])
+            try #require(program.run(["docker", "create", "--name", "release-check-fixture", "python:3-alpine", "python", "-c", Self.script]).status == 0)
+            try #require(program.run(["docker", "commit", "release-check-fixture", Self.image]).status == 0)
+            _ = program.run(["docker", "rm", "--force", "release-check-fixture"])
+            let platform = program.run(["docker", "version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"])
             try #require(platform.status == 0)
             return Swift.String(platform.output.prefix { !$0.isWhitespace })
         }
 
         func left(_ name: Swift.String) -> Swift.String {
-            driver.run(["docker", "ps", "--all", "--filter", "name=check-\(name)", "--format", "{{.Names}}"], nil).output
-                + driver.run(["docker", "network", "ls", "--filter", "name=check-\(name)", "--format", "{{.Name}}"], nil).output
+            program.run(["docker", "ps", "--all", "--filter", "name=check-\(name)", "--format", "{{.Names}}"]).output
+                + program.run(["docker", "network", "ls", "--filter", "name=check-\(name)", "--format", "{{.Name}}"]).output
         }
 
         @Test
         func `a real image that answers as expected passes, and nothing of the check is left`() async throws {
             let platform = try platform()
-            try await check().run(Self.image, platform: platform, name: "passes", driver)
+            try await check().run(Self.image, platform: platform, name: "passes", machine)
             #expect(left("passes").isEmpty)
         }
 
@@ -112,7 +121,7 @@
         func `a real image that a request ends fails with that request and its last lines, and nothing is left`() async throws {
             let platform = try platform()
             let failure = await #expect(throws: Release.Server.Failure.self) {
-                try await check([.init(path: "/deep"), .init(path: "/environment")]).run(Self.image, platform: platform, name: "ends", driver)
+                try await check([.init(path: "/deep"), .init(path: "/environment")]).run(Self.image, platform: platform, name: "ends", machine)
             }
             guard case .unchecked(let why) = failure else {
                 Issue.record("\(failure as Any)")
@@ -127,7 +136,7 @@
         func `a real image that stops at once fails without the wait, and nothing is left`() async throws {
             let platform = try platform()
             await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server wrote nothing")) {
-                try await check().run("python:3-alpine", platform: platform, name: "stops", driver)
+                try await check().run("python:3-alpine", platform: platform, name: "stops", machine)
             }
             #expect(left("stops").isEmpty)
         }

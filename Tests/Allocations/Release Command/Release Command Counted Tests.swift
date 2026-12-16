@@ -13,7 +13,6 @@
                 product: "product",
                 repository: "https://example.com/product.git",
                 image: "ghcr.io/owner/product",
-                deploy: "deploy",
                 health: "https://example.com/health",
                 toolchain: .init(version: "6.4.2", sdk: "sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
             )
@@ -85,28 +84,5 @@
             }
         }
 
-        @Test
-        func `Release.Server.Command.reason(_:) by hand`() {
-            let failure = Release.Server.Failure.unfetched("refused")
-            Self.record("Release.Server.Command.reason(_:)", expected: 2) {
-                Benchmark.consume(Release.Server.Command.reason(failure))
-            }
-        }
-
-        @Test
-        func `Release.Server.Command.driver(for:home:) by hand`() {
-            let server = Self.commandServer
-            Self.record("Release.Server.Command.driver(for:home:)", expected: 31) {
-                Benchmark.consume(Release.Server.Command.driver(for: server, home: Self.home))
-            }
-        }
-
-        @Test
-        func `Release.Server.Command.driver(for:home:clock:) by hand`() {
-            let server = Self.commandServer
-            Self.record("Release.Server.Command.driver(for:home:clock:)", expected: 32) {
-                Benchmark.consume(Release.Server.Command.driver(for: server, home: Self.home, clock: ContinuousClock()))
-            }
-        }
     }
 #endif

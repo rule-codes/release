@@ -66,83 +66,91 @@
 
         static let lines = 40
 
-        func run(_ image: Swift.String, platform: Swift.String, name: Swift.String, _ driver: Release.Server.Driver) async throws(Release.Server.Failure) {
+        func run(_ image: Swift.String, platform: Swift.String, name: Swift.String, _ machine: Release.Server.Machine) async throws(Release.Server.Failure) {
             let names = Names(name)
-            func remove() {
-                _ = driver.run(["docker", "rm", "--force", "--volumes", names.server, names.database], nil)
-                _ = driver.run(["docker", "network", "rm", names.network], nil)
-            }
-            remove()
-            let failure = await failure(of: image, platform: platform, names, driver)
-            remove()
+            let engine = machine.engine
+            engine.remove([names.server, names.database], network: names.network)
+            let failure = await failure(of: image, platform: platform, names, machine)
+            engine.remove([names.server, names.database], network: names.network)
             if let failure { throw .unchecked(failure) }
         }
 
-        private func failure(of image: Swift.String, platform: Swift.String, _ names: Names, _ driver: Release.Server.Driver) async -> Swift.String? {
-            func docker(_ arguments: [Swift.String]) -> Release.Server.Output { driver.run(["docker"] + arguments, nil) }
-            func said(_ output: Release.Server.Output) -> Swift.String { Release.Server.trimmed(output.error + output.output) }
-
-            let network = docker(["network", "create", names.network])
-            guard network.status == 0 else { return "the check's network was not made:\n\(said(network))" }
-            let postgres = docker(["run", "--detach", "--name", names.database, "--network", names.network, "--env", "POSTGRES_HOST_AUTH_METHOD=trust", Self.postgres])
-            guard postgres.status == 0 else { return "\(Self.postgres) did not start:\n\(said(postgres))" }
-            let create = ["exec", names.database, "createdb", "--host", "127.0.0.1", "--username", "postgres", database]
-            var created = docker(create)
-            var tries = 1
-            while created.status != 0, tries < Self.creations {
-                tries += 1
-                await driver.pause(1)
-                created = docker(create)
+        private func failure(of image: Swift.String, platform: Swift.String, _ names: Names, _ machine: Release.Server.Machine) async -> Swift.String? {
+            let engine = machine.engine
+            do throws(Release.Server.Cause) {
+                try engine.network(names.network)
+            } catch {
+                return "the check's network was not made:\n\(error.text)"
             }
-            guard created.status == 0 else { return "the database \(database) was not created in \(Self.creations) tries:\n\(said(created))" }
+            do throws(Release.Server.Cause) {
+                try engine.start(.init(name: names.database, image: Self.postgres, network: names.network, environment: ["POSTGRES_HOST_AUTH_METHOD": "trust"]))
+            } catch {
+                return "\(Self.postgres) did not start:\n\(error.text)"
+            }
+            let create = ["createdb", "--host", "127.0.0.1", "--username", "postgres", database]
+            var created: Release.Server.Cause? = nil
+            for attempt in 1...Self.creations {
+                do throws(Release.Server.Cause) {
+                    try engine.execute(create, in: names.database)
+                    created = nil
+                    break
+                } catch {
+                    created = error
+                }
+                if attempt < Self.creations { await machine.pause(.seconds(1)) }
+            }
+            if let created { return "the database \(database) was not created in \(Self.creations) tries:\n\(created.text)" }
 
-            var start = ["run", "--detach", "--name", names.server, "--network", names.network, "--platform", platform, "--publish", "127.0.0.1::\(port.value)"]
-            start += ["--env", "\(variable)=postgres://postgres@\(names.database):5432/\(database)?sslmode=disable"]
-            start += ["--env", "PORT=\(port.value)"]
-            for (name, value) in environment.sorted(by: { $0.key < $1.key }) where name != "PORT" { start += ["--env", "\(name)=\(value)"] }
-            let started = docker(start + [image])
-            guard started.status == 0 else { return "the image did not start:\n\(said(started))" }
+            var variables = environment.filter { $0.key != "PORT" }
+            variables[variable] = "postgres://postgres@\(names.database):5432/\(database)?sslmode=disable"
+            variables["PORT"] = "\(port.value)"
+            do throws(Release.Server.Cause) {
+                try engine.start(.init(name: names.server, image: image, network: names.network, platform: platform, environment: variables, port: port))
+            } catch {
+                return "the image did not start:\n\(error.text)"
+            }
             func log() -> Swift.String {
-                let lines = said(docker(["logs", "--tail", "\(Self.lines)", names.server]))
+                let lines = Release.Server.Check.trimmed(engine.log(of: names.server, lines: Self.lines))
                 return lines.isEmpty ? "the server wrote nothing" : "the server's last lines:\n\(lines)"
             }
-            func running() -> Bool { Release.Server.trimmed(docker(["inspect", "--format", "{{.State.Running}}", names.server]).output) == "true" }
             let stopped = "the server stopped before \(health) answered"
-            let published = docker(["port", names.server, "\(port.value)/tcp"])
-            guard let address = published.output.split(separator: "\n").first.map({ Release.Server.trimmed(Swift.String($0)) }), !address.isEmpty else {
-                guard running() else { return "\(stopped)\n\(log())" }
-                return "the image does not answer on port \(port.value):\n\(said(published))\n\(log())"
+            guard let address = engine.address(of: names.server, port: port) else {
+                guard engine.running(names.server) else { return "\(stopped)\n\(log())" }
+                return "the image does not answer on port \(port.value)\n\(log())"
             }
 
-            func healthy() -> Bool {
-                driver.run(["curl", "--fail", "--silent", "--output", "/dev/null", "--max-time", "5", "http://\(address)\(health)"], nil).status == 0
+            func ask(_ request: Request) async -> Release.Server.Answer {
+                await machine.web.ask(request.question(at: address))
             }
             var waits = 1
-            while !healthy() {
-                guard running() else { return "\(stopped)\n\(log())" }
+            while await ask(Request(path: health)).status?.code != 200 {
+                guard engine.running(names.server) else { return "\(stopped)\n\(log())" }
                 guard waits < Self.waits else { return "\(health) did not answer 200 in \(Self.waits) tries\n\(log())" }
                 waits += 1
-                await driver.pause(1)
+                await machine.pause(.seconds(1))
             }
 
             var wrong: [Swift.String] = []
             var requests = requests
             if let map {
-                let listed = Self.addresses(in: driver.run(["curl", "--silent", "--max-time", "30", "http://\(address)\(map)"], nil).output)
+                let listed = Self.addresses(in: await ask(Request(path: map)).body)
                 if listed.isEmpty { wrong.append("\(map) names no address") }
                 for path in listed where !requests.contains(where: { $0.path == path && $0.host == nil }) { requests.append(.init(path: path)) }
             }
             for request in requests {
-                let asked = driver.run(["curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "30"] + request.arguments(at: address), nil)
-                let status = Release.Server.trimmed(asked.output)
-                if status == "\(request.status.code)" {
-                    driver.log("check: \(request.name) answers \(status)")
+                let answer = await ask(request)
+                if answer.status?.code == request.status.code {
+                    machine.log("check: \(request.name) answers \(answer.code)")
                 } else {
-                    wrong.append("\(request.name) answers \(status.isEmpty ? "000" : status), not \(request.status.code)")
+                    wrong.append("\(request.name) answers \(answer.code), not \(request.status.code)")
                 }
             }
             guard wrong.isEmpty else { return (wrong + [log()]).joined(separator: "\n") }
             return nil
+        }
+
+        package static func trimmed(_ text: Swift.String) -> Swift.String {
+            Swift.String(text.drop { $0.isWhitespace }.reversed().drop { $0.isWhitespace }.reversed())
         }
     }
 #endif

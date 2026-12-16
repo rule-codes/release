@@ -30,8 +30,8 @@
             return parts.joined(separator: "/")
         }
 
-        package static func question(_ repository: Swift.String) -> [Swift.String] {
-            ["curl", "-fsS", "-m", "30", "\(address)?repository=\(repository)&kind=\(kind)"]
+        package static func question(_ repository: Swift.String) -> Release.Server.Question {
+            Release.Server.Question(address: "\(address)?repository=\(repository)&kind=\(kind)")
         }
 
         package static func answer(_ listed: Swift.String, at head: Swift.String, later: (Swift.String) -> Bool) -> Self? {

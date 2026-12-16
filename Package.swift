@@ -14,18 +14,39 @@ let package = Package(
     products: [
         .library(name: "Release", targets: ["Release"]),
         .library(name: "Release Server", targets: ["Release Server"]),
+        .library(name: "Release Docker", targets: ["Release Docker"]),
+        .library(name: "Release Clever", targets: ["Release Clever"]),
         .library(name: "Release Command", targets: ["Release Command"]),
     ],
     traits: [
         .trait(name: "Server", description: "Release Server: a server's release, over a process and a file system it is handed"),
         .trait(
+            name: "Docker",
+            description: "Release Docker: the registry and the engine answered by Docker on this machine; temporary, until rule-codes/release#7 decides its repository",
+            enabledTraits: ["Server"]
+        ),
+        .trait(
+            name: "Clever",
+            description: "Release Clever: the host answered by a Clever Cloud application; temporary, until rule-codes/release#7 decides its repository",
+            enabledTraits: ["Server"]
+        ),
+        .trait(
             name: "Command",
             description: "Release Command: a release's command line, run from its owner's executable in one call",
-            enabledTraits: ["Server"]
+            enabledTraits: ["Server", "Docker", "Clever"]
         ),
     ],
     dependencies: [
         .package(url: "https://github.com/rule-codes/command", branch: "main"),
+        .package(url: "https://github.com/rule-codes/cardinal", branch: "main"),
+        .package(url: "https://github.com/rule-codes/git", branch: "main"),
+        .package(url: "https://github.com/rule-codes/byte", branch: "main"),
+        .package(url: "https://github.com/rule-codes/http", branch: "main"),
+        .package(url: "https://github.com/rule-codes/http-client", branch: "main", traits: ["Socket"]),
+        .package(url: "https://github.com/rule-codes/interface", branch: "main"),
+        .package(url: "https://github.com/rule-codes/ip-address", branch: "main"),
+        .package(url: "https://github.com/rule-codes/ietf-rfc-791", branch: "main"),
+        .package(url: "https://github.com/rule-codes/kernel", branch: "main"),
         .package(url: "https://github.com/rule-codes/environment", branch: "main"),
         .package(url: "https://github.com/rule-codes/file-system", branch: "main", traits: ["Interface"]),
         .package(url: "https://github.com/rule-codes/path", branch: "main"),
@@ -45,11 +66,24 @@ let package = Package(
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
                 .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
-                .product(name: "File System", package: "file-system"),
-                .product(name: "File System Interface", package: "file-system"),
+                .product(name: "Interface", package: "interface"),
                 .product(name: "Path", package: "path"),
                 .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),
+            ]
+        ),
+        .target(
+            name: "Release Docker",
+            dependencies: [
+                .target(name: "Release Server"),
+                .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
+            ]
+        ),
+        .target(
+            name: "Release Clever",
+            dependencies: [
+                .target(name: "Release Server"),
+                .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
             ]
         ),
         .target(
@@ -57,8 +91,22 @@ let package = Package(
             dependencies: [
                 .target(name: "Release"),
                 .target(name: "Release Server"),
+                .target(name: "Release Docker"),
+                .target(name: "Release Clever"),
+                .product(name: "Cardinal", package: "cardinal"),
                 .product(name: "Command", package: "command"),
                 .product(name: "Environment", package: "environment"),
+                .product(name: "Git", package: "git"),
+                .product(name: "Byte", package: "byte"),
+                .product(name: "HTTP", package: "http"),
+                .product(name: "HTTP Client", package: "http-client"),
+                .product(name: "HTTP Client Network", package: "http-client"),
+                .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
+                .product(name: "IETF RFC 791", package: "ietf-rfc-791"),
+                .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
+                .product(name: "IP Address", package: "ip-address"),
+                .product(name: "Kernel", package: "kernel"),
+                .product(name: "Kernel File", package: "kernel"),
                 .product(name: "File System", package: "file-system"),
                 .product(name: "File System Interface", package: "file-system"),
                 .product(name: "Path", package: "path"),
@@ -69,12 +117,7 @@ let package = Package(
         .testTarget(
             name: "Release Server Tests",
             dependencies: [
-                .target(name: "Release Server"),
-                .product(name: "File System", package: "file-system"),
-                .product(name: "File System Interface", package: "file-system"),
-                .product(name: "Path", package: "path"),
-                .product(name: "Process", package: "process"),
-                .product(name: "Process Interface", package: "process"),
+                .target(name: "Release Server")
             ]
         ),
         .testTarget(
@@ -82,8 +125,10 @@ let package = Package(
             dependencies: [
                 .target(name: "Release Server"),
                 .target(name: "Release Command"),
+                .target(name: "Release Clever"),
                 .product(name: "Command", package: "command"),
                 .product(name: "Environment", package: "environment"),
+                .product(name: "Process Interface", package: "process"),
             ]
         ),
     ],

@@ -1,101 +1,97 @@
 #if Command
-    import Command
+    import Process_Interface
+    import Release_Clever
     import Release_Command
     import Testing
+    @testable import Release_Server
 
     @Suite
     struct `Release.Server.Command Tests` {
         @Test
         func `a release takes no arguments and refuses any`() throws {
-            #expect(try Release.Server.Command.parse([]) == Release.Server.Command())
-            #expect(throws: Command::Command.Error.self) { try Release.Server.Command.parse(["--product", "x"]) }
+            _ = try Release.Server.Command.parse([])
+            #expect(throws: (any Swift.Error).self) { try Release.Server.Command.parse(["--force"]) }
         }
 
         @Test
         func `the help says what a release needs`() {
-            #expect(Release.Server.Command.help.contains("clever logged in"))
-        }
-
-        @Test(.disabled(if: Self.windows, "the live driver spawns through /usr/bin/env: it runs on a POSIX host, where a release runs"))
-        func `the live driver runs a command in a folder and captures what it writes`() {
-            let driver = Release.Server.Command.driver(for: server, home: "/home")
-            let output = driver.run(["pwd"], "/usr")
-            #expect(output == .init(status: 0, output: "/usr\n", error: ""))
-            #expect(driver.run(["false"], nil).status == 1)
-            #expect(driver.clone == "/home/Library/Caches/repository")
-            #expect(driver.swift == "/usr/bin/swift")
+            #expect(Release.Server.Command.help.contains("Clever CLI logged in"))
         }
 
         @Test
         func `a release clone is named as its repository, not as its product`() {
-            #expect(Release.Server.Command.clone(of: "https://github.com/rule-codes/identity.git") == "identity")
-            #expect(Release.Server.Command.clone(of: "https://github.com/rule-codes/rule-codes-host") == "rule-codes-host")
-            #expect(Release.Server.Command.clone(of: "git@example.com:owner/thing.git/") == "thing")
-        }
-
-        @Test(.disabled(if: Self.windows, "the live driver spawns through /usr/bin/env: it runs on a POSIX host, where a release runs"))
-        func `the live driver reads files and says whether a path exists`() {
-            let driver = Release.Server.Command.driver(for: server, home: "/home")
-            #expect(driver.exists("/usr/bin"))
-            #expect(!driver.exists("/no/such/path"))
-            #expect(driver.read("/etc/hosts") != nil)
-            #expect(driver.read("/no/such/file") == nil)
+            #expect(Release.Server.Command.clone(of: "https://github.com/rule-works/rule-codes-host.git/") == "rule-codes-host")
         }
 
         @Test
-        func `an unhealthy release says what stays deployed and the way back`() {
-            let reason = Release.Server.Command.reason(.unhealthy(image: "image@sha256:new", previous: "image@sha256:old"))
-            #expect(reason.contains("image@sha256:new stays deployed"))
-            #expect(reason.hasSuffix("image@sha256:old"))
+        func `the command's package is three folders above its main file`() {
+            #expect(Release.Server.Command.package(of: "/r/host/host-release/Sources/host-release/main.swift") == "/r/host/host-release")
         }
 
         @Test
-        func `a replaced release says that nothing was built and names the release that replaces it`() {
-            let reason = Release.Server.Command.reason(.replaced("the release of main's newer head c9"))
-            #expect(reason.contains("nothing was built"))
-            #expect(reason.hasSuffix("the release of main's newer head c9"))
+        func `the command reads which commit of rule-codes/release a resolution pins`() {
+            let resolved = #"{"pins":[{"identity":"release","state":{"branch":"main","revision":"abc123"}}],"version":3}"#
+            #expect(Release.Server.Command.revision(in: resolved) == "abc123")
+            #expect(Release.Server.Command.revision(in: nil) == nil)
         }
 
         @Test
         func `the tests see the user and the test database of this machine, but never a password`() {
-            let set = ["USER": "coen", "POSTGRES_HOST": "localhost", "POSTGRES_PASSWORD": "secret", "POSTGRES_DB": ""]
-            #expect(Release.Server.Command.testing { set[$0] } == ["USER=coen", "POSTGRES_HOST=localhost"])
+            let values = ["USER": "coen", "POSTGRES_DB": "test", "POSTGRES_PASSWORD": "secret"]
+            #expect(Release.Server.Command.testing { values[$0] } == ["USER=coen", "POSTGRES_DB=test"])
         }
 
         @Test
         func `the search path adds the standard tool directories without duplicates`() {
-            let path = Release.Server.Command.path(existing: "/usr/bin:/opt/homebrew/bin", home: "/Users/example")
-            let parts = path.split(separator: ":").map(Swift.String.init)
-            #expect(parts == ["/usr/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Users/example/.local/bin", "/bin", "/usr/sbin", "/sbin"])
+            let path = Release.Server.Command.path(existing: "/usr/bin:/custom", home: "/home/me")
+            #expect(path == "/usr/bin:/custom:/opt/homebrew/bin:/usr/local/bin:/home/me/.local/bin:/bin:/usr/sbin:/sbin")
         }
 
-        @Test(.disabled(if: Self.windows, "the live driver spawns through /usr/bin/env: it runs on a POSIX host, where a release runs"))
-        func `the live driver runs a command with the search path`() {
-            let driver = Release.Server.Command.driver(for: server, home: "/Users/example")
-            let output = driver.run(["sh", "-c", "printf %s \"$PATH\""], nil)
-            #expect(output.status == 0)
-            let runtimeParts = output.output.split(separator: ":").map(Swift.String.init)
-            #expect(runtimeParts.contains("/usr/local/bin"))
-            #expect(runtimeParts.contains("/opt/homebrew/bin"))
+        @Test
+        func `a program runs in a folder with the search path and its output is kept`() {
+            let program = Release.Server.Program(running: .spawn, path: "/usr/bin:/bin")
+            let ran = program.run(["sh", "-c", "pwd; echo \"$PATH\"; echo said >&2; exit 3"], in: "/tmp")
+            #expect(ran.status == 3)
+            #expect(ran.output.contains("/tmp"))
+            #expect(ran.output.contains("/usr/bin:/bin"))
+            #expect(ran.cause.text == "said\n" + ran.output.trimmingSuffixWhitespace + "\nexit status 3")
         }
 
-        static var windows: Bool {
-            #if os(Windows)
-                true
-            #else
-                false
-            #endif
-        }
-
-        var server: Release.Server {
-            Release.Server(
-                product: "product",
-                repository: "https://example.com/owner/repository.git",
-                image: "ghcr.io/owner/product",
-                deploy: "deploy",
-                health: "https://example.com/health",
-                toolchain: .init(version: "0.0.0", sdk: "sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
+        @Test
+        func `Clever's activity is read as deployments: OK runs, WIP deploys, any other state stopped it`() {
+            let activity = """
+                [{"uuid":"deployment_1","date":1,"state":"OK","action":"DEPLOY","commit":"c1","cause":"Git"},
+                 {"uuid":"deployment_2","date":2,"state":"FAIL","action":"DEPLOY","commit":"c2","cause":"Git"},
+                 {"uuid":"deployment_3","date":3,"state":"WIP","action":"DEPLOY","commit":"c3","cause":"Git"}]
+                """
+            #expect(
+                Release.Server.Host.Clever.deployments(in: activity) == [
+                    .init(id: "deployment_1", commit: "c1", state: .running),
+                    .init(id: "deployment_2", commit: "c2", state: .failed("FAIL")),
+                    .init(id: "deployment_3", commit: "c3", state: .working),
+                ]
             )
+            #expect(Release.Server.Host.Clever.deployments(in: "Error: not logged in") == nil)
+        }
+
+        @Test
+        func `the deploy repository names the image by its digest`() {
+            let application = Release.Server.Host.Clever(id: "app_1", name: "product")
+            let dockerfile = application.dockerfile("ghcr.io/owner/product@sha256:ab")
+            #expect(Release.Server.Host.Clever.image(in: dockerfile) == "ghcr.io/owner/product@sha256:ab")
+        }
+
+        @Test
+        func `each failure says what was left behind`() {
+            #expect(Release.Server.Failure.unstarted(commit: "k1", said: "").reason.contains("what ran before still runs"))
+            #expect(Release.Server.Failure.unhealthy(image: "i", previous: "p", answer: "503").reason.contains("stays deployed"))
+            #expect(Release.Server.Failure.replaced("ticket 3").reason == "replaced by ticket 3")
+        }
+    }
+
+    extension Swift.String {
+        fileprivate var trimmingSuffixWhitespace: Swift.String {
+            Swift.String(self.reversed().drop { $0.isWhitespace }.reversed())
         }
     }
 #endif

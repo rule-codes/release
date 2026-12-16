@@ -63,12 +63,16 @@
             "\(method) \(path)" + (host.map { " under \(Swift.String(ascii: $0))" } ?? "")
         }
 
-        func arguments(at address: Swift.String) -> [Swift.String] {
-            var arguments = ["--request", method]
-            if let host { arguments += ["--header", "Host: \(Swift.String(ascii: host))"] }
-            for (name, value) in headers.sorted(by: { $0.key < $1.key }) { arguments += ["--header", "\(name): \(value)"] }
-            if let body { arguments += ["--data-binary", body] }
-            return arguments + ["http://\(address)\(path)"]
+        func question(at address: Swift.String) -> Release.Server.Question {
+            let port = address.split(separator: ":").last.map(Swift.String.init) ?? ""
+            let authority = host.map { "\(Swift.String(ascii: $0)):\(port)" } ?? address
+            return Release.Server.Question(
+                method: method,
+                address: "http://\(authority)\(path)",
+                headers: headers,
+                body: body,
+                local: true
+            )
         }
     }
 #endif
