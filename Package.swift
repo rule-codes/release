@@ -129,6 +129,7 @@ let package = Package(
                 .product(name: "Command", package: "command"),
                 .product(name: "Environment", package: "environment"),
                 .product(name: "Process Interface", package: "process"),
+                .product(name: "Git", package: "git"),
             ]
         ),
     ],

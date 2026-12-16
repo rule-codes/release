@@ -7,18 +7,18 @@
         // REASON: the clone's folder and the package's folder in it on this machine, validated as paths on each call.
         static func git(_ server: Release.Server, clone: Swift.String, client: Git.Client = Git.Client()) -> Self {
             let resolved = server.folder.isEmpty ? "Package.resolved" : server.folder + "/Package.resolved"
-            let main = "refs/remotes/origin/main"
             return Self(
                 prepare: { _ throws(Release.Server.Cause) in
                     let root = try Self.path(clone)
+                    let main = try Self.main()
                     do throws(Git.Client.Error) {
                         if !((try? client.repository(at: root)) ?? false) {
                             try client.clone(server.repository, to: root)
                         }
-                        try client.fetch("origin", ref: try Self.ref("main"), into: try Self.ref(main), at: root)
+                        try client.fetch("origin", ref: main.branch, into: main.tracking, at: root)
                         let discarded = try client.status(at: root).map { Swift.String(decoding: $0.path, as: UTF8.self) }
                         try client.discard(at: root)
-                        let head = try client.head(main, at: root)
+                        let head = try client.head(main.tracking, at: root)
                         try client.checkout(detached: head, at: root)
                         return .init(head: head.description, discarded: discarded)
                     } catch {
@@ -40,8 +40,9 @@
                     }
                 },
                 newest: { _ throws(Release.Server.Cause) in
+                    let main = try Self.main()
                     do throws(Git.Client.Error) {
-                        return try client.probe(server.repository, ref: try Self.ref("refs/heads/main")).object.description
+                        return try client.probe(server.repository, ref: main.branch).object.description
                     } catch {
                         throw Self.cause(error)
                     }
@@ -56,14 +57,19 @@
                 },
                 record: { input in
                     let root: Path::Path
-                    do throws(Release.Server.Cause) { root = try Self.path(clone) } catch { return .refused(error) }
+                    let main: (branch: Git.Ref.Name, tracking: Git.Ref.Name)
+                    do throws(Release.Server.Cause) {
+                        root = try Self.path(clone)
+                        main = try Self.main()
+                    } catch {
+                        return .refused(error)
+                    }
                     do throws(Git.Client.Error) {
-                        let main = try Self.ref("refs/heads/main")
-                        let now = try client.probe(server.repository, ref: main).object.description
+                        let now = try client.probe(server.repository, ref: main.branch).object.description
                         if now == input.commit { return .recorded }
                         guard now == input.expected else { return .moved(now) }
                         guard let commit = Git.Object.ID(rawValue: input.commit) else { return .refused(.init("no commit \(input.commit)")) }
-                        try client.push(commit, to: "origin", as: main, at: root)
+                        try client.push(commit, to: "origin", as: main.branch, at: root)
                         return .recorded
                     } catch {
                         return .refused(Self.cause(error))
@@ -72,13 +78,16 @@
             )
         }
 
-        static func path(_ text: Swift.String) throws(Release.Server.Cause) -> Path::Path {
-            do throws(Path::Path.Error) { return try Path::Path(validating: text) } catch { throw .init("\(text): \(error)") }
+        static func main() throws(Release.Server.Cause) -> (branch: Git.Ref.Name, tracking: Git.Ref.Name) {
+            do throws(Git.Ref.Name.Error) {
+                return (try .branch("main"), try .remote("origin", branch: "main"))
+            } catch {
+                throw .init("the ref names of main: \(error)")
+            }
         }
 
-        static func ref(_ text: Swift.String) throws(Git.Client.Error) -> Git.Ref.Name {
-            guard let name = Git.Ref.Name(rawValue: text) else { throw .object(text) }
-            return name
+        static func path(_ text: Swift.String) throws(Release.Server.Cause) -> Path::Path {
+            do throws(Path::Path.Error) { return try Path::Path(validating: text) } catch { throw .init("\(text): \(error)") }
         }
 
         static func cause(_ error: Git.Client.Error) -> Release.Server.Cause { .init("\(error)") }

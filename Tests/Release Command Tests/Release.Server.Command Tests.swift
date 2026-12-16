@@ -1,7 +1,8 @@
 #if Command
+    import Git
     import Process_Interface
     import Release_Clever
-    import Release_Command
+    @testable import Release_Command
     import Testing
     @testable import Release_Server
 
@@ -21,6 +22,13 @@
         @Test
         func `a release clone is named as its repository, not as its product`() {
             #expect(Release.Server.Command.clone(of: "https://github.com/rule-works/rule-codes-host.git/") == "rule-codes-host")
+        }
+
+        @Test
+        func `a release clone fetches main by its full ref names`() throws {
+            let main = try Release.Server.Source.main()
+            #expect(main.branch.rawValue == "refs/heads/main")
+            #expect(main.tracking.rawValue == "refs/remotes/origin/main")
         }
 
         @Test
