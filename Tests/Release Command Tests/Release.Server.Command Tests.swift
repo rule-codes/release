@@ -32,6 +32,16 @@
         }
 
         @Test
+        func `an updated command starts again from the folder its build names`() {
+            #expect(
+                Release.Server.Command.rebuilt(
+                    "host-release/.build/out/Products/Debug/host-release",
+                    in: "/r/host/host-release/.build/out/Products/Debug"
+                ) == "/r/host/host-release/.build/out/Products/Debug/host-release"
+            )
+        }
+
+        @Test
         func `the command's package is three folders above its main file`() {
             #expect(Release.Server.Command.package(of: "/r/host/host-release/Sources/host-release/main.swift") == "/r/host/host-release")
         }

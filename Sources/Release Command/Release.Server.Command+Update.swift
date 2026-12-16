@@ -17,6 +17,12 @@
             resolved.flatMap { Release.Server.Pin.pins(in: $0).first { $0.identity == "release" }?.revision }
         }
 
+        // swift-linter:disable:next raw concept
+        // REASON: the program path swift run gives as the first argument and the folder swift build names, both handed to a process as written.
+        package static func rebuilt(_ executable: Swift.String, in bin: Swift.String) -> Swift.String {
+            bin + "/" + (executable.split(separator: "/").last.map(Swift.String.init) ?? executable)
+        }
+
         static func update(package: Swift.String, program: Release.Server.Program) {
             guard Environment.read(updated) == nil, !package.isEmpty else { return }
             let before = revision(in: read(package + "/Package.resolved"))
@@ -35,7 +41,12 @@
                 print("error: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))")
                 Process.Exit.normal(1)
             }
-            let ran = program.run(["\(updated)=1", executable] + CommandLine.arguments.dropFirst(), in: package, streamed: true)
+            let bin = Release.Server.Check.trimmed(program.run(["swift", "build", "--product", product, "--show-bin-path"], in: package).output)
+            let ran = program.run(
+                ["\(updated)=1", Self.rebuilt(executable, in: bin)] + CommandLine.arguments.dropFirst(),
+                in: package,
+                streamed: true
+            )
             Process.Exit.normal(ran.status)
         }
     }
