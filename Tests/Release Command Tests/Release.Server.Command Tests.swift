@@ -1,8 +1,10 @@
 #if Command
     import Git
+    import Process
     import Process_Interface
     import Release_Clever
     @testable import Release_Command
+    import Synchronization
     import Testing
     @testable import Release_Server
 
@@ -54,6 +56,29 @@
                     "build", "-c", "release", "--swift-sdk", "swift-6.4.4-RELEASE_static-linux-0.1.0", "--triple", "x86_64-swift-linux-musl",
                 ]
             )
+        }
+
+        @Test
+        func `the host's deployments are read by the application's id, from no folder`() throws {
+            let seen = Mutex<[Process.Spawn.Configuration]>([])
+            let program = Release.Server.Program(
+                running: .init { input throws(Process.Error) in
+                    seen.withLock { $0.append(input.configuration) }
+                    return Process.Output(status: .exited(code: 0), stdout: Swift.Array("[]".utf8), stderr: [])
+                },
+                path: "/usr/bin"
+            )
+            let host = Release.Server.Host.clever(
+                .init(id: "app_1", name: "a"),
+                folder: "/no/such/folder",
+                program: program,
+                write: { _, _ throws(Release.Server.Cause) in },
+                read: { _ in nil }
+            )
+            #expect(try host.deployments().isEmpty)
+            let configuration = try #require(seen.withLock { $0.first })
+            #expect(configuration.directory == nil)
+            #expect(configuration.arguments.suffix(5) == ["activity", "--app", "app_1", "--format", "json"])
         }
 
         @Test

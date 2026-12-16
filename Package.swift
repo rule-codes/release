@@ -128,6 +128,7 @@ let package = Package(
                 .target(name: "Release Clever"),
                 .product(name: "Command", package: "command"),
                 .product(name: "Environment", package: "environment"),
+                .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),
                 .product(name: "Git", package: "git"),
             ]

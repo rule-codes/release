@@ -86,7 +86,7 @@
                     return .init(commit: commit, said: deployed.said + (deployed.succeeded ? "" : "\nexit status \(deployed.status)"))
                 },
                 deployments: { _ throws(Release.Server.Cause) in
-                    let listed = program.run(["clever", "activity", "--format", "json"], in: folder)
+                    let listed = program.run(["clever", "activity", "--app", application.id, "--format", "json"])
                     guard listed.succeeded else { throw listed.cause }
                     guard let deployments = Clever.deployments(in: listed.output) else {
                         throw .init("clever activity answered no list of deployments:\n\(listed.said)")
