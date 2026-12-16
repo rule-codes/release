@@ -42,6 +42,21 @@
         }
 
         @Test
+        func `a release builds with the server's own SDK, not any SDK for its triple`() {
+            let toolchain = Release.Server.Toolchain(
+                version: "6.4.4",
+                sdk: "swift-6.4.4-RELEASE_static-linux-0.1.0",
+                bundle: "https://download.swift.org/static-sdk.artifactbundle.tar.gz",
+                checksum: "00"
+            )
+            #expect(
+                Release.Server.Builder.release(toolchain) == [
+                    "build", "-c", "release", "--swift-sdk", "swift-6.4.4-RELEASE_static-linux-0.1.0", "--triple", "x86_64-swift-linux-musl",
+                ]
+            )
+        }
+
+        @Test
         func `the command's package is three folders above its main file`() {
             #expect(Release.Server.Command.package(of: "/r/host/host-release/Sources/host-release/main.swift") == "/r/host/host-release")
         }

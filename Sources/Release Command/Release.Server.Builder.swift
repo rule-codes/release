@@ -18,7 +18,7 @@
         ) -> Self {
             let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
             let toolchain = server.toolchain
-            let release = ["build", "-c", "release", "--swift-sdk", toolchain.triple]
+            let release = Self.release(toolchain)
             @Sendable func run(_ arguments: [Swift.String]) -> Release.Server.Program.Output { program.run(fixed + [swift] + arguments, in: package) }
             @Sendable func remove(_ relative: Swift.String) {
                 guard let target = try? File.Path(validating: package + "/" + relative) else { return }
@@ -84,6 +84,10 @@
             (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
                 .filter { $0.contains("skipped") || $0.contains("Test run with") || $0.hasPrefix("Executed ") }
                 .map { Release.Server.Check.trimmed(Swift.String($0)) }
+        }
+
+        package static func release(_ toolchain: Release.Server.Toolchain) -> [Swift.String] {
+            ["build", "-c", "release", "--swift-sdk", toolchain.sdk, "--triple", toolchain.triple]
         }
 
         static func tail(_ output: Release.Server.Program.Output) -> Swift.String {
