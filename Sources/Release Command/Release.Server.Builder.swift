@@ -25,9 +25,13 @@
                 try? writing.delete(at: target, contents: .deleted)
             }
             return Self(
-                resolve: { _ throws(Release.Server.Cause) in
-                    var updated = run(["package", "update"])
-                    if !updated.succeeded {
+                resolve: { input throws(Release.Server.Cause) in
+                    if !input.only.isEmpty {
+                        let restored = program.run(fixed + ["git", "checkout", "--", "Package.resolved"], in: package)
+                        guard restored.succeeded else { throw restored.cause }
+                    }
+                    var updated = run(["package", "update"] + input.only)
+                    if !updated.succeeded, input.only.isEmpty {
                         for stale in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
                         updated = run(["package", "update"])
                     }
@@ -36,6 +40,11 @@
                         (try? File.System.Reading.system.bytes(at: File.Path(validating: package + "/Package.resolved")))
                         .map { Swift.String(decoding: $0.map(\.bitPattern), as: UTF8.self) } ?? ""
                     return Release.Server.Pin.pins(in: text)
+                },
+                fresh: { input in
+                    let since = "--since=\(input.hours).hours"
+                    let found = program.run(fixed + ["git", "log", "-1", since, "--fixed-strings", "--grep=\(input.subject)", "--format=%h"], in: package)
+                    return found.succeeded && !Release.Server.Check.trimmed(found.output).isEmpty
                 },
                 build: { _ throws(Release.Server.Cause) in
                     if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring(toolchain.sdk)) {

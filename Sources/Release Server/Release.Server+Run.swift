@@ -54,28 +54,45 @@
             took("the fetch")
 
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
-            let pins = try resolve(machine)
-            let commit: Commit
-            do throws(Cause) { commit = try machine.source.commit(Self.resolution) } catch { throw .unresolved(error.text) }
-            let moved = Pin.moved(from: before, to: pins)
             let previous = machine.host.running()
-            machine.log("release \(commit.id) (running: \(previous ?? "nothing"))")
-            took("the update")
+            let routes = routes(machine)
+            var made: (commit: Commit, tag: Swift.String)?
+            for (index, only) in routes.enumerated() {
+                let pins = try resolve(only, machine)
+                let commit: Commit
+                do throws(Cause) { commit = try machine.source.commit(only.isEmpty ? Self.resolution : Self.owned) } catch { throw .unresolved(error.text) }
+                let moved = Pin.moved(from: before, to: pins)
+                machine.log(
+                    "release \(commit.id) with \(only.isEmpty ? "every package at its latest" : "the newest " + only.joined(separator: ", ") + " over the pins of the last release") (running: \(previous ?? "nothing"))"
+                )
+                took("the update")
 
-            if let ticket { try Self.replaced(ticket, among: machine.queue.others(than: ticket)) }
-            if let newest = Self.newest(machine), !newest.isEmpty, !checkout.head.isEmpty, newest != checkout.head {
-                throw .replaced("the release of main's newer head \(newest)")
-            }
+                if let ticket { try Self.replaced(ticket, among: machine.queue.others(than: ticket)) }
+                if let newest = Self.newest(machine), !newest.isEmpty, !checkout.head.isEmpty, newest != checkout.head {
+                    throw .replaced("the release of main's newer head \(newest)")
+                }
 
-            let tag: Swift.String
-            if let kept = machine.registry.kept(tree: commit.tree) {
-                tag = kept
-                machine.log("\(kept) was built and tested from this tree \(commit.tree); it is not built or tested again")
-            } else {
-                tag = "\(image):\(commit.short)"
-                try await build(tag, commit: commit, head: checkout.head, moved: moved, machine)
+                if let kept = machine.registry.kept(tree: commit.tree) {
+                    machine.log("\(kept) was built and tested from this tree \(commit.tree); it is not built or tested again")
+                    made = (commit, kept)
+                    break
+                }
+                let tag = "\(image):\(commit.short)"
+                do throws(Failure) {
+                    try await build(tag, commit: commit, head: checkout.head, moved: moved, machine)
+                } catch {
+                    guard index + 1 < routes.count, error.falls else { throw error }
+                    let next = routes[index + 1]
+                    machine.log(
+                        "this route failed, so the release tries \(next.isEmpty ? "every package at its latest" : "the pins of the last release with the newest " + next.joined(separator: ", ")):\n\(error.reason)"
+                    )
+                    continue
+                }
                 took("the build, the tests and the image")
+                made = (commit, tag)
+                break
             }
+            guard let (commit, tag) = made else { throw .unresolved("no route of the release was tried") }
 
             if let check {
                 try await check.run(tag, platform: platform, name: "\(product)-\(commit.short)", machine)
@@ -99,8 +116,13 @@
             return Outcome(commit: commit.id, image: digest, previous: previous, recorded: recorded)
         }
 
-        func resolve(_ machine: Machine) throws(Failure) -> [Pin] {
-            do throws(Cause) { return try machine.builder.resolve() } catch { throw .unresolved(error.text) }
+        func resolve(_ only: [Swift.String], _ machine: Machine) throws(Failure) -> [Pin] {
+            do throws(Cause) { return try machine.builder.resolve(only: only) } catch { throw .unresolved(error.text) }
+        }
+
+        func routes(_ machine: Machine) -> [[Swift.String]] {
+            guard !own.isEmpty else { return [[]] }
+            return machine.builder.fresh(Self.resolution, within: Self.day) ? [own, []] : [[], own]
         }
 
         func build(_ tag: Swift.String, commit: Commit, head: Swift.String, moved: [Swift.String], _ machine: Machine) async throws(Failure) {

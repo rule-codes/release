@@ -12,6 +12,8 @@
             var resolutions: [[Release.Server.Pin]] = [[.init(identity: "json", revision: "a1")]]
             var resolved = 0
             var unbuilt: String?
+            var unbuilts: [String?] = []
+            var fresh = false
             var untested: String?
             var tested = 0
             var built = 0
@@ -77,17 +79,19 @@
                     }
                 ),
                 builder: .init(
-                    resolve: { _ in
-                        self.note("resolve")
+                    resolve: { input in
+                        self.note("resolve" + (input.only.isEmpty ? "" : " " + input.only.joined(separator: ",")))
                         return self.state.withLock { state in
                             let index = Swift.min(state.resolved, state.resolutions.count - 1)
                             state.resolved += 1
                             return state.resolutions[index]
                         }
                     },
+                    fresh: { _ in self.read(\.fresh) },
                     build: { _ throws(Release.Server.Cause) in
                         self.note("build")
-                        if let failure = self.read(\.unbuilt) { throw .init(failure) }
+                        let failure = self.state.withLock { state in state.unbuilts.isEmpty ? state.unbuilt : state.unbuilts.removeFirst() }
+                        if let failure { throw .init(failure) }
                         self.state.withLock { $0.built += 1 }
                     },
                     test: { _ throws(Release.Server.Cause) in
@@ -183,6 +187,55 @@
             #expect(world.read(\.pruned) == [Release.Server.kept])
             #expect(world.read(\.given) == [2])
             #expect(world.read(\.asked) == ["https://product.example/health"])
+        }
+
+        @Test
+        func `a server that names its own packages takes only their newest when every package was updated within a day`() async throws {
+            let world = World { $0.fresh = true }
+            let server = Release.Server(
+                product: "product",
+                repository: Release.Server.example.repository,
+                image: Release.Server.example.image,
+                health: Release.Server.example.health,
+                toolchain: Release.Server.example.toolchain,
+                own: ["coordination", "census"]
+            )
+            _ = try await server.run(world.machine)
+            #expect(world.read(\.events).prefix(4) == ["prepare", "resolve coordination,census", "commit", "build"])
+        }
+
+        @Test
+        func `a server that names its own packages updates every package once a day, and keeps the last pins when that does not build`() async throws {
+            let world = World { $0.unbuilts = ["error: a lower package broke"] }
+            let server = Release.Server(
+                product: "product",
+                repository: Release.Server.example.repository,
+                image: Release.Server.example.image,
+                health: Release.Server.example.health,
+                toolchain: Release.Server.example.toolchain,
+                own: ["coordination"]
+            )
+            _ = try await server.run(world.machine)
+            #expect(world.read(\.events).prefix(6) == ["prepare", "resolve", "commit", "build", "resolve coordination", "commit"])
+            #expect(world.logged.contains("this route failed, so the release tries the pins of the last release with the newest coordination"))
+        }
+
+        @Test
+        func `own packages that need a newer lower package fall to updating every package`() async throws {
+            let world = World {
+                $0.fresh = true
+                $0.unbuilts = ["error: no member"]
+            }
+            let server = Release.Server(
+                product: "product",
+                repository: Release.Server.example.repository,
+                image: Release.Server.example.image,
+                health: Release.Server.example.health,
+                toolchain: Release.Server.example.toolchain,
+                own: ["coordination"]
+            )
+            _ = try await server.run(world.machine)
+            #expect(world.read(\.events).prefix(6) == ["prepare", "resolve coordination", "commit", "build", "resolve", "commit"])
         }
 
         @Test

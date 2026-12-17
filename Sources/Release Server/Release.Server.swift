@@ -23,6 +23,8 @@
 
             public let check: Check?
 
+            public let own: [Swift.String]
+
             public init(
                 product: Swift.String,
                 // swift-linter:disable:next raw concept
@@ -37,7 +39,8 @@
                 // swift-linter:disable:next raw concept
                 // REASON: a path inside a repository, written with / on every platform, not a folder on this machine.
                 folder: Swift.String = "",
-                check: Check? = nil
+                check: Check? = nil,
+                own: [Swift.String] = []
             ) {
                 self.product = product
                 self.repository = repository
@@ -47,6 +50,7 @@
                 self.platform = platform
                 self.folder = folder
                 self.check = check
+                self.own = own
             }
         }
     }
@@ -59,5 +63,9 @@
         public static let backtracer = "swift-backtrace-static"
 
         public static let resolution = "Resolve every dependency to its latest for the release"
+
+        public static let owned = "Resolve the product's own packages to their latest for the release"
+
+        public static let day = 24
     }
 #endif

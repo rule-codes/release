@@ -48,5 +48,12 @@
             case .replaced(let by): "replaced by \(by)"
             }
         }
+
+        public var falls: Swift.Bool {
+            switch self {
+            case .unbuilt, .untested: true
+            default: false
+            }
+        }
     }
 #endif
