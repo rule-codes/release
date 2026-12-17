@@ -94,7 +94,8 @@
                     try? await clock.sleep(for: duration)
                 },
                 log: { print($0) },
-                elapsed: { began.duration(to: clock.now) }
+                elapsed: { began.duration(to: clock.now) },
+                gate: .github(server, clone: clone, program: program)
             )
         }
 

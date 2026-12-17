@@ -8,6 +8,8 @@
             public static let deployment = 60
 
             public static let health = 30
+
+            public static let tests = 360
         }
 
         public func run(_ machine: Machine) async throws(Failure) -> Outcome {
@@ -131,10 +133,37 @@
             if case .red(let checked, let detail) = census {
                 throw .untested("census's \(Census.kind) check of \(checked) is red; nothing was built:\n\(detail)")
             }
+            let branch = "release/\(commit.short)"
+            if let tests {
+                guard let gate = machine.gate else { throw .untested("this machine has no gate to run \(tests.file) on") }
+                do throws(Cause) { try gate.publish(commit.id, as: branch) } catch { throw .untested("the pins were not pushed to \(branch) for their tests:\n\(error.text)") }
+                machine.log("tests: \(tests.file) runs on \(commit.short) in branch \(branch), while the Linux build runs here")
+            }
+            defer { if tests != nil { machine.gate?.remove(branch) } }
             let compiling = machine.elapsed()
             do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(error.text + since) }
             machine.log("time: the Linux build took \(Self.seconds(machine.elapsed() - compiling)) s")
-            if case .green(let checked, let at) = census {
+            if let tests, let gate = machine.gate {
+                let waiting = machine.elapsed()
+                var looks = 0
+                while true {
+                    switch gate.run(of: tests, at: commit.id) {
+                    case .green(let address):
+                        machine.log("tests: \(tests.file) is green on \(commit.short), the pins that ship: \(address)")
+                        machine.log("time: the wait for the tests took \(Self.seconds(machine.elapsed() - waiting)) s, after the Linux build")
+
+                    case .red(let address):
+                        throw .untested("\(tests.file) is red on \(commit.short), the pins this release would ship: \(address)" + since)
+
+                    case .waiting:
+                        guard looks < Waits.tests else { throw .untested("\(tests.file) gave no result on \(commit.short) within \(Waits.tests) looks") }
+                        looks += 1
+                        await machine.pause(Waits.interval)
+                        continue
+                    }
+                    break
+                }
+            } else if case .green(let checked, let at) = census {
                 machine.log("tests: census's \(Census.kind) check of \(checked) is green (\(at)); they are not run again")
             } else {
                 machine.log("tests: census holds no \(Census.kind) result of \(head) or a later head of main; they run once, after the build")

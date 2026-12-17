@@ -25,6 +25,8 @@
 
             public let own: [Swift.String]
 
+            public let tests: Workflow?
+
             public init(
                 product: Swift.String,
                 // swift-linter:disable:next raw concept
@@ -40,7 +42,8 @@
                 // REASON: a path inside a repository, written with / on every platform, not a folder on this machine.
                 folder: Swift.String = "",
                 check: Check? = nil,
-                own: [Swift.String] = []
+                own: [Swift.String] = [],
+                tests: Workflow? = nil
             ) {
                 self.product = product
                 self.repository = repository
@@ -51,6 +54,7 @@
                 self.folder = folder
                 self.check = check
                 self.own = own
+                self.tests = tests
             }
         }
     }

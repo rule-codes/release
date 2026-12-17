@@ -14,6 +14,8 @@
             var unbuilt: String?
             var unbuilts: [String?] = []
             var fresh = false
+            var runs: [Release.Server.Workflow.Run] = [.green(address: "https://example.com/run/1")]
+            var published: [String] = []
             var untested: String?
             var tested = 0
             var built = 0
@@ -158,7 +160,12 @@
                     give: { input in self.state.withLock { $0.given.append(input.ticket) } }
                 ),
                 pause: { duration in self.state.withLock { $0.pauses.append(duration) } },
-                log: { line in self.state.withLock { $0.log.append(line) } }
+                log: { line in self.state.withLock { $0.log.append(line) } },
+                gate: .init(
+                    publish: { input in self.state.withLock { $0.published.append(input.branch) } },
+                    run: { _ in self.state.withLock { $0.runs.count > 1 ? $0.runs.removeFirst() : $0.runs[0] } },
+                    remove: { input in self.note("remove \(input.branch)") }
+                )
             )
         }
 
@@ -236,6 +243,49 @@
             )
             _ = try await server.run(world.machine)
             #expect(world.read(\.events).prefix(6) == ["prepare", "resolve coordination", "commit", "build", "resolve", "commit"])
+        }
+
+        @Test
+        func `a server that names its tests ships only once they are green on the commit of its pins, and does not test here`() async throws {
+            let world = World { $0.runs = [.waiting, .green(address: "https://example.com/run/2")] }
+            let server = Release.Server(
+                product: "product",
+                repository: Release.Server.example.repository,
+                image: Release.Server.example.image,
+                health: Release.Server.example.health,
+                toolchain: Release.Server.example.toolchain,
+                tests: ".github/workflows/tests.yml"
+            )
+            _ = try await server.run(world.machine)
+            #expect(world.read(\.published) == ["release/c1"])
+            #expect(!world.read(\.events).contains("test"))
+            #expect(world.read(\.events).contains("remove release/c1"))
+            #expect(world.logged.contains("is green on c1, the pins that ship: https://example.com/run/2"))
+        }
+
+        @Test
+        func `a red run of the tests releases nothing and names the run`() async {
+            let world = World { $0.runs = [.red(address: "https://example.com/run/3")] }
+            let server = Release.Server(
+                product: "product",
+                repository: Release.Server.example.repository,
+                image: Release.Server.example.image,
+                health: Release.Server.example.health,
+                toolchain: Release.Server.example.toolchain,
+                tests: ".github/workflows/tests.yml"
+            )
+            await #expect(throws: Release.Server.Failure.untested(".github/workflows/tests.yml is red on c1, the pins this release would ship: https://example.com/run/3")) {
+                try await server.run(world.machine)
+            }
+            #expect(!world.read(\.events).contains("push"))
+        }
+
+        @Test
+        func `the listing of gh reads as waiting, green or red`() {
+            #expect(Release.Server.Workflow.Run.listed("[]") == .waiting)
+            #expect(Release.Server.Workflow.Run.listed(#"[{"status":"in_progress","conclusion":"","url":"u"}]"#) == .waiting)
+            #expect(Release.Server.Workflow.Run.listed(#"[{"status":"completed","conclusion":"success","url":"u"}]"#) == .green(address: "u"))
+            #expect(Release.Server.Workflow.Run.listed(#"[{"status":"completed","conclusion":"failure","url":"u"}]"#) == .red(address: "u"))
         }
 
         @Test
