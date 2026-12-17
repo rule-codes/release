@@ -88,7 +88,7 @@
         static var platform: OCI.Image.Platform { get throws { try .init("linux/amd64") } }
     }
 
-    @Suite
+    @Suite(.timeLimit(.minutes(1)))
     struct `Release.Server.Check Tests` {
         @Test
         func `an image that answers every request as expected passes, and what the check started is removed before and after`() async throws {

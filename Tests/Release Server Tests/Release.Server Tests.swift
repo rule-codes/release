@@ -226,7 +226,7 @@
         }
     }
 
-    @Suite
+    @Suite(.timeLimit(.minutes(1)))
     struct `Release.Server Tests` {
         let c1 = World.short("c1")
 

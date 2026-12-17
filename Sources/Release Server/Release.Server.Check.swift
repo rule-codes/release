@@ -94,9 +94,13 @@
                 return "the network of the database server was not made:\n\(error.text)"
             }
             let postgres: OCI.Distribution.Reference
-            let environment: [Environment.Name: Swift.String]
-            do {
+            do throws(OCI.Distribution.Reference.Error) {
                 postgres = try Self.postgres()
+            } catch {
+                return "the database server's image is not valid: \(error)"
+            }
+            let environment: [Environment.Name: Swift.String]
+            do throws(Environment.Name.Error) {
                 environment = [try Environment.Name("POSTGRES_HOST_AUTH_METHOD"): "trust", try Environment.Name("POSTGRES_PASSWORD"): Self.password]
             } catch {
                 return "the database server's own values are not valid: \(error)"
@@ -155,7 +159,7 @@
         ) async -> Swift.String? {
             let engine = machine.engine
             let port: Environment.Name
-            do {
+            do throws(Environment.Name.Error) {
                 port = try Environment.Name("PORT")
             } catch {
                 return "the check's own values are not valid: \(error)"

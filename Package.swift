@@ -56,6 +56,7 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/ietf-rfc-9110", branch: "main"),
         .package(url: "https://github.com/rule-codes/process", branch: "main", traits: ["Interface"]),
         .package(url: "https://github.com/rule-codes/github", branch: "main"),
+        .package(url: "https://github.com/rule-codes/iso-9945", branch: "main"),
         .package(url: "https://github.com/rule-codes/iso-9075", branch: "main"),
         .package(url: "https://github.com/rule-codes/llvm", branch: "main"),
         .package(url: "https://github.com/rule-codes/nist-fips-180-4", branch: "main"),
@@ -142,7 +143,9 @@ let package = Package(
         .testTarget(
             name: "Release Server Tests",
             dependencies: [
-                .target(name: "Release Server")
+                .target(name: "Release Server"),
+                .product(name: "GitHub", package: "github"),
+                .product(name: "ISO 9945", package: "iso-9945"),
             ]
         ),
         .testTarget(
