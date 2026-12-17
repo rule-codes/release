@@ -65,44 +65,52 @@
             do throws(Release.Server.Engine.Name.Error) { names = try Names(name) } catch { throw .unchecked("the check's names are not ones Docker takes: \(error)") }
             let engine = machine.engine
             engine.remove([names.server, names.database], network: names.network)
-            let failure = await failure(of: image, platform: platform, names, machine)
+            var failure = await serve(names, machine)
+            if failure == nil { failure = await self.failure(of: image, platform: platform, names, machine) }
             engine.remove([names.server, names.database], network: names.network)
             if let failure { throw .unchecked(failure) }
         }
 
-        private func failure(
-            of image: OCI.Distribution.Reference,
+        func run(
+            _ image: OCI.Distribution.Reference,
             platform: OCI.Image.Platform,
-            _ names: Names,
+            served names: Names,
             _ machine: Release.Server.Machine
-        ) async -> Swift.String? {
+        ) async throws(Release.Server.Failure) {
+            if let failure = await failure(of: image, platform: platform, names, machine) { throw .unchecked(failure) }
+        }
+
+        static let tests = ISO.`9075`.Identifier("test")
+
+        static let password = "postgres"
+
+        static let published: IETF.RFC.`3986`.URI.Port = 5432
+
+        func serve(_ names: Names, _ machine: Release.Server.Machine) async -> Swift.String? {
             let engine = machine.engine
             do throws(Release.Server.Cause) {
                 try engine.network(names.network)
             } catch {
-                return "the check's network was not made:\n\(error.text)"
+                return "the network of the database server was not made:\n\(error.text)"
             }
             let postgres: OCI.Distribution.Reference
-            let trust: Environment.Name
-            let port: Environment.Name
+            let environment: [Environment.Name: Swift.String]
             do {
                 postgres = try Self.postgres()
-                trust = try Environment.Name("POSTGRES_HOST_AUTH_METHOD")
-                port = try Environment.Name("PORT")
+                environment = [try Environment.Name("POSTGRES_HOST_AUTH_METHOD"): "trust", try Environment.Name("POSTGRES_PASSWORD"): Self.password]
             } catch {
-                return "the check's own values are not valid: \(error)"
+                return "the database server's own values are not valid: \(error)"
             }
             do throws(Release.Server.Cause) {
-                try engine.start(.init(name: names.database, image: postgres, network: names.network, environment: [trust: "trust"]))
+                try engine.start(.init(name: names.database, image: postgres, network: names.network, environment: environment, port: Self.published))
             } catch {
                 return "\(postgres) did not start:\n\(error.text)"
             }
-            let create = ["createdb", "--host", "127.0.0.1", "--username", "postgres", database.name]
             var created: Release.Server.Cause? = nil
             var attempt: Cardinal = 1
             while true {
                 do throws(Release.Server.Cause) {
-                    try engine.execute(create, in: names.database)
+                    try engine.execute(Self.create(database), in: names.database)
                     created = nil
                     break
                 } catch {
@@ -113,6 +121,45 @@
                 await machine.pause(.seconds(1))
             }
             if let created { return "the database \(database.name) was not created in \(Self.creations) tries:\n\(created.text)" }
+            do throws(Release.Server.Cause) {
+                try engine.execute(Self.create(Self.tests), in: names.database)
+            } catch {
+                return "the database \(Self.tests.name) for the tests was not created:\n\(error.text)"
+            }
+            return nil
+        }
+
+        static func create(_ database: ISO.`9075`.Identifier) -> [Swift.String] {
+            ["createdb", "--host", "127.0.0.1", "--username", "postgres", database.name]
+        }
+
+        func testing(_ names: Names, _ machine: Release.Server.Machine) -> [Environment.Name: Swift.String]? {
+            guard let address = machine.engine.address(of: names.database, port: Self.published), let port = address.port else { return nil }
+            let values: [(Swift.String, Swift.String)] = [
+                ("POSTGRES_HOST", "127.0.0.1"), ("POSTGRES_PORT", "\(port)"), ("POSTGRES_USER", "postgres"),
+                ("POSTGRES_PASSWORD", Self.password), ("POSTGRES_DB", Self.tests.name),
+            ]
+            var environment: [Environment.Name: Swift.String] = [:]
+            for (text, value) in values {
+                guard let name = Environment.Name(rawValue: text) else { return nil }
+                environment[name] = value
+            }
+            return environment
+        }
+
+        private func failure(
+            of image: OCI.Distribution.Reference,
+            platform: OCI.Image.Platform,
+            _ names: Names,
+            _ machine: Release.Server.Machine
+        ) async -> Swift.String? {
+            let engine = machine.engine
+            let port: Environment.Name
+            do {
+                port = try Environment.Name("PORT")
+            } catch {
+                return "the check's own values are not valid: \(error)"
+            }
 
             var variables = environment.filter { $0.key != port }
             variables[variable] = "postgres://postgres@\(names.database):5432/\(database.name)?sslmode=disable"

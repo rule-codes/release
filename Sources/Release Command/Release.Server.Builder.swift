@@ -15,7 +15,6 @@
             writing: File.System.Writing = .system
         ) -> Self {
             let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
-            let assignments = testing.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
             let toolchain = server.toolchain
             let release = Self.release(toolchain)
             @Sendable func run(_ arguments: [Swift.String]) -> Release.Server.Program.Output { program.run(fixed + [swift.string] + arguments, in: package) }
@@ -72,7 +71,8 @@
                     let stripped = program.run([Self.objcopy(beside: swift).string, "--strip-debug", (bin / product).string, (image / product).string], in: package)
                     guard stripped.succeeded else { throw stripped.cause }
                 },
-                test: { _ throws(Release.Server.Cause) in
+                test: { input throws(Release.Server.Cause) in
+                    let assignments = input.environment.merging(testing) { _, caller in caller }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
                     let tested = program.run(fixed + assignments + [swift.string, "test", "--force-resolved-versions"], in: package)
                     guard tested.succeeded else { throw .init(Self.tail(tested)) }
                     return Self.summary(tested)

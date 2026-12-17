@@ -11,7 +11,7 @@
 
                 func build() throws(Release.Server.Cause)
 
-                func test() throws(Release.Server.Cause) -> [Swift.String]
+                func test(environment: [Environment.Name: Swift.String]) throws(Release.Server.Cause) -> [Swift.String]
             }
         }
     }

@@ -55,6 +55,19 @@
             for path in checkout.discarded { machine.log("discarded a local change in the clone: \(path)") }
             took("the fetch")
 
+            var served: Check.Names?
+            defer { if let served { machine.engine.remove([served.server, served.database], network: served.network) } }
+            if let check {
+                let names: Check.Names
+                do throws(Engine.Name.Error) { names = try Check.Names("\(product.underlying)-\(Self.abbreviated(checkout.head))") } catch {
+                    throw .untested("the database server's names are not ones Docker takes: \(error)")
+                }
+                machine.engine.remove([names.server, names.database], network: names.network)
+                served = names
+                if let failure = await check.serve(names, machine) { throw .untested(failure) }
+                took("the database server")
+            }
+
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
             let previous = machine.host.running()
             let running = previous.map { "\($0)" } ?? "nothing"
@@ -87,7 +100,7 @@
                     throw .unbuilt("\(commit.short) is no image tag: \(error)")
                 }
                 do throws(Failure) {
-                    try await build(tag, commit: commit, head: checkout.head, moved: moved, machine)
+                    try await build(tag, commit: commit, head: checkout.head, moved: moved, served: served, machine)
                 } catch {
                     guard index + 1 < routes.count, error.falls else { throw error }
                     let next = routes[index + 1]
@@ -102,8 +115,8 @@
             }
             guard let (commit, tag) = made else { throw .unresolved("no route of the release was tried") }
 
-            if let check {
-                try await check.run(tag, platform: platform, name: "\(product.underlying)-\(commit.short)", machine)
+            if let check, let served {
+                try await check.run(tag, platform: platform, served: served, machine)
                 took("the check")
             }
 
@@ -137,7 +150,7 @@
             return machine.builder.fresh(Self.resolution, within: Self.day) ? [own, []] : [[], own]
         }
 
-        func build(_ tag: OCI.Distribution.Reference, commit: Commit, head: Git.Object.ID, moved: [Swift.String], _ machine: Machine) async throws(Failure) {
+        func build(_ tag: OCI.Distribution.Reference, commit: Commit, head: Git.Object.ID, moved: [Swift.String], served: Check.Names?, _ machine: Machine) async throws(Failure) {
             let since = moved.isEmpty ? "" : "\nThe pins that moved since the last release:\n" + moved.joined(separator: "\n")
             let census = await tested(at: head, machine)
             if case .red(let checked, let detail) = census {
@@ -149,7 +162,12 @@
                 machine.log("tests: census holds no \(Census.kind) result of \(Self.abbreviated(head)) or a later head of main; they run once, before the build")
                 let examining = machine.elapsed()
                 let summary: [Swift.String]
-                do throws(Cause) { summary = try machine.builder.test() } catch { throw .untested(error.text + since) }
+                var environment: [Environment.Name: Swift.String] = [:]
+                if let check, let served {
+                    guard let values = check.testing(served, machine) else { throw .untested("the database server publishes no port for the tests") }
+                    environment = values
+                }
+                do throws(Cause) { summary = try machine.builder.test(environment: environment) } catch { throw .untested(error.text + since) }
                 machine.log("time: the tests took \(Self.seconds(machine.elapsed() - examining)) s")
                 for line in summary { machine.log("tests: " + line) }
                 machine.log("tested these pins on this machine with Swift \(toolchain.version): they are the ones built and shipped")

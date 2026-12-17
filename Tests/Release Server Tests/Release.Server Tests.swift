@@ -37,6 +37,7 @@
             var pauses: [Swift.Duration] = []
             var log: [String] = []
             var events: [String] = []
+            var environment: [Environment.Name: String] = [:]
         }
 
         let state: Mutex<State>
@@ -112,8 +113,9 @@
                         if let failure { throw .init(failure) }
                         self.state.withLock { $0.built += 1 }
                     },
-                    test: { _ throws(Release.Server.Cause) in
+                    test: { input throws(Release.Server.Cause) in
                         self.note("test")
+                        self.state.withLock { $0.environment = input.environment }
                         if let failure = self.read(\.untested) { throw .init(failure) }
                         self.state.withLock { $0.tested += 1 }
                         return ["Test run with 3 tests passed"]
@@ -131,12 +133,12 @@
                 ),
                 engine: .init(
                     network: { _ in },
-                    start: { _ in },
+                    start: { input in self.note("start \(input.container.name)") },
                     execute: { _ in },
                     address: { _ in try? IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") },
                     state: { _ in .running },
                     log: { _ in "" },
-                    remove: { _ in }
+                    remove: { input in self.note("remove \(input.containers.map(\.description).joined(separator: ","))") }
                 ),
                 web: .init { input in
                     let address = input.question.address
@@ -355,6 +357,31 @@
             }
             #expect(world.read(\.built) == 0)
             #expect(!world.read(\.events).contains("build"))
+        }
+
+        @Test
+        func `a server with a check serves PostgreSQL to its tests before the build, and removes it after a failure`() async throws {
+            let world = World { $0.unbuilt = "error: no member" }
+            let server = try Release.Server(
+                product: "product",
+                repository: Release.Server.example.repository,
+                image: Release.Server.example.image,
+                health: Release.Server.example.health,
+                toolchain: Release.Server.example.toolchain,
+                platform: Release.Server.example.platform,
+                check: Release.Server.Check.example
+            )
+            await #expect(throws: Release.Server.Failure.self) {
+                try await server.run(world.machine)
+            }
+            let database = "check-product-\(World.short("e1"))-database"
+            let events = world.read(\.events).filter { $0.hasPrefix("start") || $0.hasPrefix("remove") || $0 == "test" || $0 == "build" }
+            #expect(events.suffix(4) == ["start \(database)", "test", "build", "remove check-product-\(World.short("e1"))-server,\(database)"])
+            let environment = world.read(\.environment)
+            #expect(environment[try .init("POSTGRES_HOST")] == "127.0.0.1")
+            #expect(environment[try .init("POSTGRES_PORT")] == "49000")
+            #expect(environment[try .init("POSTGRES_PASSWORD")] == "postgres")
+            #expect(environment[try .init("POSTGRES_DB")] == "test")
         }
 
         @Test
