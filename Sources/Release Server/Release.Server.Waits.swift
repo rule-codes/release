@@ -3,13 +3,12 @@
         public enum Waits {
             public static let interval: Swift.Duration = .seconds(10)
 
-            public static let start = 12
+            public static let start: Cardinal = 12
 
-            public static let deployment = 60
+            public static let deployment: Cardinal = 60
 
-            public static let health = 30
+            public static let health: Cardinal = 30
 
-            public static let tests = 360
         }
 
         public func run(_ machine: Machine) async throws(Failure) -> Outcome {
@@ -22,7 +21,7 @@
             return try await release(ticket, machine)
         }
 
-        func wait(_ ticket: Int, _ machine: Machine) async throws(Failure) {
+        func wait(_ ticket: Cardinal, _ machine: Machine) async throws(Failure) {
             var announced = false
             while true {
                 let others = machine.queue.others(than: ticket)
@@ -36,12 +35,13 @@
             }
         }
 
-        static func replaced(_ ticket: Int, among others: [Ticket]) throws(Failure) {
+        static func replaced(_ ticket: Cardinal, among others: [Ticket]) throws(Failure) {
             guard let newest = others.filter({ $0.number > ticket }).max(by: { $0.number < $1.number }) else { return }
-            throw .replaced("the release queued after it as ticket \(newest.number), by process \(newest.process)")
+            let process = newest.process.map { "\($0)" } ?? "unknown"
+            throw .replaced("the release queued after it as ticket \(newest.number), by process \(process)")
         }
 
-        func release(_ ticket: Int?, _ machine: Machine) async throws(Failure) -> Outcome {
+        func release(_ ticket: Cardinal?, _ machine: Machine) async throws(Failure) -> Outcome {
             let began = machine.elapsed()
             var mark = began
             func took(_ step: Swift.String) {
@@ -57,20 +57,21 @@
 
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
             let previous = machine.host.running()
+            let running = previous.map { "\($0)" } ?? "nothing"
             let routes = routes(machine)
-            var made: (commit: Commit, tag: Swift.String)?
+            var made: (commit: Commit, tag: OCI.Distribution.Reference)?
             for (index, only) in routes.enumerated() {
                 let pins = try resolve(only, machine)
                 let commit: Commit
                 do throws(Cause) { commit = try machine.source.commit(only.isEmpty ? Self.resolution : Self.owned) } catch { throw .unresolved(error.text) }
                 let moved = Pin.moved(from: before, to: pins)
                 machine.log(
-                    "release \(commit.id) with \(only.isEmpty ? "every package at its latest" : "the newest " + only.joined(separator: ", ") + " over the pins of the last release") (running: \(previous ?? "nothing"))"
+                    "release \(commit.id) with \(only.isEmpty ? "every package at its latest" : "the newest " + Self.names(only) + " over the pins of the last release") (running: \(running))"
                 )
                 took("the update")
 
                 if let ticket { try Self.replaced(ticket, among: machine.queue.others(than: ticket)) }
-                if let newest = Self.newest(machine), !newest.isEmpty, !checkout.head.isEmpty, newest != checkout.head {
+                if let newest = Self.newest(machine), newest != checkout.head {
                     throw .replaced("the release of main's newer head \(newest)")
                 }
 
@@ -79,14 +80,19 @@
                     made = (commit, kept)
                     break
                 }
-                let tag = "\(image):\(commit.short)"
+                let tag: OCI.Distribution.Reference
+                do throws(OCI.Distribution.Tag.Error) {
+                    tag = OCI.Distribution.Reference(registry: image.registry, name: image.name, tag: try .init(commit.short))
+                } catch {
+                    throw .unbuilt("\(commit.short) is no image tag: \(error)")
+                }
                 do throws(Failure) {
                     try await build(tag, commit: commit, head: checkout.head, moved: moved, machine)
                 } catch {
                     guard index + 1 < routes.count, error.falls else { throw error }
                     let next = routes[index + 1]
                     machine.log(
-                        "this route failed, so the release tries \(next.isEmpty ? "every package at its latest" : "the pins of the last release with the newest " + next.joined(separator: ", ")):\n\(error.reason)"
+                        "this route failed, so the release tries \(next.isEmpty ? "every package at its latest" : "the pins of the last release with the newest " + Self.names(next)):\n\(error.reason)"
                     )
                     continue
                 }
@@ -97,11 +103,11 @@
             guard let (commit, tag) = made else { throw .unresolved("no route of the release was tried") }
 
             if let check {
-                try await check.run(tag, platform: platform, name: "\(product)-\(commit.short)", machine)
+                try await check.run(tag, platform: platform, name: "\(product.underlying)-\(commit.short)", machine)
                 took("the check")
             }
 
-            let digest: Swift.String
+            let digest: OCI.Distribution.Reference
             do throws(Cause) { digest = try machine.registry.push(tag) } catch { throw .unpushed(error.text) }
             machine.log("image \(digest)")
             took("the push")
@@ -114,96 +120,84 @@
 
             machine.registry.prune(keeping: Self.kept)
             machine.log("time: the release took \(Self.seconds(machine.elapsed() - began)) s")
-            machine.log("released \(commit.id) as \(digest); before it: \(previous ?? "nothing")")
-            return Outcome(commit: commit.id, image: digest, previous: previous, recorded: recorded)
+            machine.log("released \(commit.id) as \(digest); before it: \(running)")
+            return Outcome(commit: commit.id, image: digest, previous: previous, pins: recorded)
         }
 
-        func resolve(_ only: [Swift.String], _ machine: Machine) throws(Failure) -> [Pin] {
+        static func names(_ identities: [Package.Resolution.Reference.Identity]) -> Swift.String {
+            identities.map(\.underlying).joined(separator: ", ")
+        }
+
+        func resolve(_ only: [Package.Resolution.Reference.Identity], _ machine: Machine) throws(Failure) -> [Pin] {
             do throws(Cause) { return try machine.builder.resolve(only: only) } catch { throw .unresolved(error.text) }
         }
 
-        func routes(_ machine: Machine) -> [[Swift.String]] {
+        func routes(_ machine: Machine) -> [[Package.Resolution.Reference.Identity]] {
             guard !own.isEmpty else { return [[]] }
             return machine.builder.fresh(Self.resolution, within: Self.day) ? [own, []] : [[], own]
         }
 
-        func build(_ tag: Swift.String, commit: Commit, head: Swift.String, moved: [Swift.String], _ machine: Machine) async throws(Failure) {
+        func build(_ tag: OCI.Distribution.Reference, commit: Commit, head: Git.Object.ID, moved: [Swift.String], _ machine: Machine) async throws(Failure) {
             let since = moved.isEmpty ? "" : "\nThe pins that moved since the last release:\n" + moved.joined(separator: "\n")
             let census = await tested(at: head, machine)
             if case .red(let checked, let detail) = census {
-                throw .untested("census's \(Census.kind) check of \(checked) is red; nothing was built:\n\(detail)")
+                throw .untested("census's \(Census.kind) check of \(Self.abbreviated(checked)) is red; nothing was built:\n\(detail)")
             }
-            let branch = "release/\(commit.short)"
-            if let tests {
-                guard let gate = machine.gate else { throw .untested("this machine has no gate to run \(tests.file) on") }
-                do throws(Cause) { try gate.publish(commit.id, as: branch) } catch { throw .untested("the pins were not pushed to \(branch) for their tests:\n\(error.text)") }
-                machine.log("tests: \(tests.file) runs on \(commit.short) in branch \(branch), while the Linux build runs here")
-            }
-            defer { if tests != nil { machine.gate?.remove(branch) } }
-            let compiling = machine.elapsed()
-            do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(error.text + since) }
-            machine.log("time: the Linux build took \(Self.seconds(machine.elapsed() - compiling)) s")
-            if let tests, let gate = machine.gate {
-                let waiting = machine.elapsed()
-                var looks = 0
-                while true {
-                    switch gate.run(of: tests, at: commit.id) {
-                    case .green(let address):
-                        machine.log("tests: \(tests.file) is green on \(commit.short), the pins that ship: \(address)")
-                        machine.log("time: the wait for the tests took \(Self.seconds(machine.elapsed() - waiting)) s, after the Linux build")
-
-                    case .red(let address):
-                        throw .untested("\(tests.file) is red on \(commit.short), the pins this release would ship: \(address)" + since)
-
-                    case .waiting:
-                        guard looks < Waits.tests else { throw .untested("\(tests.file) gave no result on \(commit.short) within \(Waits.tests) looks") }
-                        looks += 1
-                        await machine.pause(Waits.interval)
-                        continue
-                    }
-                    break
-                }
-            } else if case .green(let checked, let at) = census {
-                machine.log("tests: census's \(Census.kind) check of \(checked) is green (\(at)); they are not run again")
+            if case .green(let checked, let at) = census {
+                machine.log("tests: census's \(Census.kind) check of \(Self.abbreviated(checked)) is green (\(Self.shown(at))); they are not run again")
             } else {
-                machine.log("tests: census holds no \(Census.kind) result of \(head) or a later head of main; they run once, after the build")
+                machine.log("tests: census holds no \(Census.kind) result of \(Self.abbreviated(head)) or a later head of main; they run once, before the build")
                 let examining = machine.elapsed()
                 let summary: [Swift.String]
                 do throws(Cause) { summary = try machine.builder.test() } catch { throw .untested(error.text + since) }
-                machine.log("time: the tests took \(Self.seconds(machine.elapsed() - examining)) s, after the Linux build")
+                machine.log("time: the tests took \(Self.seconds(machine.elapsed() - examining)) s")
                 for line in summary { machine.log("tests: " + line) }
                 machine.log("tested these pins on this machine with Swift \(toolchain.version): they are the ones built and shipped")
             }
+            let compiling = machine.elapsed()
+            do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(error.text + since) }
+            machine.log("time: the Linux build took \(Self.seconds(machine.elapsed() - compiling)) s")
             do throws(Cause) { try machine.registry.build(tag, tree: commit.tree) } catch { throw .unbuilt(error.text) }
         }
 
-        func tested(at head: Swift.String, _ machine: Machine) async -> Census? {
+        static func shown(_ address: IETF.RFC.`3986`.URI?) -> Swift.String {
+            address.map { "\($0)" } ?? "(no address)"
+        }
+
+        func tested(at head: Git.Object.ID, _ machine: Machine) async -> Census? {
             guard let repository = Census.repository(of: repository) else { return nil }
-            let answer = await machine.web.ask(Census.question(repository))
+            let question: Question
+            do throws(IETF.RFC.`3986`.Error) { question = try Census.question(repository) } catch { return nil }
+            let answer = await machine.web.ask(question)
             guard answer.status?.code == 200 else { return nil }
             return Census.answer(answer.body, at: head) { checked in machine.source.follows(checked, head) }
         }
 
-        func start(_ digest: Swift.String, _ machine: Machine) async throws(Failure) -> Deployment {
+        func start(_ digest: OCI.Distribution.Reference, _ machine: Machine) async throws(Failure) -> Deployment {
             var said: [Swift.String] = []
-            for attempt in 1...2 {
-                let known = Swift.Set((Self.deployments(machine) ?? []).map(\.id))
+            var handed: Git.Object.ID?
+            var attempt: Cardinal = 1
+            while true {
+                let known = Swift.Set((Self.deployments(machine) ?? []).map(\.id.underlying))
                 let handover: Handover
                 do throws(Cause) { handover = try machine.host.deploy(digest) } catch { throw .refused(error.text) }
+                handed = handover.commit
                 said.append(handover.said)
-                for _ in 0..<Waits.start {
-                    if let deployment = Self.deployments(machine)?.last(where: { $0.commit == handover.commit && !known.contains($0.id) }) {
+                var looks: Cardinal = 0
+                while looks < Waits.start {
+                    if let deployment = Self.deployments(machine)?.last(where: { $0.commit == handover.commit && !known.contains($0.id.underlying) }) {
                         return deployment
                     }
                     await machine.pause(Waits.interval)
+                    looks += .one
                 }
                 guard attempt == 1 else {
                     let words = said.map { $0.isEmpty ? "(nothing)" : $0 }.joined(separator: "\n--- the second handover:\n")
-                    throw .unstarted(commit: handover.commit, said: words)
+                    throw .unstarted(commit: handed, said: words)
                 }
-                machine.log("the host started no deployment of \(handover.commit) in \(Waits.start) looks; handing it over once more")
+                machine.log("the host started no deployment of \(Self.abbreviated(handover.commit)) in \(Waits.start) looks; handing it over once more")
+                attempt += .one
             }
-            throw .unstarted(commit: "", said: said.joined(separator: "\n"))
         }
 
         static func deployments(_ machine: Machine) -> [Deployment]? {
@@ -213,35 +207,35 @@
             }
         }
 
-        static func newest(_ machine: Machine) -> Swift.String? {
+        static func newest(_ machine: Machine) -> Git.Object.ID? {
             do throws(Cause) { return try machine.source.newest() } catch {
                 machine.log("main's newest head could not be read; this release goes on:\n\(error.text)")
                 return nil
             }
         }
 
-        func record(_ commit: Commit, over head: Swift.String, _ machine: Machine) -> Bool {
+        func record(_ commit: Commit, over head: Git.Object.ID, _ machine: Machine) -> Outcome.Pins {
             switch machine.source.record(commit.id, over: head) {
             case .recorded:
                 machine.log("main records \(commit.short), the pins of what the host runs now")
-                return true
+                return .recorded
 
             case .moved(let newer):
-                machine.log("main moved to \(newer) since the fetch: the pins commit \(commit.short) is not on main; the next release resolves again")
-                return false
+                machine.log("main moved to \(Self.abbreviated(newer)) since the fetch: the pins commit \(commit.short) is not on main; the next release resolves again")
+                return .unrecorded
 
             case .refused(let cause):
                 machine.log("main refused the pins commit \(commit.short):\n\(cause.text)")
-                return false
+                return .unrecorded
             }
         }
 
-        func finish(_ deployment: Deployment, image: Swift.String, previous: Swift.String?, _ machine: Machine) async throws(Failure) {
+        func finish(_ deployment: Deployment, image: OCI.Distribution.Reference, previous: OCI.Distribution.Reference?, _ machine: Machine) async throws(Failure) {
             var state = deployment.state
-            var looks = 0
+            var looks: Cardinal = 0
             while state == .working, looks < Waits.deployment {
                 await machine.pause(Waits.interval)
-                looks += 1
+                looks += .one
                 if let now = Self.deployments(machine)?.last(where: { $0.id == deployment.id }) { state = now.state }
             }
             switch state {
@@ -255,11 +249,11 @@
                 break
             }
             var answer = await machine.web.ask(Question(address: health))
-            var asks = 1
+            var asks: Cardinal = 1
             while answer.status?.code != 200, asks < Waits.health {
                 await machine.pause(Waits.interval)
                 answer = await machine.web.ask(Question(address: health))
-                asks += 1
+                asks += .one
             }
             guard answer.status?.code == 200 else {
                 let failure = answer.failure.isEmpty ? "" : " (\(answer.failure))"

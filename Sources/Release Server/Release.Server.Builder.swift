@@ -5,9 +5,9 @@
         @Interface(inputConformances: ["Swift.Sendable"])
         public struct Builder: Builder.Interface, Sendable {
             public protocol Interface {
-                func resolve(only: [Swift.String]) throws(Release.Server.Cause) -> [Release.Server.Pin]
+                func resolve(only: [Package.Resolution.Reference.Identity]) throws(Release.Server.Cause) -> [Release.Server.Pin]
 
-                func fresh(_ subject: Swift.String, within hours: Swift.Int) -> Swift.Bool
+                func fresh(_ subject: Swift.String, within span: Swift.Duration) -> Swift.Bool
 
                 func build() throws(Release.Server.Cause)
 

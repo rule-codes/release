@@ -11,7 +11,6 @@
             public let pause: @Sendable (Swift.Duration) async -> Void
             public let log: @Sendable (Swift.String) -> Void
             public let elapsed: @Sendable () -> Swift.Duration
-            public let gate: Gate?
 
             public init(
                 source: Source,
@@ -23,8 +22,7 @@
                 queue: Queue,
                 pause: @escaping @Sendable (Swift.Duration) async -> Void,
                 log: @escaping @Sendable (Swift.String) -> Void,
-                elapsed: @escaping @Sendable () -> Swift.Duration = { .zero },
-                gate: Gate? = nil
+                elapsed: @escaping @Sendable () -> Swift.Duration = { .zero }
             ) {
                 self.source = source
                 self.builder = builder
@@ -36,7 +34,6 @@
                 self.pause = pause
                 self.log = log
                 self.elapsed = elapsed
-                self.gate = gate
             }
         }
     }

@@ -55,6 +55,16 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/ietf-rfc-8259", branch: "main"),
         .package(url: "https://github.com/rule-codes/ietf-rfc-9110", branch: "main"),
         .package(url: "https://github.com/rule-codes/process", branch: "main", traits: ["Interface"]),
+        .package(url: "https://github.com/rule-codes/github", branch: "main"),
+        .package(url: "https://github.com/rule-codes/iso-9075", branch: "main"),
+        .package(url: "https://github.com/rule-codes/llvm", branch: "main"),
+        .package(url: "https://github.com/rule-codes/nist-fips-180-4", branch: "main"),
+        .package(url: "https://github.com/rule-codes/oci-distribution", branch: "main"),
+        .package(url: "https://github.com/rule-codes/oci-image", branch: "main"),
+        .package(url: "https://github.com/rule-codes/package", branch: "main"),
+        .package(url: "https://github.com/rule-codes/package-manager", branch: "main"),
+        .package(url: "https://github.com/rule-codes/tagged", branch: "main"),
+        .package(url: "https://github.com/rule-codes/version", branch: "main"),
     ],
     targets: [
         .target(name: "Release"),
@@ -63,13 +73,27 @@ let package = Package(
             dependencies: [
                 .target(name: "Release"),
                 .product(name: "ASCII", package: "ascii"),
+                .product(name: "Cardinal", package: "cardinal"),
+                .product(name: "Environment", package: "environment"),
+                .product(name: "FIPS 180-4 Digest", package: "nist-fips-180-4"),
+                .product(name: "Git", package: "git"),
+                .product(name: "GitHub", package: "github"),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
                 .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
                 .product(name: "Interface", package: "interface"),
+                .product(name: "ISO 9075", package: "iso-9075"),
+                .product(name: "Kernel", package: "kernel"),
+                .product(name: "LLVM Triple", package: "llvm"),
+                .product(name: "OCI Distribution", package: "oci-distribution"),
+                .product(name: "OCI Image", package: "oci-image"),
+                .product(name: "Package", package: "package"),
+                .product(name: "Package Manager Model", package: "package-manager"),
                 .product(name: "Path", package: "path"),
                 .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),
+                .product(name: "Tagged", package: "tagged"),
+                .product(name: "Version", package: "version"),
             ]
         ),
         .target(
@@ -84,6 +108,7 @@ let package = Package(
             dependencies: [
                 .target(name: "Release Server"),
                 .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
+                .product(name: "Kernel File", package: "kernel"),
             ]
         ),
         .target(

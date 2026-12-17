@@ -1,39 +1,39 @@
 #if Server
+    import GitHub
+    import ISO_9945
     import Synchronization
     import Testing
     @testable import Release_Server
 
     final class World: Sendable {
         struct State: Sendable {
-            var head = "h1"
-            var newest = "h1"
-            var discarded: [String] = []
+            var head = World.id("e1")
+            var newest = World.id("e1")
+            var discarded: [Path::Path] = []
             var before: String? = World.resolved(["json": "a1"])
-            var resolutions: [[Release.Server.Pin]] = [[.init(identity: "json", revision: "a1")]]
+            var resolutions: [[Release.Server.Pin]] = [[World.pin("json", "a1")]]
             var resolved = 0
             var unbuilt: String?
             var unbuilts: [String?] = []
             var fresh = false
-            var runs: [Release.Server.Workflow.Run] = [.green(address: "https://example.com/run/1")]
-            var published: [String] = []
             var untested: String?
             var tested = 0
             var built = 0
             var census: Release.Server.Answer = .init(status: nil, failure: "unreachable")
-            var kept: String?
+            var kept: OCI.Distribution.Reference?
             var unpushed: String?
             var refused: String?
-            var handovers: [String] = []
+            var handovers: [OCI.Distribution.Reference] = []
             var starts: [Swift.Bool] = [true]
             var states: [Release.Server.Deployment.State] = [.running]
-            var deployments: [Release.Server.Deployment] = [.init(id: "d0", commit: "c0", state: .running)]
+            var deployments: [Release.Server.Deployment] = [.init(id: "d0", commit: World.id("c0"), state: .running)]
             var health: [Int] = [200]
-            var asked: [String] = []
+            var asked: [IETF.RFC.`3986`.URI] = []
             var record: Release.Server.Record = .recorded
-            var records: [String] = []
-            var pruned: [Int] = []
+            var records: [Git.Object.ID] = []
+            var pruned: [Cardinal] = []
             var others: [Release.Server.Ticket] = []
-            var given: [Int] = []
+            var given: [Cardinal] = []
             var pauses: [Swift.Duration] = []
             var log: [String] = []
             var events: [String] = []
@@ -47,9 +47,25 @@
             self.state = Mutex(state)
         }
 
+        static func id(_ prefix: String) -> Git.Object.ID {
+            Git.Object.ID(rawValue: prefix + String(repeating: "0", count: 40 - prefix.count))!
+        }
+
+        static func short(_ prefix: String) -> String { String(id(prefix).rawValue.prefix(7)) }
+
+        static func pin(_ identity: String, _ revision: String) -> Release.Server.Pin {
+            .init(identity: .init(_unchecked: identity), revision: id(revision))
+        }
+
+        static func uri(_ text: String) -> IETF.RFC.`3986`.URI { try! IETF.RFC.`3986`.URI(text) }
+
+        static func image(_ digest: String) -> OCI.Distribution.Reference {
+            OCI.Distribution.Reference(rawValue: "ghcr.io/owner/product@sha256:" + digest + String(repeating: "0", count: 64 - digest.count))!
+        }
+
         static func resolved(_ pins: [String: String]) -> String {
             let entries = pins.sorted { $0.key < $1.key }.map {
-                #"{"identity":"\#($0.key)","kind":"remoteSourceControl","location":"https://example.com/\#($0.key)","state":{"branch":"main","revision":"\#($0.value)"}}"#
+                #"{"identity":"\#($0.key)","kind":"remoteSourceControl","location":"https://example.com/\#($0.key)","state":{"branch":"main","revision":"\#(id($0.value))"}}"#
             }
             return #"{"originHash":"x","pins":[\#(entries.joined(separator: ","))],"version":3}"#
         }
@@ -67,10 +83,10 @@
                     },
                     commit: { _ in
                         self.note("commit")
-                        return .init(id: "c1", short: "c1", tree: "t1")
+                        return .init(id: World.id("c1"), tree: World.id("f1"))
                     },
                     newest: { _ in self.read(\.newest) },
-                    follows: { input in input.later == input.earlier || input.later == "h2" },
+                    follows: { input in input.later == input.earlier || input.later == World.id("e2") },
                     resolved: { _ in self.read(\.before) },
                     record: { input in
                         self.note("record")
@@ -82,7 +98,7 @@
                 ),
                 builder: .init(
                     resolve: { input in
-                        self.note("resolve" + (input.only.isEmpty ? "" : " " + input.only.joined(separator: ",")))
+                        self.note("resolve" + (input.only.isEmpty ? "" : " " + input.only.map(\.underlying).joined(separator: ",")))
                         return self.state.withLock { state in
                             let index = Swift.min(state.resolved, state.resolutions.count - 1)
                             state.resolved += 1
@@ -109,7 +125,7 @@
                     push: { input throws(Release.Server.Cause) in
                         self.note("push")
                         if let failure = self.read(\.unpushed) { throw .init(failure) }
-                        return "ghcr.io/owner/product@sha256:\(input.tag.split(separator: ":").last ?? "")"
+                        return World.image(input.tag.tag.map { "\($0)" } ?? "")
                     },
                     prune: { input in self.state.withLock { $0.pruned.append(input.count) } }
                 ),
@@ -117,14 +133,14 @@
                     network: { _ in },
                     start: { _ in },
                     execute: { _ in },
-                    address: { _ in "127.0.0.1:49000" },
-                    running: { _ in true },
+                    address: { _ in try? IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") },
+                    state: { _ in .running },
                     log: { _ in "" },
                     remove: { _ in }
                 ),
                 web: .init { input in
                     let address = input.question.address
-                    if address.hasPrefix(Release.Server.Census.address) { return self.read(\.census) }
+                    if address.description.hasPrefix("https://rule.codes/repositories/checks.json") { return self.read(\.census) }
                     return self.state.withLock { state in
                         state.asked.append(address)
                         let code = state.health.count > 1 ? state.health.removeFirst() : state.health[0]
@@ -132,15 +148,15 @@
                     }
                 },
                 host: .init(
-                    running: { _ in "ghcr.io/owner/product@sha256:old" },
+                    running: { _ in World.image("dd") },
                     deploy: { input throws(Release.Server.Cause) in
                         self.note("deploy")
                         if let failure = self.read(\.refused) { throw .init(failure) }
                         return self.state.withLock { state in
-                            let commit = "k\(state.handovers.count + 1)"
+                            let commit = World.id("b\(state.handovers.count + 1)")
                             state.handovers.append(input.image)
                             let starts = state.starts.count > 1 ? state.starts.removeFirst() : state.starts[0]
-                            if starts { state.deployments.append(.init(id: "d\(state.handovers.count)", commit: commit, state: .working)) }
+                            if starts { state.deployments.append(.init(id: .init(_unchecked: "d\(state.handovers.count)"), commit: commit, state: .working)) }
                             return .init(commit: commit, said: starts ? "" : "push said nothing")
                         }
                     },
@@ -160,12 +176,7 @@
                     give: { input in self.state.withLock { $0.given.append(input.ticket) } }
                 ),
                 pause: { duration in self.state.withLock { $0.pauses.append(duration) } },
-                log: { line in self.state.withLock { $0.log.append(line) } },
-                gate: .init(
-                    publish: { input in self.state.withLock { $0.published.append(input.branch) } },
-                    run: { _ in self.state.withLock { $0.runs.count > 1 ? $0.runs.removeFirst() : $0.runs[0] } },
-                    remove: { input in self.note("remove \(input.branch)") }
-                )
+                log: { line in self.state.withLock { $0.log.append(line) } }
             )
         }
 
@@ -173,57 +184,74 @@
     }
 
     extension Release.Server {
-        static let example = Release.Server(
-            product: "product",
-            repository: "https://github.com/owner/product.git",
-            image: "ghcr.io/owner/product",
-            health: "https://product.example/health",
-            toolchain: .init(version: "6.4.2", sdk: "sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
-        )
+        static var example: Release.Server {
+            get throws {
+                Release.Server(
+                    product: "product",
+                    repository: try IETF.RFC.`3986`.URI("https://github.com/owner/product.git"),
+                    image: try OCI.Distribution.Reference("ghcr.io/owner/product"),
+                    health: try IETF.RFC.`3986`.URI("https://product.example/health"),
+                    toolchain: try .example,
+                    platform: try OCI.Image.Platform("linux/amd64")
+                )
+            }
+        }
+
+        func with(own: [Package.Resolution.Reference.Identity]) -> Release.Server {
+            Release.Server(
+                product: product,
+                repository: repository,
+                image: image,
+                health: health,
+                toolchain: toolchain,
+                platform: platform,
+                own: own
+            )
+        }
+    }
+
+    extension Release.Server.Toolchain {
+        static var example: Self {
+            get throws {
+                Self(
+                    version: .init(major: 6, minor: 4, patch: 2),
+                    sdk: try .init("sdk"),
+                    bundle: try IETF.RFC.`3986`.URI("https://example.com/sdk.tar.gz"),
+                    checksum: try #require(NIST.FIPS.`180`.`4`.Digest(hex: String(repeating: "ab", count: 32))),
+                    triple: try LLVM.Triple("x86_64-swift-linux-musl")
+                )
+            }
+        }
     }
 
     @Suite
     struct `Release.Server Tests` {
+        let c1 = World.short("c1")
+
         @Test
         func `a healthy release builds once, pushes, deploys, records its pins once the deployment started, and keeps three images`() async throws {
             let world = World()
             let outcome = try await Release.Server.example.run(world.machine)
-            #expect(outcome == .init(commit: "c1", image: "ghcr.io/owner/product@sha256:c1", previous: "ghcr.io/owner/product@sha256:old", recorded: true))
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build", "test", "image", "push", "deploy", "record"])
-            #expect(world.read(\.records) == ["c1"])
+            #expect(outcome == .init(commit: World.id("c1"), image: World.image(c1), previous: World.image("dd"), pins: .recorded))
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test", "build", "image", "push", "deploy", "record"])
+            #expect(world.read(\.records) == [World.id("c1")])
             #expect(world.read(\.pruned) == [Release.Server.kept])
             #expect(world.read(\.given) == [2])
-            #expect(world.read(\.asked) == ["https://product.example/health"])
+            #expect(world.read(\.asked) == [World.uri("https://product.example/health")])
         }
 
         @Test
         func `a server that names its own packages takes only their newest when every package was updated within a day`() async throws {
             let world = World { $0.fresh = true }
-            let server = Release.Server(
-                product: "product",
-                repository: Release.Server.example.repository,
-                image: Release.Server.example.image,
-                health: Release.Server.example.health,
-                toolchain: Release.Server.example.toolchain,
-                own: ["coordination", "census"]
-            )
-            _ = try await server.run(world.machine)
-            #expect(world.read(\.events).prefix(4) == ["prepare", "resolve coordination,census", "commit", "build"])
+            _ = try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine)
+            #expect(world.read(\.events).prefix(5) == ["prepare", "resolve coordination,census", "commit", "test", "build"])
         }
 
         @Test
         func `a server that names its own packages updates every package once a day, and keeps the last pins when that does not build`() async throws {
             let world = World { $0.unbuilts = ["error: a lower package broke"] }
-            let server = Release.Server(
-                product: "product",
-                repository: Release.Server.example.repository,
-                image: Release.Server.example.image,
-                health: Release.Server.example.health,
-                toolchain: Release.Server.example.toolchain,
-                own: ["coordination"]
-            )
-            _ = try await server.run(world.machine)
-            #expect(world.read(\.events).prefix(6) == ["prepare", "resolve", "commit", "build", "resolve coordination", "commit"])
+            _ = try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
+            #expect(world.read(\.events).prefix(7) == ["prepare", "resolve", "commit", "test", "build", "resolve coordination", "commit"])
             #expect(world.logged.contains("this route failed, so the release tries the pins of the last release with the newest coordination"))
         }
 
@@ -233,103 +261,55 @@
                 $0.fresh = true
                 $0.unbuilts = ["error: no member"]
             }
-            let server = Release.Server(
-                product: "product",
-                repository: Release.Server.example.repository,
-                image: Release.Server.example.image,
-                health: Release.Server.example.health,
-                toolchain: Release.Server.example.toolchain,
-                own: ["coordination"]
-            )
-            _ = try await server.run(world.machine)
-            #expect(world.read(\.events).prefix(6) == ["prepare", "resolve coordination", "commit", "build", "resolve", "commit"])
+            _ = try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
+            #expect(world.read(\.events).prefix(7) == ["prepare", "resolve coordination", "commit", "test", "build", "resolve", "commit"])
         }
 
         @Test
-        func `a server that names its tests ships only once they are green on the commit of its pins, and does not test here`() async throws {
-            let world = World { $0.runs = [.waiting, .green(address: "https://example.com/run/2")] }
-            let server = Release.Server(
-                product: "product",
-                repository: Release.Server.example.repository,
-                image: Release.Server.example.image,
-                health: Release.Server.example.health,
-                toolchain: Release.Server.example.toolchain,
-                tests: ".github/workflows/tests.yml"
-            )
-            _ = try await server.run(world.machine)
-            #expect(world.read(\.published) == ["release/c1"])
-            #expect(!world.read(\.events).contains("test"))
-            #expect(world.read(\.events).contains("remove release/c1"))
-            #expect(world.logged.contains("is green on c1, the pins that ship: https://example.com/run/2"))
-        }
-
-        @Test
-        func `a red run of the tests releases nothing and names the run`() async {
-            let world = World { $0.runs = [.red(address: "https://example.com/run/3")] }
-            let server = Release.Server(
-                product: "product",
-                repository: Release.Server.example.repository,
-                image: Release.Server.example.image,
-                health: Release.Server.example.health,
-                toolchain: Release.Server.example.toolchain,
-                tests: ".github/workflows/tests.yml"
-            )
-            await #expect(throws: Release.Server.Failure.untested(".github/workflows/tests.yml is red on c1, the pins this release would ship: https://example.com/run/3")) {
-                try await server.run(world.machine)
-            }
-            #expect(!world.read(\.events).contains("push"))
-        }
-
-        @Test
-        func `the listing of gh reads as waiting, green or red`() {
-            #expect(Release.Server.Workflow.Run.listed("[]") == .waiting)
-            #expect(Release.Server.Workflow.Run.listed(#"[{"status":"in_progress","conclusion":"","url":"u"}]"#) == .waiting)
-            #expect(Release.Server.Workflow.Run.listed(#"[{"status":"completed","conclusion":"success","url":"u"}]"#) == .green(address: "u"))
-            #expect(Release.Server.Workflow.Run.listed(#"[{"status":"completed","conclusion":"failure","url":"u"}]"#) == .red(address: "u"))
-        }
-
-        @Test
-        func `a handover the host starts no deployment of is made once more, and a second silence fails with what the host said, unrecorded`() async {
+        func `a handover the host starts no deployment of is made once more, and a second silence fails with what the host said, unrecorded`() async throws {
             let world = World { $0.starts = [false] }
-            await #expect(throws: Release.Server.Failure.unstarted(commit: "k2", said: "push said nothing\n--- the second handover:\npush said nothing")) {
-                try await Release.Server.example.run(world.machine)
+            let server = try Release.Server.example
+            await #expect(throws: Release.Server.Failure.unstarted(commit: World.id("b2"), said: "push said nothing\n--- the second handover:\npush said nothing")) {
+                try await server.run(world.machine)
             }
             #expect(world.read(\.handovers).count == 2)
             #expect(world.read(\.records).isEmpty)
-            #expect(world.read(\.pauses).count == 2 * Release.Server.Waits.start)
+            #expect(Cardinal(UInt(world.read(\.pauses).count)) == Release.Server.Waits.start + Release.Server.Waits.start)
         }
 
         @Test
         func `a second handover that starts a deployment releases`() async throws {
             let world = World { $0.starts = [false, true] }
             let outcome = try await Release.Server.example.run(world.machine)
-            #expect(outcome.recorded)
+            #expect(outcome.pins == .recorded)
             #expect(world.read(\.handovers).count == 2)
-            #expect(world.logged.contains("the host started no deployment of k1"))
+            #expect(world.logged.contains("the host started no deployment of \(World.short("b1"))"))
         }
 
         @Test
-        func `a deployment the host stops fails with its id and state, and its pins are recorded, because it started`() async {
+        func `a deployment the host stops fails with its id and state, and its pins are recorded, because it started`() async throws {
             let world = World { $0.states = [.working, .failed("FAIL")] }
-            await #expect(throws: Release.Server.Failure.undeployed(deployment: "d1", state: "FAIL", image: "ghcr.io/owner/product@sha256:c1", previous: "ghcr.io/owner/product@sha256:old")) {
-                try await Release.Server.example.run(world.machine)
+            let server = try Release.Server.example
+            await #expect(throws: Release.Server.Failure.undeployed(deployment: "d1", state: "FAIL", image: World.image(c1), previous: World.image("dd"))) {
+                try await server.run(world.machine)
             }
-            #expect(world.read(\.records) == ["c1"])
+            #expect(world.read(\.records) == [World.id("c1")])
         }
 
         @Test
-        func `a running deployment whose health address never answers 200 fails with the answer, and its pins are recorded`() async {
+        func `a running deployment whose health address never answers 200 fails with the answer, and its pins are recorded`() async throws {
             let world = World { $0.health = [503] }
+            let server = try Release.Server.example
             await #expect(
                 throws: Release.Server.Failure.unhealthy(
-                    image: "ghcr.io/owner/product@sha256:c1",
-                    previous: "ghcr.io/owner/product@sha256:old",
+                    image: World.image(c1),
+                    previous: World.image("dd"),
                     answer: "503 after \(Release.Server.Waits.health) asks"
                 )
             ) {
-                try await Release.Server.example.run(world.machine)
+                try await server.run(world.machine)
             }
-            #expect(world.read(\.records) == ["c1"])
+            #expect(world.read(\.records) == [World.id("c1")])
         }
 
         @Test
@@ -340,24 +320,41 @@
         }
 
         @Test
-        func `the host refusing the image fails with what it said, before anything is recorded`() async {
+        func `the host refusing the image fails with what it said, before anything is recorded`() async throws {
             let world = World { $0.refused = "remote: unauthorized" }
+            let server = try Release.Server.example
             await #expect(throws: Release.Server.Failure.refused("remote: unauthorized")) {
-                try await Release.Server.example.run(world.machine)
+                try await server.run(world.machine)
             }
             #expect(world.read(\.records).isEmpty)
         }
 
         @Test
-        func `a failed build names each pin that moved since the last release`() async {
+        func `a failed build names each pin that moved since the last release`() async throws {
             let world = World {
-                $0.resolutions = [[.init(identity: "json", revision: "f42ecd5aaaa"), .init(identity: "http-router", revision: "b1")]]
+                $0.resolutions = [[World.pin("json", "f42ecd5aaaa"), World.pin("http-router", "b1")]]
                 $0.unbuilt = "error: no member rename"
             }
-            await #expect(throws: Release.Server.Failure.unbuilt("error: no member rename\nThe pins that moved since the last release:\njson: a1 → f42ecd5\nhttp-router: new → b1")) {
-                try await Release.Server.example.run(world.machine)
+            let server = try Release.Server.example
+            await #expect(
+                throws: Release.Server.Failure.unbuilt(
+                    "error: no member rename\nThe pins that moved since the last release:\njson: \(World.short("a1")) → f42ecd5\nhttp-router: new → \(World.short("b1"))"
+                )
+            ) {
+                try await server.run(world.machine)
             }
             #expect(!world.read(\.events).contains("push"))
+        }
+
+        @Test
+        func `failing tests stop the release before the Linux build`() async throws {
+            let world = World { $0.untested = "a test failed" }
+            let server = try Release.Server.example
+            await #expect(throws: Release.Server.Failure.untested("a test failed")) {
+                try await server.run(world.machine)
+            }
+            #expect(world.read(\.built) == 0)
+            #expect(!world.read(\.events).contains("build"))
         }
 
         @Test
@@ -368,17 +365,18 @@
         }
 
         @Test
-        func `a red check in census stops the release before anything is built`() async {
-            let world = World { $0.census = .init(status: .ok, body: #"{"checks":[{"kind":"linux","head":"h1","state":"red","detail":"a test failed"}]}"#) }
-            await #expect(throws: Release.Server.Failure.untested("census's linux check of h1 is red; nothing was built:\na test failed")) {
-                try await Release.Server.example.run(world.machine)
+        func `a red check in census stops the release before anything is built`() async throws {
+            let world = World { $0.census = .init(status: .ok, body: #"{"checks":[{"kind":"linux","head":"\#(World.id("e1"))","state":"red","detail":"a test failed"}]}"#) }
+            let server = try Release.Server.example
+            await #expect(throws: Release.Server.Failure.untested("census's linux check of \(World.short("e1")) is red; nothing was built:\na test failed")) {
+                try await server.run(world.machine)
             }
             #expect(world.read(\.built) == 0)
         }
 
         @Test
         func `a green check in census of a later head stands for the tests, which do not run`() async throws {
-            let world = World { $0.census = .init(status: .ok, body: #"{"checks":[{"kind":"linux","head":"h2","state":"green","run":"r"}]}"#) }
+            let world = World { $0.census = .init(status: .ok, body: #"{"checks":[{"kind":"linux","head":"\#(World.id("e2"))","state":"green","run":"https://example.com/run/4"}]}"#) }
             _ = try await Release.Server.example.run(world.machine)
             #expect(world.read(\.tested) == 0)
             #expect(world.read(\.built) == 1)
@@ -386,54 +384,55 @@
 
         @Test
         func `an image built from this tree is pushed again without a build or tests`() async throws {
-            let world = World { $0.kept = "ghcr.io/owner/product:c0" }
+            let world = World { $0.kept = OCI.Distribution.Reference(rawValue: "ghcr.io/owner/product:c0") }
             let outcome = try await Release.Server.example.run(world.machine)
-            #expect(outcome.image == "ghcr.io/owner/product@sha256:c0")
+            #expect(outcome.image == World.image("c0"))
             #expect(world.read(\.built) == 0)
             #expect(world.read(\.tested) == 0)
         }
 
         @Test
-        func `a release that a newer ticket follows is replaced before it builds`() async {
-            let world = World { $0.others = [.init(number: 3, process: "4242")] }
+        func `a release that a newer ticket follows is replaced before it builds`() async throws {
+            let world = World { $0.others = [.init(number: 3, process: .init(4242))] }
+            let server = try Release.Server.example
             await #expect(throws: Release.Server.Failure.replaced("the release queued after it as ticket 3, by process 4242")) {
-                try await Release.Server.example.run(world.machine)
+                try await server.run(world.machine)
             }
             #expect(world.read(\.given) == [2])
             #expect(world.read(\.events).isEmpty)
         }
 
         @Test
-        func `a release whose main has a newer head is replaced before it builds`() async {
-            let world = World { $0.newest = "h9" }
-            await #expect(throws: Release.Server.Failure.replaced("the release of main's newer head h9")) {
-                try await Release.Server.example.run(world.machine)
+        func `a release whose main has a newer head is replaced before it builds`() async throws {
+            let world = World { $0.newest = World.id("e9") }
+            let server = try Release.Server.example
+            await #expect(throws: Release.Server.Failure.replaced("the release of main's newer head \(World.id("e9"))")) {
+                try await server.run(world.machine)
             }
             #expect(world.read(\.built) == 0)
         }
 
         @Test
         func `a release whose main moved since the fetch deploys and says that it did not record`() async throws {
-            let world = World { $0.record = .moved("h3") }
+            let world = World { $0.record = .moved(World.id("e3")) }
             let outcome = try await Release.Server.example.run(world.machine)
-            #expect(!outcome.recorded)
-            #expect(world.logged.contains("main moved to h3 since the fetch"))
+            #expect(outcome.pins == .unrecorded)
+            #expect(world.logged.contains("main moved to \(World.short("e3")) since the fetch"))
         }
 
         @Test
         func `the pins of a resolution are read, and those that moved are named`() {
-            let before = Release.Server.Pin.pins(in: World.resolved(["json": "a1", "path": "p1"]))
-            #expect(before == [.init(identity: "json", revision: "a1"), .init(identity: "path", revision: "p1")])
-            let after = [Release.Server.Pin(identity: "json", revision: "a2"), .init(identity: "path", revision: "p1")]
-            #expect(Release.Server.Pin.moved(from: before, to: after) == ["json: a1 → a2"])
+            let before = Release.Server.Pin.pins(in: World.resolved(["json": "a1", "path": "c1"]))
+            #expect(before == [World.pin("json", "a1"), World.pin("path", "c1")])
+            let after = [World.pin("json", "a2"), World.pin("path", "c1")]
+            #expect(Release.Server.Pin.moved(from: before, to: after) == ["json: \(World.short("a1")) → \(World.short("a2"))"])
             #expect(Release.Server.Pin.pins(in: "not json").isEmpty)
         }
 
         @Test
         func `census names a GitHub remote by its owner and name, and holds no other remote`() {
-            #expect(Release.Server.Census.repository(of: "https://github.com/rule-works/rule-codes-host.git") == "rule-works/rule-codes-host")
-            #expect(Release.Server.Census.repository(of: "git@github.com:owner/name") == "owner/name")
-            #expect(Release.Server.Census.repository(of: "https://example.com/owner/name.git") == nil)
+            #expect(Release.Server.Census.repository(of: World.uri("https://github.com/rule-works/rule-codes-host.git"))?.description == "rule-works/rule-codes-host")
+            #expect(Release.Server.Census.repository(of: World.uri("https://example.com/owner/name.git")) == nil)
         }
     }
 #endif

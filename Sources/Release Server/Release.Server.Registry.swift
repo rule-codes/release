@@ -5,13 +5,13 @@
         @Interface(inputConformances: ["Swift.Sendable"])
         public struct Registry: Registry.Interface, Sendable {
             public protocol Interface {
-                func kept(tree: Swift.String) -> Swift.String?
+                func kept(tree: Git.Object.ID) -> OCI.Distribution.Reference?
 
-                func build(_ tag: Swift.String, tree: Swift.String) throws(Release.Server.Cause)
+                func build(_ tag: OCI.Distribution.Reference, tree: Git.Object.ID) throws(Release.Server.Cause)
 
-                func push(_ tag: Swift.String) throws(Release.Server.Cause) -> Swift.String
+                func push(_ tag: OCI.Distribution.Reference) throws(Release.Server.Cause) -> OCI.Distribution.Reference
 
-                func prune(keeping count: Int)
+                func prune(keeping count: Cardinal)
             }
         }
     }

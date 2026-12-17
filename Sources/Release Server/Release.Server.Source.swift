@@ -9,54 +9,27 @@
 
                 func commit(_ message: Swift.String) throws(Release.Server.Cause) -> Release.Server.Commit
 
-                func newest() throws(Release.Server.Cause) -> Swift.String
+                func newest() throws(Release.Server.Cause) -> Git.Object.ID
 
-                func follows(_ later: Swift.String, _ earlier: Swift.String) -> Swift.Bool
+                func follows(_ later: Git.Object.ID, _ earlier: Git.Object.ID) -> Swift.Bool
 
-                func resolved(at commit: Swift.String) -> Swift.String?
+                func resolved(at commit: Git.Object.ID) -> Swift.String?
 
-                func record(_ commit: Swift.String, over expected: Swift.String) -> Release.Server.Record
+                func record(_ commit: Git.Object.ID, over expected: Git.Object.ID) -> Release.Server.Record
             }
         }
     }
 
     extension Release.Server {
         public struct Checkout: Sendable, Equatable {
-            public let head: Swift.String
+            public let head: Git.Object.ID
 
-            // swift-linter:disable:next raw concept
-            // REASON: paths inside the repository as git names them, shown in the log as written.
-            public let discarded: [Swift.String]
+            public let discarded: [Path::Path]
 
-            public init(
-                head: Swift.String,
-                // swift-linter:disable:next raw concept
-                // REASON: paths inside the repository as git names them, shown in the log as written.
-                discarded: [Swift.String] = []
-            ) {
+            public init(head: Git.Object.ID, discarded: [Path::Path] = []) {
                 self.head = head
                 self.discarded = discarded
             }
-        }
-
-        public struct Commit: Sendable, Equatable {
-            public let id: Swift.String
-            public let short: Swift.String
-            public let tree: Swift.String
-
-            public init(id: Swift.String, short: Swift.String, tree: Swift.String) {
-                self.id = id
-                self.short = short
-                self.tree = tree
-            }
-        }
-
-        public enum Record: Sendable, Equatable {
-            case recorded
-
-            case moved(Swift.String)
-
-            case refused(Release.Server.Cause)
         }
     }
 #endif

@@ -1,51 +1,38 @@
 #if Server
     import IETF_RFC_8259
+    package import GitHub
 
     extension Release.Server {
         package enum Census: Sendable, Equatable {
-            case green(head: Swift.String, run: Swift.String)
+            case green(head: Git.Object.ID, run: IETF.RFC.`3986`.URI?)
 
-            case red(head: Swift.String, detail: Swift.String)
+            case red(head: Git.Object.ID, detail: Swift.String)
         }
     }
 
     extension Release.Server.Census {
-        package static let address = "https://rule.codes/repositories/checks.json"
+        package static let kind: Kind = .linux
 
-        package static let kind = "linux"
-
-        package static func repository(of remote: Swift.String) -> Swift.String? {
-            var path: Substring
-            if let rest = remote.firstRange(of: "github.com/").map({ remote[$0.upperBound...] }) {
-                path = rest
-            } else if let rest = remote.firstRange(of: "github.com:").map({ remote[$0.upperBound...] }) {
-                path = rest
-            } else {
-                return nil
-            }
-            while path.hasSuffix("/") { path = path.dropLast() }
-            if path.hasSuffix(".git") { path = path.dropLast(4) }
-            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-            guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }) else { return nil }
-            return parts.joined(separator: "/")
+        package static func repository(of remote: IETF.RFC.`3986`.URI) -> GitHub.Repository.Slug? {
+            GitHub.Repository.Slug(remote: remote.description)
         }
 
-        package static func question(_ repository: Swift.String) -> Release.Server.Question {
-            Release.Server.Question(address: "\(address)?repository=\(repository)&kind=\(kind)")
+        package static func question(_ repository: GitHub.Repository.Slug) throws(IETF.RFC.`3986`.Error) -> Release.Server.Question {
+            Release.Server.Question(address: try IETF.RFC.`3986`.URI("https://rule.codes/repositories/checks.json?repository=\(repository)&kind=\(kind)"))
         }
 
-        package static func answer(_ listed: Swift.String, at head: Swift.String, later: (Swift.String) -> Bool) -> Self? {
+        package static func answer(_ listed: Swift.String, at head: Git.Object.ID, later: (Git.Object.ID) -> Swift.Bool) -> Self? {
             let value: IETF.RFC.`8259`.Value
             do throws(IETF.RFC.`8259`.Error) {
                 value = try IETF.RFC.`8259`.Decode.parse(Swift.Array(listed.utf8).map(Byte.init(bitPattern:)))
             } catch {
                 return nil
             }
-            for check in value["checks"]?.array ?? [] where check["kind"]?.string == kind {
-                guard let checked = check["head"]?.string, !checked.isEmpty, !head.isEmpty else { return nil }
+            for check in value["checks"]?.array ?? [] where check["kind"]?.string == "\(kind)" {
+                guard let checked = check["head"]?.string.flatMap(Git.Object.ID.init(rawValue:)) else { return nil }
                 guard checked == head || later(checked) else { return nil }
                 switch check["state"]?.string {
-                case "green": return .green(head: checked, run: check["run"]?.string ?? "")
+                case "green": return .green(head: checked, run: check["run"]?.string.flatMap { try? IETF.RFC.`3986`.URI($0) })
                 case "red": return .red(head: checked, detail: check["detail"]?.string ?? "")
                 default: return nil
                 }

@@ -1,5 +1,4 @@
 #if Server
-    public import IETF_RFC_9110
     public import Interface
 
     extension Release.Server {
@@ -13,39 +12,37 @@
 
     extension Release.Server {
         public struct Question: Sendable, Equatable {
-            public let method: Swift.String
+            public let method: IETF.RFC.`9110`.Method
 
-            // swift-linter:disable:next raw concept
-            // REASON: the whole address of the request as it is written, scheme and authority included.
-            public let address: Swift.String
+            public let address: IETF.RFC.`3986`.URI
 
-            public let headers: [Swift.String: Swift.String]
+            public let headers: [IETF.RFC.`9110`.Field]
 
             public let body: Swift.String?
 
-            public let local: Swift.Bool
+            public let route: Route
 
             public let timeout: Swift.Duration
 
             public init(
-                method: Swift.String = "GET",
-                // swift-linter:disable:next raw concept
-                // REASON: the whole address of the request as it is written, scheme and authority included.
-                address: Swift.String,
-                headers: [Swift.String: Swift.String] = [:],
+                method: IETF.RFC.`9110`.Method = .get,
+                address: IETF.RFC.`3986`.URI,
+                headers: [IETF.RFC.`9110`.Field] = [],
                 body: Swift.String? = nil,
-                local: Swift.Bool = false,
+                route: Route = .network,
                 timeout: Swift.Duration = .seconds(30)
             ) {
                 self.method = method
                 self.address = address
                 self.headers = headers
                 self.body = body
-                self.local = local
+                self.route = route
                 self.timeout = timeout
             }
         }
+    }
 
+    extension Release.Server {
         public struct Answer: Sendable, Equatable {
             public let status: IETF.RFC.`9110`.Status?
             public let body: Swift.String

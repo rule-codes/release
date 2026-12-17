@@ -1,4 +1,5 @@
 #if Command
+    import Environment
     import Git
     import Process
     import Process_Interface
@@ -22,8 +23,8 @@
         }
 
         @Test
-        func `a release clone is named as its repository, not as its product`() {
-            #expect(Release.Server.Command.clone(of: "https://github.com/rule-works/rule-codes-host.git/") == "rule-codes-host")
+        func `a release clone is named as its repository, not as its product`() throws {
+            #expect(Release.Server.Command.clone(of: try IETF.RFC.`3986`.URI("https://github.com/rule-works/rule-codes-host.git/")) == "rule-codes-host")
         }
 
         @Test
@@ -44,12 +45,13 @@
         }
 
         @Test
-        func `a release builds with the server's own SDK, not any SDK for its triple`() {
+        func `a release builds with the server's own SDK, not any SDK for its triple`() throws {
             let toolchain = Release.Server.Toolchain(
-                version: "6.4.4",
-                sdk: "swift-6.4.4-RELEASE_static-linux-0.1.0",
-                bundle: "https://download.swift.org/static-sdk.artifactbundle.tar.gz",
-                checksum: "00"
+                version: .init(major: 6, minor: 4, patch: 4),
+                sdk: try .init("swift-6.4.4-RELEASE_static-linux-0.1.0"),
+                bundle: try IETF.RFC.`3986`.URI("https://download.swift.org/static-sdk.artifactbundle.tar.gz"),
+                checksum: try #require(NIST.FIPS.`180`.`4`.Digest(hex: Swift.String(repeating: "00", count: 32))),
+                triple: try LLVM.Triple("x86_64-swift-linux-musl")
             )
             #expect(
                 Release.Server.Builder.release(toolchain) == [
@@ -66,7 +68,7 @@
                     seen.withLock { $0.append(input.configuration) }
                     return Process.Output(status: .exited(code: 0), stdout: Swift.Array("[]".utf8), stderr: [])
                 },
-                path: "/usr/bin"
+                path: ["/usr/bin"]
             )
             let host = Release.Server.Host.clever(
                 .init(id: "app_1", name: "a"),
@@ -88,61 +90,70 @@
 
         @Test
         func `the command reads which commit of rule-codes/release a resolution pins`() {
-            let resolved = #"{"pins":[{"identity":"release","state":{"branch":"main","revision":"abc123"}}],"version":3}"#
-            #expect(Release.Server.Command.revision(in: resolved) == "abc123")
+            let revision = Swift.String(repeating: "abc123", count: 7).prefix(40)
+            let resolved = #"{"pins":[{"identity":"release","state":{"branch":"main","revision":"\#(revision)"}}],"version":3}"#
+            #expect(Release.Server.Command.revision(in: resolved)?.rawValue == Swift.String(revision))
             #expect(Release.Server.Command.revision(in: nil) == nil)
         }
 
         @Test
         func `the tests see the user and the test database of this machine, but never a password`() {
             let values = ["USER": "coen", "POSTGRES_DB": "test", "POSTGRES_PASSWORD": "secret"]
-            #expect(Release.Server.Command.testing { values[$0] } == ["USER=coen", "POSTGRES_DB=test"])
+            let testing = Release.Server.Command.testing { values[$0] }
+            #expect(testing.count == 2)
+            #expect(testing[Environment.Name(rawValue: "USER")!] == "coen")
+            #expect(testing[Environment.Name(rawValue: "POSTGRES_DB")!] == "test")
         }
 
         @Test
         func `the search path adds the standard tool directories without duplicates`() {
             let path = Release.Server.Command.path(existing: "/usr/bin:/custom", home: "/home/me")
-            #expect(path == "/usr/bin:/custom:/opt/homebrew/bin:/usr/local/bin:/home/me/.local/bin:/bin:/usr/sbin:/sbin")
+            #expect(path.map(\.string).joined(separator: ":") == "/usr/bin:/custom:/opt/homebrew/bin:/usr/local/bin:/home/me/.local/bin:/bin:/usr/sbin:/sbin")
         }
 
         @Test
         func `a program runs in a folder with the search path and its output is kept`() {
-            let program = Release.Server.Program(running: .spawn, path: "/usr/bin:/bin")
+            let program = Release.Server.Program(running: .spawn, path: ["/usr/bin", "/bin"])
             let ran = program.run(["sh", "-c", "pwd; echo \"$PATH\"; echo said >&2; exit 3"], in: "/tmp")
-            #expect(ran.status == 3)
+            #expect(ran.status == .exited(code: 3))
             #expect(ran.output.contains("/tmp"))
             #expect(ran.output.contains("/usr/bin:/bin"))
             #expect(ran.cause.text == "said\n" + ran.output.trimmingSuffixWhitespace + "\nexit status 3")
         }
 
         @Test
-        func `Clever's activity is read as deployments: OK runs, WIP deploys, any other state stopped it`() {
+        func `Clever's activity is read as deployments: OK runs, WIP deploys, any other state stopped it`() throws {
+            let c1 = try Git.Object.ID(Swift.String(repeating: "c1", count: 20))
+            let c2 = try Git.Object.ID(Swift.String(repeating: "c2", count: 20))
+            let c3 = try Git.Object.ID(Swift.String(repeating: "c3", count: 20))
             let activity = """
-                [{"uuid":"deployment_1","date":1,"state":"OK","action":"DEPLOY","commit":"c1","cause":"Git"},
-                 {"uuid":"deployment_2","date":2,"state":"FAIL","action":"DEPLOY","commit":"c2","cause":"Git"},
-                 {"uuid":"deployment_3","date":3,"state":"WIP","action":"DEPLOY","commit":"c3","cause":"Git"}]
+                [{"uuid":"deployment_1","date":1,"state":"OK","action":"DEPLOY","commit":"\(c1)","cause":"Git"},
+                 {"uuid":"deployment_2","date":2,"state":"FAIL","action":"DEPLOY","commit":"\(c2)","cause":"Git"},
+                 {"uuid":"deployment_3","date":3,"state":"WIP","action":"DEPLOY","commit":"\(c3)","cause":"Git"}]
                 """
             #expect(
                 Release.Server.Host.Clever.deployments(in: activity) == [
-                    .init(id: "deployment_1", commit: "c1", state: .running),
-                    .init(id: "deployment_2", commit: "c2", state: .failed("FAIL")),
-                    .init(id: "deployment_3", commit: "c3", state: .working),
+                    .init(id: "deployment_1", commit: c1, state: .running),
+                    .init(id: "deployment_2", commit: c2, state: .failed("FAIL")),
+                    .init(id: "deployment_3", commit: c3, state: .working),
                 ]
             )
             #expect(Release.Server.Host.Clever.deployments(in: "Error: not logged in") == nil)
         }
 
         @Test
-        func `the deploy repository names the image by its digest`() {
+        func `the deploy repository names the image by its digest`() throws {
             let application = Release.Server.Host.Clever(id: "app_1", name: "product")
-            let dockerfile = application.dockerfile("ghcr.io/owner/product@sha256:ab")
-            #expect(Release.Server.Host.Clever.image(in: dockerfile) == "ghcr.io/owner/product@sha256:ab")
+            let image = try OCI.Distribution.Reference("ghcr.io/owner/product@sha256:" + Swift.String(repeating: "ab", count: 32))
+            let dockerfile = application.dockerfile(image)
+            #expect(Release.Server.Host.Clever.image(in: dockerfile) == image)
         }
 
         @Test
-        func `each failure says what was left behind`() {
-            #expect(Release.Server.Failure.unstarted(commit: "k1", said: "").reason.contains("what ran before still runs"))
-            #expect(Release.Server.Failure.unhealthy(image: "i", previous: "p", answer: "503").reason.contains("stays deployed"))
+        func `each failure says what was left behind`() throws {
+            #expect(Release.Server.Failure.unstarted(commit: nil, said: "").reason.contains("what ran before still runs"))
+            let image = try OCI.Distribution.Reference("ghcr.io/owner/product:new")
+            #expect(Release.Server.Failure.unhealthy(image: image, previous: nil, answer: "503").reason.contains("stays deployed"))
             #expect(Release.Server.Failure.replaced("ticket 3").reason == "replaced by ticket 3")
         }
     }

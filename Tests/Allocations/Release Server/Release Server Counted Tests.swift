@@ -5,61 +5,79 @@
 
     extension Allocations {
         // WHY: set once and never mutated; the optimizer cannot fold the counted call.
-        nonisolated(unsafe) static let version = "6.4.2"
+        nonisolated(unsafe) static let version = Version.Semantic(major: 6, minor: 4, patch: 2)
 
         static var toolchain: Release.Server.Toolchain {
-            Release.Server.Toolchain(version: Self.version, sdk: "sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
+            get throws {
+                Release.Server.Toolchain(
+                    version: Self.version,
+                    sdk: try .init("sdk"),
+                    bundle: try IETF.RFC.`3986`.URI("https://example.com/sdk.tar.gz"),
+                    checksum: try #require(NIST.FIPS.`180`.`4`.Digest(hex: String(repeating: "ab", count: 32))),
+                    triple: try LLVM.Triple("x86_64-swift-linux-musl")
+                )
+            }
         }
 
         static var server: Release.Server {
-            Release.Server(
-                product: "product",
-                repository: "https://example.com/product.git",
-                image: "ghcr.io/owner/product",
-                health: "https://example.com/health",
-                toolchain: Self.toolchain
-            )
-        }
-
-        @Test
-        func `Release.Server.Toolchain.init(version:sdk:bundle:checksum:triple:) by hand`() {
-            Self.record("Release.Server.Toolchain.init(version:sdk:bundle:checksum:triple:)", expected: 0) {
-                Benchmark.consume(Self.toolchain)
+            get throws {
+                Release.Server(
+                    product: "product",
+                    repository: try IETF.RFC.`3986`.URI("https://example.com/product.git"),
+                    image: try .init("ghcr.io/owner/product"),
+                    health: try IETF.RFC.`3986`.URI("https://example.com/health"),
+                    toolchain: try Self.toolchain,
+                    platform: try .init("linux/amd64")
+                )
             }
         }
 
         @Test
-        func `Release.Server.init(product:repository:image:health:toolchain:platform:folder:check:) by hand`() {
+        func `Release.Server.Toolchain.init(version:sdk:bundle:checksum:triple:) by hand`() throws {
+            let toolchain = try Self.toolchain
+            Self.record("Release.Server.Toolchain.init(version:sdk:bundle:checksum:triple:)", expected: 0) {
+                Benchmark.consume(Release.Server.Toolchain(version: toolchain.version, sdk: toolchain.sdk, bundle: toolchain.bundle, checksum: toolchain.checksum, triple: toolchain.triple))
+            }
+        }
+
+        @Test
+        func `Release.Server.init(product:repository:image:health:toolchain:platform:folder:check:) by hand`() throws {
+            let server = try Self.server
             Self.record("Release.Server.init(product:repository:image:health:toolchain:platform:folder:check:)", expected: 0) {
-                Benchmark.consume(Self.server)
+                Benchmark.consume(
+                    Release.Server(product: server.product, repository: server.repository, image: server.image, health: server.health, toolchain: server.toolchain, platform: server.platform)
+                )
             }
         }
 
         @Test
         func `Release.Server.Check.Request.init(method:path:host:headers:body:status:) by hand`() {
             Self.record("Release.Server.Check.Request.init(method:path:host:headers:body:status:)", expected: 0) {
-                Benchmark.consume(Release.Server.Check.Request(path: "/health"))
+                Benchmark.consume(Release.Server.Check.Request(path: ["health"]))
             }
         }
 
         @Test
-        func `Release.Server.Check.Request.json(path:host:headers:body:status:) by hand`() {
-            Self.record("Release.Server.Check.Request.json(path:host:headers:body:status:)", expected: 2) {
-                Benchmark.consume(Release.Server.Check.Request.json(path: "/items", body: "{}"))
+        func `Release.Server.Check.Request.json(path:query:host:headers:body:status:) by hand`() {
+            Self.record("Release.Server.Check.Request.json(path:query:host:headers:body:status:)", expected: 2) {
+                do { Benchmark.consume(try Release.Server.Check.Request.json(path: ["items"], body: "{}")) } catch {}
             }
         }
 
         @Test
-        func `Release.Server.Check.init(database:variable:environment:port:health:requests:) by hand`() {
+        func `Release.Server.Check.init(database:variable:environment:port:health:requests:) by hand`() throws {
+            let variable = try Environment.Name("DATABASE_URL")
             Self.record("Release.Server.Check.init(database:variable:environment:port:health:requests:)", expected: 0) {
-                Benchmark.consume(Release.Server.Check(database: "product", variable: "DATABASE_URL", requests: []))
+                Benchmark.consume(Release.Server.Check(database: .init("product"), variable: variable, requests: []))
             }
         }
 
         @Test
-        func `Release.Server.Outcome.init(commit:image:previous:recorded:) by hand`() {
-            Self.record("Release.Server.Outcome.init(commit:image:previous:recorded:)", expected: 0) {
-                Benchmark.consume(Release.Server.Outcome(commit: "c1", image: "image", previous: nil, recorded: true))
+        func `Release.Server.Outcome.init(commit:image:previous:pins:) by hand`() throws {
+            let commit = try Git.Object.ID(String(repeating: "c1", count: 20))
+            let image = try OCI.Distribution.Reference("image")
+            Self.record("Release.Server.Outcome.init(commit:image:previous:pins:)", expected: 0) {
+                Benchmark.consume(Release.Server.Outcome(commit: commit, image: image, previous: nil, pins: .recorded))
             }
         }
 

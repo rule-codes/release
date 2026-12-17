@@ -5,6 +5,7 @@
     import Environment
     import File_System
     import File_System_Interface
+    import Kernel_File
     import Path
     import Process
     import Process_Interface
@@ -19,7 +20,7 @@
     extension Release.Server.Command {
         public static func main(
             arguments: [Swift.String]? = nil,
-            _ server: Release.Server,
+            _ server: @autoclosure () throws(Release.Server.Cause) -> Release.Server,
             on application: Release.Server.Host.Clever,
             source file: Swift.String = #filePath
         ) async -> Never {
@@ -33,15 +34,26 @@
                 }
                 Process.Exit.normal(Command::Command.Diagnostic.exit(for: error).code)
             }
-            let home = Environment.read("HOME") ?? ""
-            guard !home.isEmpty else {
+            let release: Release.Server
+            do throws(Release.Server.Cause) { release = try server() } catch {
+                print("error: the server's release names a value that is not valid: \(error.text)")
+                Process.Exit.normal(1)
+            }
+            guard let home = Environment.read("HOME").flatMap({ try? Path::Path(validating: $0) }) else {
                 print("error: HOME is not set, and the release clone is under it")
                 Process.Exit.normal(1)
             }
             let program = Release.Server.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
-            update(package: Self.package(of: file), program: program)
+            if let package = (try? Path::Path(validating: file)).flatMap(Self.package(of:)) {
+                update(package: package, program: program)
+            }
+            let machine: Release.Server.Machine
+            do throws(Release.Server.Cause) { machine = try Self.machine(for: release, on: application, home: home, program: program) } catch {
+                print("error: " + error.text)
+                Process.Exit.normal(1)
+            }
             do throws(Release.Server.Failure) {
-                _ = try await server.run(machine(for: server, on: application, home: home, program: program))
+                _ = try await release.run(machine)
                 Process.Exit.normal(0)
             } catch {
                 if case .replaced = error {
@@ -66,13 +78,22 @@
         package static func machine(
             for server: Release.Server,
             on application: Release.Server.Host.Clever,
-            home: Swift.String,
+            home: Path::Path,
             program: Release.Server.Program
-        ) -> Release.Server.Machine {
+        ) throws(Release.Server.Cause) -> Release.Server.Machine {
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now
-            let clone = "\(home)/Library/Caches/\(clone(of: server.repository))"
-            let package = server.folder.isEmpty ? clone : clone + "/" + server.folder
+            guard let name = clone(of: server.repository) else { throw .init("\(server.repository) names no repository to clone") }
+            let clone = home / ("Library/Caches" as Path::Path) / name
+            let package = server.folder.map { clone / $0 } ?? clone
+            let deploy: Path::Path
+            let releases: Path::Path
+            do throws(Path::Path.Error) {
+                deploy = try Path::Path(validating: clone.string + ".deploy")
+                releases = try Path::Path(validating: clone.string + ".releases")
+            } catch {
+                throw .init("the folders beside the clone \(clone): \(error)")
+            }
             return Release.Server.Machine(
                 source: .git(server, clone: clone),
                 builder: .swift(
@@ -86,24 +107,23 @@
                 registry: .docker(server, package: package, program: program),
                 engine: .docker(program),
                 web: .network,
-                host: .clever(application, folder: clone + ".deploy", program: program, write: write, read: read),
-                queue: .files(clone + ".releases"),
+                host: .clever(application, folder: deploy, program: program, write: write, read: read),
+                queue: .files(releases),
                 pause: { duration in
                     // swift-linter:disable:next try optional
                     // REASON: a clock's sleep throws untyped, and a cancelled wait only ends the pause early.
                     try? await clock.sleep(for: duration)
                 },
                 log: { print($0) },
-                elapsed: { began.duration(to: clock.now) },
-                gate: .github(server, clone: clone, program: program)
+                elapsed: { began.duration(to: clock.now) }
             )
         }
 
-        static func write(_ text: Swift.String, _ path: Swift.String) throws(Release.Server.Cause) {
+        static func write(_ text: Swift.String, _ path: Path::Path) throws(Release.Server.Cause) {
             do {
                 try File.System.Writing.system.write(
                     Swift.Array(text.utf8).map(Byte.init(bitPattern:)),
-                    to: try File.Path(validating: path),
+                    to: path,
                     intermediates: .created,
                     options: .init()
                 )
@@ -112,39 +132,42 @@
             }
         }
 
-        static func read(_ path: Swift.String) -> Swift.String? {
-            guard let file = try? File.Path(validating: path), let bytes = try? File.System.Reading.system.bytes(at: file) else { return nil }
+        static func read(_ path: Path::Path) -> Swift.String? {
+            guard let bytes = try? File.System.Reading.system.bytes(at: path) else { return nil }
             return Swift.String(decoding: bytes.map(\.bitPattern), as: UTF8.self)
         }
 
-        package static func testing(_ read: (Swift.String) -> Swift.String?) -> [Swift.String] {
+        package static func testing(_ read: (Swift.String) -> Swift.String?) -> [Environment.Name: Swift.String] {
             let names = ["USER", "LOGNAME", "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER", "POSTGRES_DB", "POSTGRES_SSLMODE", "POSTGRES_SSLROOTCERT"]
-            return names.compactMap { name in
-                guard let value = read(name), !value.isEmpty else { return nil }
-                return name + "=" + value
+            var found: [Environment.Name: Swift.String] = [:]
+            for text in names {
+                guard let name = Environment.Name(rawValue: text), let value = read(text), !value.isEmpty else { continue }
+                found[name] = value
             }
+            return found
         }
 
-        public static func path(existing: Swift.String?, home: Swift.String) -> Swift.String {
-            var entries = (existing ?? "").split(separator: ":").map(Swift.String.init).filter { !$0.isEmpty }
-            for directory in ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] where !entries.contains(directory) {
+        public static func path(existing: Swift.String?, home: Path::Path) -> [Path::Path] {
+            var entries = (existing ?? "").split(separator: ":").compactMap { try? Path::Path(validating: Swift.String($0)) }
+            let standard: [Path::Path] = ["/opt/homebrew/bin", "/usr/local/bin", home / (".local/bin" as Path::Path), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+            for directory in standard where !entries.contains(directory) {
                 entries.append(directory)
             }
-            return entries.joined(separator: ":")
+            return entries
         }
 
-        public static func clone(of repository: Swift.String) -> Swift.String {
-            var name = repository[...]
-            while name.hasSuffix("/") { name = name.dropLast() }
-            if let slash = name.lastIndex(of: "/") { name = name[name.index(after: slash)...] }
-            if name.hasSuffix(".git") { name = name.dropLast(4) }
-            return Swift.String(name)
+        public static func clone(of repository: IETF.RFC.`3986`.URI) -> Path::Path? {
+            guard let last = repository.path?.filter({ !$0.isEmpty }).last else { return nil }
+            let name = last.hasSuffix(".git") ? Swift.String(last.dropLast(4)) : last
+            return try? Path::Path(validating: name)
         }
 
-        public static func swift(_ version: Swift.String, home: Swift.String) -> Swift.String {
-            let installed = "\(home)/Library/Developer/Toolchains/swift-\(version)-RELEASE.xctoolchain/usr/bin/swift"
-            guard let path = try? File.Path(validating: installed), File.System.Reading.system.exists(at: path) else { return "/usr/bin/swift" }
-            return installed
+        public static func swift(_ version: Version.Semantic, home: Path::Path) -> Path::Path {
+            let installed = home / ("Library/Developer/Toolchains" as Path::Path)
+            guard let toolchain = try? installed.appending("swift-\(version)-RELEASE.xctoolchain") else { return "/usr/bin/swift" }
+            let swift = toolchain / ("usr/bin/swift" as Path::Path)
+            guard File.System.Reading.system.exists(at: swift) else { return "/usr/bin/swift" }
+            return swift
         }
     }
 
@@ -156,8 +179,8 @@
                 discussion: """
                     Updates this command first, and runs its new build when rule-codes/release moved. Makes the release \
                     clone exactly main, resolves afresh and waits until each new pin is ten minutes old, commits the \
-                    resolution, builds the static Linux binary once, takes the test result of main's head from census or \
-                    else runs the tests once after the build, builds the image, checks it with the server's own \
+                    resolution, takes the test result of main's head from census or else runs the tests once, builds \
+                    the static Linux binary once, builds the image, checks it with the server's own \
                     requests, pushes it by digest and hands it to the Clever Cloud application. Once the application \
                     started the deployment, the resolution is pushed to main; then the release waits for the deployment \
                     and the health address. A failure names its cause: the host refused the image, started no \

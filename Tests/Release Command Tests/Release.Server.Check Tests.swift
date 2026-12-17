@@ -60,49 +60,60 @@
             ThreadingHTTPServer(("0.0.0.0", int(os.environ["PORT"])), Handler).serve_forever()
             """#
 
-        static let image = "release-check-fixture:test"
+        static var image: OCI.Distribution.Reference { get throws { try .init("release-check-fixture:test") } }
         let program = Release.Server.Program(running: .spawn, path: Release.Server.Command.path(existing: Environment.read("PATH"), home: "/home"))
         var machine: Release.Server.Machine {
-            Release.Server.Command.machine(
-                for: Self.server,
-                on: .init(id: "app_check", name: "check"),
-                home: "/home",
-                program: program
-            )
+            get throws {
+                try Release.Server.Command.machine(
+                    for: Self.server,
+                    on: .init(id: "app_check", name: "check"),
+                    home: "/home",
+                    program: program
+                )
+            }
         }
 
         static var server: Release.Server {
-            Release.Server(
-                product: "product",
-                repository: "https://example.com/owner/repository.git",
-                image: "ghcr.io/owner/product",
-                health: "https://example.com/health",
-                toolchain: .init(version: "0.0.0", sdk: "sdk", bundle: "https://example.com/sdk.tar.gz", checksum: "abc")
-            )
+            get throws {
+                Release.Server(
+                    product: "product",
+                    repository: try IETF.RFC.`3986`.URI("https://example.com/owner/repository.git"),
+                    image: try .init("ghcr.io/owner/product"),
+                    health: try IETF.RFC.`3986`.URI("https://example.com/health"),
+                    toolchain: .init(
+                        version: .init(major: 0, minor: 0, patch: 0),
+                        sdk: try .init("sdk"),
+                        bundle: try IETF.RFC.`3986`.URI("https://example.com/sdk.tar.gz"),
+                        checksum: try #require(NIST.FIPS.`180`.`4`.Digest(hex: Swift.String(repeating: "ab", count: 32))),
+                        triple: try LLVM.Triple("x86_64-swift-linux-musl")
+                    ),
+                    platform: try .init("linux/amd64")
+                )
+            }
         }
 
-        func check(variable: Swift.String = "DATABASE_URL", _ more: [Release.Server.Check.Request] = []) -> Release.Server.Check {
+        func check(_ more: [Release.Server.Check.Request] = []) throws -> Release.Server.Check {
             Release.Server.Check(
-                database: "product-development",
-                variable: variable,
-                environment: ["MODE": "check"],
+                database: .init("product-development"),
+                variable: try .init("DATABASE_URL"),
+                environment: [try .init("MODE"): "check"],
                 requests: [
-                    .init(path: "/environment"),
-                    .init(path: "/", host: .registeredName("served.example")),
-                    .init(path: "/", host: .registeredName("other.example"), status: 404),
-                    .json(path: "/mcp", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#),
+                    .init(path: ["environment"]),
+                    .init(path: [], host: .registeredName("served.example")),
+                    .init(path: [], host: .registeredName("other.example"), status: 404),
+                    try .json(path: ["mcp"], body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#),
                 ] + more
             )
         }
 
-        func platform() throws -> Swift.String {
+        func platform() throws -> OCI.Image.Platform {
             _ = program.run(["docker", "rm", "--force", "release-check-fixture"])
-            try #require(program.run(["docker", "create", "--name", "release-check-fixture", "python:3-alpine", "python", "-c", Self.script]).status == 0)
-            try #require(program.run(["docker", "commit", "release-check-fixture", Self.image]).status == 0)
+            try #require(program.run(["docker", "create", "--name", "release-check-fixture", "python:3-alpine", "python", "-c", Self.script]).succeeded)
+            try #require(program.run(["docker", "commit", "release-check-fixture", "\(try Self.image)"]).succeeded)
             _ = program.run(["docker", "rm", "--force", "release-check-fixture"])
             let platform = program.run(["docker", "version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"])
-            try #require(platform.status == 0)
-            return Swift.String(platform.output.prefix { !$0.isWhitespace })
+            try #require(platform.succeeded)
+            return try OCI.Image.Platform(platform.output.prefix { !$0.isWhitespace })
         }
 
         func left(_ name: Swift.String) -> Swift.String {
@@ -121,7 +132,7 @@
         func `a real image that a request ends fails with that request and its last lines, and nothing is left`() async throws {
             let platform = try platform()
             let failure = await #expect(throws: Release.Server.Failure.self) {
-                try await check([.init(path: "/deep"), .init(path: "/environment")]).run(Self.image, platform: platform, name: "ends", machine)
+                try await check([.init(path: ["deep"]), .init(path: ["environment"])]).run(Self.image, platform: platform, name: "ends", machine)
             }
             guard case .unchecked(let why) = failure else {
                 Issue.record("\(failure as Any)")
@@ -136,7 +147,7 @@
         func `a real image that stops at once fails without the wait, and nothing is left`() async throws {
             let platform = try platform()
             await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server wrote nothing")) {
-                try await check().run("python:3-alpine", platform: platform, name: "stops", machine)
+                try await check().run(.init("python:3-alpine"), platform: platform, name: "stops", machine)
             }
             #expect(left("stops").isEmpty)
         }

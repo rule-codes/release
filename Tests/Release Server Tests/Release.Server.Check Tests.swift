@@ -43,8 +43,8 @@
                             if state.created < state.creations { throw .init("the database system is starting up") }
                         }
                     },
-                    address: { _ in self.read(\.published) ? "127.0.0.1:49000" : nil },
-                    running: { _ in self.read(\.running) },
+                    address: { _ in self.read(\.published) ? try? IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") : nil },
+                    state: { _ in self.read(\.running) ? .running : .stopped },
                     log: { _ in "listening on 8080" },
                     remove: { _ in self.state.withLock { $0.removed += 1 } }
                 ),
@@ -52,7 +52,7 @@
                     self.state.withLock { state in
                         let question = input.question
                         state.asked.append(question)
-                        let route = Release.Server.Check.addresses(in: "<loc>\(question.address)</loc>").first ?? "/"
+                        let route = "\(question.address.path ?? [])"
                         if route == "/health" {
                             state.healthy -= 1
                             return state.healthy <= 0 ? .init(status: .ok) : .init(status: nil, failure: "refused")
@@ -70,12 +70,22 @@
     }
 
     extension Release.Server.Check {
-        static let example = Release.Server.Check(
-            database: "site",
-            variable: "DATABASE_URL",
-            environment: ["SECRET": "only-for-the-check"],
-            requests: [.init(path: "/"), .init(path: "/missing", status: .init(404)), .init(path: "/sign-in", host: .registeredName("sign.example"))]
-        )
+        static var example: Release.Server.Check {
+            get throws {
+                Release.Server.Check(
+                    database: .init("site"),
+                    variable: try .init("DATABASE_URL"),
+                    environment: [try .init("SECRET"): "only-for-the-check"],
+                    requests: [.init(path: []), .init(path: ["missing"], status: .init(404)), .init(path: ["sign-in"], host: .registeredName("sign.example"))]
+                )
+            }
+        }
+    }
+
+    extension Bench {
+        static var image: OCI.Distribution.Reference { get throws { try .init("image:c1") } }
+
+        static var platform: OCI.Image.Platform { get throws { try .init("linux/amd64") } }
     }
 
     @Suite
@@ -83,36 +93,36 @@
         @Test
         func `an image that answers every request as expected passes, and what the check started is removed before and after`() async throws {
             let bench = Bench { $0.answers = ["/missing": 404] }
-            try await Release.Server.Check.example.run("image:c1", platform: "linux/amd64", name: "product-c1", bench.machine(World()))
+            try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             #expect(bench.read(\.removed) == 2)
             let server = try #require(bench.read(\.started).last)
-            #expect(server.environment["DATABASE_URL"] == "postgres://postgres@check-product-c1-database:5432/site?sslmode=disable")
-            #expect(server.environment["PORT"] == "8080")
-            #expect(server.environment["SECRET"] == "only-for-the-check")
+            #expect(server.environment[try .init("DATABASE_URL")] == "postgres://postgres@check-product-c1-database:5432/site?sslmode=disable")
+            #expect(server.environment[try .init("PORT")] == "8080")
+            #expect(server.environment[try .init("SECRET")] == "only-for-the-check")
             #expect(server.port?.value == 8080)
             let named = try #require(bench.read(\.asked).last)
-            #expect(named.address == "http://sign.example:49000/sign-in")
-            #expect(named.local)
+            #expect(named.address == (try IETF.RFC.`3986`.URI("http://sign.example:49000/sign-in")))
+            #expect(named.route == .loopback)
         }
 
         @Test
-        func `a request with another status than expected fails, names itself and the server's last lines`() async {
+        func `a request with another status than expected fails, names itself and the server's last lines`() async throws {
             let bench = Bench { $0.answers = ["/missing": 200] }
             await #expect(throws: Release.Server.Failure.unchecked("GET /missing answers 200, not 404\nthe server's last lines:\nlistening on 8080")) {
-                try await Release.Server.Check.example.run("image:c1", platform: "linux/amd64", name: "product-c1", bench.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             }
             #expect(bench.read(\.removed) == 2)
         }
 
         @Test
-        func `each address the sitemap names is asked`() async {
+        func `each address the sitemap names is asked`() async throws {
             let bench = Bench {
                 $0.answers = ["/missing": 404, "/gone": 500]
                 $0.sitemap = "<urlset><url><loc>https://product.example/gone</loc></url></urlset>"
             }
-            let check = Release.Server.Check(database: "site", variable: "DATABASE_URL", requests: [.init(path: "/missing", status: .init(404))], map: "/sitemap.xml")
+            let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [.init(path: ["missing"], status: .init(404))], map: ["sitemap.xml"])
             await #expect(throws: Release.Server.Failure.unchecked("GET /gone answers 500, not 200\nthe server's last lines:\nlistening on 8080")) {
-                try await check.run("image:c1", platform: "linux/amd64", name: "product-c1", bench.machine(World()))
+                try await check.run(Bench.image, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             }
         }
 
@@ -122,12 +132,12 @@
                 $0.creations = 5
                 $0.answers = ["/missing": 404]
             }
-            try await Release.Server.Check.example.run("image:c1", platform: "linux/amd64", name: "p", late.machine(World()))
+            try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", late.machine(World()))
             #expect(late.read(\.created) == 5)
 
             let never = Bench { $0.creations = 1000 }
             await #expect(throws: Release.Server.Failure.self) {
-                try await Release.Server.Check.example.run("image:c1", platform: "linux/amd64", name: "p", never.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", never.machine(World()))
             }
             #expect(never.read(\.started).count == 1)
         }
@@ -138,37 +148,39 @@
                 $0.healthy = 4
                 $0.answers = ["/missing": 404]
             }
-            try await Release.Server.Check.example.run("image:c1", platform: "linux/amd64", name: "p", late.machine(World()))
+            try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", late.machine(World()))
 
             let stopped = Bench {
                 $0.healthy = 1000
                 $0.running = false
             }
             await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server's last lines:\nlistening on 8080")) {
-                try await Release.Server.Check.example.run("image:c1", platform: "linux/amd64", name: "p", stopped.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", stopped.machine(World()))
             }
         }
 
         @Test
-        func `a server not published on its port is reported so, unless it stopped`() async {
+        func `a server not published on its port is reported so, unless it stopped`() async throws {
             let unpublished = Bench { $0.published = false }
             await #expect(throws: Release.Server.Failure.unchecked("the image does not answer on port 8080\nthe server's last lines:\nlistening on 8080")) {
-                try await Release.Server.Check.example.run("image:c1", platform: "linux/amd64", name: "p", unpublished.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", unpublished.machine(World()))
             }
         }
 
         @Test
-        func `a check's names in Docker hold only what Docker takes`() {
-            let names = Release.Server.Check.Names("rule codes/host:c1")
-            #expect(names.network == "check-rule-codes-host-c1")
-            #expect(names.database == "check-rule-codes-host-c1-database")
+        func `a check's names in Docker hold only what Docker takes`() throws {
+            let names = try Release.Server.Check.Names("rule codes/host:c1")
+            #expect(names.network.rawValue == "check-rule-codes-host-c1")
+            #expect(names.database.rawValue == "check-rule-codes-host-c1-database")
+            #expect(throws: Release.Server.Engine.Name.Error.self) { try Release.Server.Engine.Name("-check") }
         }
 
         @Test
-        func `a JSON post keeps a content type the server gives`() {
-            let request = Release.Server.Check.Request.json(path: "/mcp", headers: ["Content-Type": "application/json-rpc"], body: "{}")
-            #expect(request.headers["Content-Type"] == "application/json-rpc")
-            #expect(request.method == "POST")
+        func `a JSON post keeps a content type the server gives`() throws {
+            let given = try IETF.RFC.`9110`.Field(name: "Content-Type", value: "application/json-rpc")
+            let request = try Release.Server.Check.Request.json(path: ["mcp"], headers: [given], body: "{}")
+            #expect(request.headers == [given])
+            #expect(request.method == .post)
         }
     }
 #endif

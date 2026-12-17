@@ -1,0 +1,17 @@
+#if Server
+    extension Release.Server {
+        public struct Deployment: Sendable, Equatable {
+            public typealias ID = Tagged<Deployment, Swift.String>
+
+            public let id: ID
+            public let commit: Git.Object.ID
+            public let state: State
+
+            public init(id: ID, commit: Git.Object.ID, state: State) {
+                self.id = id
+                self.commit = commit
+                self.state = state
+            }
+        }
+    }
+#endif

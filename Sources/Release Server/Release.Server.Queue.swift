@@ -5,23 +5,11 @@
         @Interface(inputConformances: ["Swift.Sendable"])
         public struct Queue: Queue.Interface, Sendable {
             public protocol Interface {
-                func take() -> Int?
+                func take() -> Cardinal?
 
-                func others(than ticket: Int) -> [Release.Server.Ticket]
+                func others(than ticket: Cardinal) -> [Release.Server.Ticket]
 
-                func give(back ticket: Int)
-            }
-        }
-    }
-
-    extension Release.Server {
-        public struct Ticket: Sendable, Equatable {
-            public let number: Int
-            public let process: Swift.String
-
-            public init(number: Int, process: Swift.String) {
-                self.number = number
-                self.process = process
+                func give(back ticket: Cardinal)
             }
         }
     }

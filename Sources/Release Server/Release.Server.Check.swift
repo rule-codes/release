@@ -1,39 +1,28 @@
 #if Server
-    public import IETF_RFC_3986
-    internal import IETF_RFC_9110
-
     extension Release.Server {
         public struct Check: Sendable, Equatable {
-            public let database: Swift.String
+            public let database: ISO.`9075`.Identifier
 
-            public let variable: Swift.String
+            public let variable: Environment.Name
 
-            public let environment: [Swift.String: Swift.String]
+            public let environment: [Environment.Name: Swift.String]
 
             public let port: IETF.RFC.`3986`.URI.Port
 
-            // swift-linter:disable:next raw concept
-            // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
-            public let health: Swift.String
+            public let health: IETF.RFC.`3986`.URI.Path
 
             public let requests: [Request]
 
-            // swift-linter:disable:next raw concept
-            // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
-            public let map: Swift.String?
+            public let map: IETF.RFC.`3986`.URI.Path?
 
             public init(
-                database: Swift.String,
-                variable: Swift.String,
-                environment: [Swift.String: Swift.String] = [:],
+                database: ISO.`9075`.Identifier,
+                variable: Environment.Name,
+                environment: [Environment.Name: Swift.String] = [:],
                 port: IETF.RFC.`3986`.URI.Port = .init(8080),
-                // swift-linter:disable:next raw concept
-                // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
-                health: Swift.String = "/health",
+                health: IETF.RFC.`3986`.URI.Path = ["health"],
                 requests: [Request],
-                // swift-linter:disable:next raw concept
-                // REASON: the path of a request as it is written after the address, handed to curl as written; not a folder on this machine.
-                map: Swift.String? = nil
+                map: IETF.RFC.`3986`.URI.Path? = nil
             ) {
                 self.database = database
                 self.variable = variable
@@ -47,27 +36,33 @@
     }
 
     extension Release.Server.Check {
-        static func addresses(in sitemap: Swift.String) -> [Swift.String] {
+        static func addresses(in sitemap: Swift.String) -> [IETF.RFC.`3986`.URI.Path] {
             sitemap.split(separator: "<loc>", omittingEmptySubsequences: false).dropFirst().compactMap { piece in
                 guard let end = piece.firstRange(of: "</loc>") else { return nil }
-                let address = piece[..<end.lowerBound]
-                guard let scheme = address.firstRange(of: "://") else { return Swift.String(address) }
-                let rest = address[scheme.upperBound...]
-                return rest.firstIndex(of: "/").map { Swift.String(rest[$0...]) } ?? "/"
+                guard let address = try? IETF.RFC.`3986`.URI(piece[..<end.lowerBound]) else { return nil }
+                return address.path ?? []
             }
         }
     }
 
     extension Release.Server.Check {
-        public static let postgres = "postgres:18"
+        public static func postgres() throws(OCI.Distribution.Reference.Error) -> OCI.Distribution.Reference {
+            try .init("postgres:18")
+        }
 
-        public static let creations = 60
-        public static let waits = 120
+        public static let creations: Cardinal = 60
+        public static let waits: Cardinal = 120
 
-        static let lines = 40
+        static let lines: Cardinal = 40
 
-        func run(_ image: Swift.String, platform: Swift.String, name: Swift.String, _ machine: Release.Server.Machine) async throws(Release.Server.Failure) {
-            let names = Names(name)
+        func run(
+            _ image: OCI.Distribution.Reference,
+            platform: OCI.Image.Platform,
+            name: Swift.String,
+            _ machine: Release.Server.Machine
+        ) async throws(Release.Server.Failure) {
+            let names: Names
+            do throws(Release.Server.Engine.Name.Error) { names = try Names(name) } catch { throw .unchecked("the check's names are not ones Docker takes: \(error)") }
             let engine = machine.engine
             engine.remove([names.server, names.database], network: names.network)
             let failure = await failure(of: image, platform: platform, names, machine)
@@ -75,21 +70,37 @@
             if let failure { throw .unchecked(failure) }
         }
 
-        private func failure(of image: Swift.String, platform: Swift.String, _ names: Names, _ machine: Release.Server.Machine) async -> Swift.String? {
+        private func failure(
+            of image: OCI.Distribution.Reference,
+            platform: OCI.Image.Platform,
+            _ names: Names,
+            _ machine: Release.Server.Machine
+        ) async -> Swift.String? {
             let engine = machine.engine
             do throws(Release.Server.Cause) {
                 try engine.network(names.network)
             } catch {
                 return "the check's network was not made:\n\(error.text)"
             }
-            do throws(Release.Server.Cause) {
-                try engine.start(.init(name: names.database, image: Self.postgres, network: names.network, environment: ["POSTGRES_HOST_AUTH_METHOD": "trust"]))
+            let postgres: OCI.Distribution.Reference
+            let trust: Environment.Name
+            let port: Environment.Name
+            do {
+                postgres = try Self.postgres()
+                trust = try Environment.Name("POSTGRES_HOST_AUTH_METHOD")
+                port = try Environment.Name("PORT")
             } catch {
-                return "\(Self.postgres) did not start:\n\(error.text)"
+                return "the check's own values are not valid: \(error)"
             }
-            let create = ["createdb", "--host", "127.0.0.1", "--username", "postgres", database]
+            do throws(Release.Server.Cause) {
+                try engine.start(.init(name: names.database, image: postgres, network: names.network, environment: [trust: "trust"]))
+            } catch {
+                return "\(postgres) did not start:\n\(error.text)"
+            }
+            let create = ["createdb", "--host", "127.0.0.1", "--username", "postgres", database.name]
             var created: Release.Server.Cause? = nil
-            for attempt in 1...Self.creations {
+            var attempt: Cardinal = 1
+            while true {
                 do throws(Release.Server.Cause) {
                     try engine.execute(create, in: names.database)
                     created = nil
@@ -97,15 +108,17 @@
                 } catch {
                     created = error
                 }
-                if attempt < Self.creations { await machine.pause(.seconds(1)) }
+                guard attempt < Self.creations else { break }
+                attempt += .one
+                await machine.pause(.seconds(1))
             }
-            if let created { return "the database \(database) was not created in \(Self.creations) tries:\n\(created.text)" }
+            if let created { return "the database \(database.name) was not created in \(Self.creations) tries:\n\(created.text)" }
 
-            var variables = environment.filter { $0.key != "PORT" }
-            variables[variable] = "postgres://postgres@\(names.database):5432/\(database)?sslmode=disable"
-            variables["PORT"] = "\(port.value)"
+            var variables = environment.filter { $0.key != port }
+            variables[variable] = "postgres://postgres@\(names.database):5432/\(database.name)?sslmode=disable"
+            variables[port] = "\(self.port.value)"
             do throws(Release.Server.Cause) {
-                try engine.start(.init(name: names.server, image: image, network: names.network, platform: platform, environment: variables, port: port))
+                try engine.start(.init(name: names.server, image: image, network: names.network, platform: platform, environment: variables, port: self.port))
             } catch {
                 return "the image did not start:\n\(error.text)"
             }
@@ -114,19 +127,23 @@
                 return lines.isEmpty ? "the server wrote nothing" : "the server's last lines:\n\(lines)"
             }
             let stopped = "the server stopped before \(health) answered"
-            guard let address = engine.address(of: names.server, port: port) else {
-                guard engine.running(names.server) else { return "\(stopped)\n\(log())" }
-                return "the image does not answer on port \(port.value)\n\(log())"
+            guard let address = engine.address(of: names.server, port: self.port) else {
+                guard engine.state(of: names.server) == .running else { return "\(stopped)\n\(log())" }
+                return "the image does not answer on port \(self.port.value)\n\(log())"
             }
 
             func ask(_ request: Request) async -> Release.Server.Answer {
-                await machine.web.ask(request.question(at: address))
+                let question: Release.Server.Question
+                do throws(IETF.RFC.`3986`.Error) { question = try request.question(at: address) } catch {
+                    return .init(status: nil, failure: "\(request.target) under the address the engine published is no address: \(error)")
+                }
+                return await machine.web.ask(question)
             }
-            var waits = 1
+            var waits: Cardinal = 1
             while await ask(Request(path: health)).status?.code != 200 {
-                guard engine.running(names.server) else { return "\(stopped)\n\(log())" }
+                guard engine.state(of: names.server) == .running else { return "\(stopped)\n\(log())" }
                 guard waits < Self.waits else { return "\(health) did not answer 200 in \(Self.waits) tries\n\(log())" }
-                waits += 1
+                waits += .one
                 await machine.pause(.seconds(1))
             }
 
@@ -135,7 +152,9 @@
             if let map {
                 let listed = Self.addresses(in: await ask(Request(path: map)).body)
                 if listed.isEmpty { wrong.append("\(map) names no address") }
-                for path in listed where !requests.contains(where: { $0.path == path && $0.host == nil }) { requests.append(.init(path: path)) }
+                for path in listed where !requests.contains(where: { $0.path == path && $0.query == nil && $0.host == nil }) {
+                    requests.append(.init(path: path))
+                }
             }
             for request in requests {
                 let answer = await ask(request)

@@ -1,36 +1,34 @@
 #if Server
     internal import ASCII
-    public import IETF_RFC_3986
-    public import IETF_RFC_9110
 
     extension Release.Server.Check {
         public struct Request: Sendable, Equatable {
-            public let method: Swift.String
+            public let method: IETF.RFC.`9110`.Method
 
-            // swift-linter:disable:next raw concept
-            // REASON: the path and query of a request as it is written after the address, handed to curl as written; not a folder on this machine.
-            public let path: Swift.String
+            public let path: IETF.RFC.`3986`.URI.Path
+
+            public let query: IETF.RFC.`3986`.URI.Query?
 
             public let host: IETF.RFC.`3986`.URI.Host?
 
-            public let headers: [Swift.String: Swift.String]
+            public let headers: [IETF.RFC.`9110`.Field]
 
             public let body: Swift.String?
 
             public let status: IETF.RFC.`9110`.Status
 
             public init(
-                method: Swift.String = "GET",
-                // swift-linter:disable:next raw concept
-                // REASON: the path and query of a request as it is written after the address, handed to curl as written; not a folder on this machine.
-                path: Swift.String,
+                method: IETF.RFC.`9110`.Method = .get,
+                path: IETF.RFC.`3986`.URI.Path,
+                query: IETF.RFC.`3986`.URI.Query? = nil,
                 host: IETF.RFC.`3986`.URI.Host? = nil,
-                headers: [Swift.String: Swift.String] = [:],
+                headers: [IETF.RFC.`9110`.Field] = [],
                 body: Swift.String? = nil,
                 status: IETF.RFC.`9110`.Status = .ok
             ) {
                 self.method = method
                 self.path = path
+                self.query = query
                 self.host = host
                 self.headers = headers
                 self.body = body
@@ -41,37 +39,41 @@
 
     extension Release.Server.Check.Request {
         public static func json(
-            // swift-linter:disable:next raw concept
-            // REASON: the path and query of a request as it is written after the address, handed to curl as written; not a folder on this machine.
-            path: Swift.String,
+            path: IETF.RFC.`3986`.URI.Path,
+            query: IETF.RFC.`3986`.URI.Query? = nil,
             host: IETF.RFC.`3986`.URI.Host? = nil,
-            headers: [Swift.String: Swift.String] = [:],
+            headers: [IETF.RFC.`9110`.Field] = [],
             body: Swift.String,
             status: IETF.RFC.`9110`.Status = .ok
-        ) -> Self {
-            Self(
-                method: "POST",
+        ) throws(IETF.RFC.`9110`.Field.Error) -> Self {
+            let type = try IETF.RFC.`9110`.Field(contentType: .json)
+            return Self(
+                method: .post,
                 path: path,
+                query: query,
                 host: host,
-                headers: headers.merging(["Content-Type": "application/json"]) { given, _ in given },
+                headers: headers.contains { $0.name == type.name } ? headers : headers + [type],
                 body: body,
                 status: status
             )
         }
 
-        var name: Swift.String {
-            "\(method) \(path)" + (host.map { " under \(Swift.String(ascii: $0))" } ?? "")
+        var target: Swift.String {
+            "\(path)" + (query.map { "?\($0)" } ?? "")
         }
 
-        func question(at address: Swift.String) -> Release.Server.Question {
-            let port = address.split(separator: ":").last.map(Swift.String.init) ?? ""
-            let authority = host.map { "\(Swift.String(ascii: $0)):\(port)" } ?? address
+        var name: Swift.String {
+            "\(method) \(target)" + (host.map { " under \(Swift.String(ascii: $0))" } ?? "")
+        }
+
+        func question(at address: IETF.RFC.`3986`.URI.Authority) throws(IETF.RFC.`3986`.Error) -> Release.Server.Question {
+            let authority = Swift.String(ascii: host ?? address.host) + (address.port.map { ":\($0)" } ?? "")
             return Release.Server.Question(
                 method: method,
-                address: "http://\(authority)\(path)",
+                address: try IETF.RFC.`3986`.URI("http://\(authority)\(target)"),
                 headers: headers,
                 body: body,
-                local: true
+                route: .loopback
             )
         }
     }

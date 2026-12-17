@@ -2,21 +2,20 @@
     import File_System
     import File_System_Interface
     import Kernel
+    import Kernel_File
 
     extension Release.Server.Queue {
-        // swift-linter:disable:next raw concept
-        // REASON: a folder on this machine beside the release clone, validated as a path on each call.
-        static func files(_ folder: Swift.String, reading: File.System.Reading = .system, writing: File.System.Writing = .system) -> Self {
-            @Sendable func numbers() -> [Int] {
-                guard let directory = try? File.Directory(validating: folder), let entries = try? reading.list(at: directory) else { return [] }
-                return entries.compactMap { Int("\($0.name)") }
+        static func files(_ folder: Path::Path, reading: File.System.Reading = .system, writing: File.System.Writing = .system) -> Self {
+            @Sendable func numbers() -> [Cardinal] {
+                guard let entries = try? reading.list(at: File.Directory(folder)) else { return [] }
+                return entries.compactMap { UInt("\($0.name)").map(Cardinal.init) }
             }
-            @Sendable func file(_ number: Int) -> File.Path? { try? File.Path(validating: "\(folder)/\(number)") }
+            @Sendable func file(_ number: Cardinal) -> Path::Path? { try? folder.appending("\(number)") }
             let process = "\(Kernel.Process.current)"
             return Self(
                 take: { _ in
                     for _ in 0..<100 {
-                        let ticket = (numbers().max() ?? 0) + 1
+                        let ticket = (numbers().max() ?? .zero) + .one
                         guard let path = file(ticket) else { return nil }
                         do {
                             try writing.write(Swift.Array(process.utf8).map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init(strategy: .noClobber))
@@ -36,7 +35,7 @@
                             try? writing.delete(at: path, contents: .kept)
                             return nil
                         }
-                        return .init(number: other, process: Release.Server.Check.trimmed(holder))
+                        return .init(number: other, process: id)
                     }
                 },
                 give: { input in

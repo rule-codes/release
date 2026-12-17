@@ -7,22 +7,20 @@
     extension Release.Server.Builder {
         static func swift(
             _ server: Release.Server,
-            // swift-linter:disable:next raw concept
-            // REASON: folders and an executable on this machine, handed to the programs as written.
-            package: Swift.String,
-            home: Swift.String,
-            swift: Swift.String,
-            testing: [Swift.String],
+            package: Path::Path,
+            home: Path::Path,
+            swift: Path::Path,
+            testing: [Environment.Name: Swift.String],
             program: Release.Server.Program,
             writing: File.System.Writing = .system
         ) -> Self {
             let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+            let assignments = testing.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
             let toolchain = server.toolchain
             let release = Self.release(toolchain)
-            @Sendable func run(_ arguments: [Swift.String]) -> Release.Server.Program.Output { program.run(fixed + [swift] + arguments, in: package) }
-            @Sendable func remove(_ relative: Swift.String) {
-                guard let target = try? File.Path(validating: package + "/" + relative) else { return }
-                try? writing.delete(at: target, contents: .deleted)
+            @Sendable func run(_ arguments: [Swift.String]) -> Release.Server.Program.Output { program.run(fixed + [swift.string] + arguments, in: package) }
+            @Sendable func remove(_ relative: Path::Path) {
+                try? writing.delete(at: package / relative, contents: .deleted)
             }
             return Self(
                 resolve: { input throws(Release.Server.Cause) in
@@ -30,63 +28,67 @@
                         let restored = program.run(fixed + ["git", "checkout", "--", "Package.resolved"], in: package)
                         guard restored.succeeded else { throw restored.cause }
                     }
-                    var updated = run(["package", "update"] + input.only)
+                    var updated = run(["package", "update"] + input.only.map(\.underlying))
                     if !updated.succeeded, input.only.isEmpty {
-                        for stale in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
+                        for stale: Path::Path in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
                         updated = run(["package", "update"])
                     }
                     guard updated.succeeded else { throw .init(Self.tail(updated)) }
                     let text =
-                        (try? File.System.Reading.system.bytes(at: File.Path(validating: package + "/Package.resolved")))
+                        (try? File.System.Reading.system.bytes(at: package / ("Package.resolved" as Path::Path)))
                         .map { Swift.String(decoding: $0.map(\.bitPattern), as: UTF8.self) } ?? ""
                     return Release.Server.Pin.pins(in: text)
                 },
                 fresh: { input in
-                    let since = "--since=\(input.hours).hours"
+                    let since = "--since=\(input.span.components.seconds / 3600).hours"
                     let found = program.run(fixed + ["git", "log", "-1", since, "--fixed-strings", "--grep=\(input.subject)", "--format=%h"], in: package)
                     return found.succeeded && !Release.Server.Check.trimmed(found.output).isEmpty
                 },
                 build: { _ throws(Release.Server.Cause) in
-                    if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring(toolchain.sdk)) {
-                        let installed = run(["sdk", "install", toolchain.bundle, "--checksum", toolchain.checksum])
+                    if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring("\(toolchain.sdk)")) {
+                        let installed = run(["sdk", "install", "\(toolchain.bundle)", "--checksum", toolchain.checksum.hex])
                         guard installed.succeeded else { throw installed.cause }
                     }
-                    let built = run(release + ["--product", server.product, "--force-resolved-versions"])
+                    let built = run(release + ["--product", server.product.underlying, "--force-resolved-versions"])
                     guard built.succeeded else { throw .init(Self.tail(built)) }
-                    let bin = Release.Server.Check.trimmed(run(release + ["--show-bin-path"]).output)
-                    let configured = run(["sdk", "configure", "--show-configuration", toolchain.sdk, toolchain.triple])
+                    let shown = Release.Server.Check.trimmed(run(release + ["--show-bin-path"]).output)
+                    guard let bin = try? Path::Path(validating: shown) else { throw .init("swift build names no folder of its products:\n\(shown)") }
+                    let configured = run(["sdk", "configure", "--show-configuration", "\(toolchain.sdk)", "\(toolchain.triple)"])
                     guard let root = Self.root(configured.output) else { throw .init("the SDK \(toolchain.sdk) names no root:\n\(configured.said)") }
-                    let image = package + "/.build/image"
+                    let image = package / (".build/image" as Path::Path)
+                    let product: Path::Path
+                    do { product = try Path::Path(validating: server.product.underlying) } catch { throw .init("the product \(server.product.underlying) is no file name: \(error)") }
                     remove(".build/image")
                     do {
-                        try writing.write([], to: try File.Path(validating: image + "/.made"), intermediates: .created, options: .init())
+                        try writing.write([], to: image / (".made" as Path::Path), intermediates: .created, options: .init())
                         try writing.copy(
-                            from: try File.Path(validating: root + "/usr/libexec/swift/linux-static/" + Release.Server.backtracer),
-                            to: try File.Path(validating: image + "/" + Release.Server.backtracer),
+                            from: root / ("usr/libexec/swift/linux-static" as Path::Path) / Release.Server.backtracer,
+                            to: image / Release.Server.backtracer,
                             options: .init()
                         )
                     } catch {
                         throw .init("the image's build context \(image) was not made: \(error)")
                     }
-                    let stripped = program.run([Self.objcopy(beside: swift), "--strip-debug", "\(bin)/\(server.product)", "\(image)/\(server.product)"], in: package)
+                    let stripped = program.run([Self.objcopy(beside: swift).string, "--strip-debug", (bin / product).string, (image / product).string], in: package)
                     guard stripped.succeeded else { throw stripped.cause }
                 },
                 test: { _ throws(Release.Server.Cause) in
-                    let tested = program.run(fixed + testing + [swift, "test", "--force-resolved-versions"], in: package)
+                    let tested = program.run(fixed + assignments + [swift.string, "test", "--force-resolved-versions"], in: package)
                     guard tested.succeeded else { throw .init(Self.tail(tested)) }
                     return Self.summary(tested)
                 }
             )
         }
 
-        static func root(_ configuration: Swift.String) -> Swift.String? {
+        static func root(_ configuration: Swift.String) -> Path::Path? {
             let prefix = "sdkRootPath: "
-            return configuration.split(separator: "\n").first { $0.hasPrefix(prefix) }.map { Release.Server.Check.trimmed(Swift.String($0.dropFirst(prefix.count))) }
+            return configuration.split(separator: "\n").first { $0.hasPrefix(prefix) }
+                .flatMap { try? Path::Path(validating: Release.Server.Check.trimmed(Swift.String($0.dropFirst(prefix.count)))) }
         }
 
-        static func objcopy(beside swift: Swift.String) -> Swift.String {
-            guard let slash = swift.lastIndex(of: "/") else { return "llvm-objcopy" }
-            return swift[...slash] + "llvm-objcopy"
+        static func objcopy(beside swift: Path::Path) -> Path::Path {
+            guard let folder = swift.parent else { return "llvm-objcopy" }
+            return folder / ("llvm-objcopy" as Path::Path)
         }
 
         static func summary(_ output: Release.Server.Program.Output) -> [Swift.String] {
@@ -96,7 +98,7 @@
         }
 
         package static func release(_ toolchain: Release.Server.Toolchain) -> [Swift.String] {
-            ["build", "-c", "release", "--swift-sdk", toolchain.sdk, "--triple", toolchain.triple]
+            ["build", "-c", "release", "--swift-sdk", "\(toolchain.sdk)", "--triple", "\(toolchain.triple)"]
         }
 
         static func tail(_ output: Release.Server.Program.Output) -> Swift.String {
@@ -104,10 +106,7 @@
             var seen = Swift.Set<Substring>()
             let errors = lines.filter { ($0.contains("error:") || $0.hasPrefix("✘") || $0.contains(" recorded an issue ") || $0.contains(" failed after ")) && seen.insert($0).inserted }.prefix(40)
             let last = lines.suffix(20).filter { !seen.contains($0) }
-            let status =
-                output.status == 137
-                ? "exit status 137: the process was killed, most often because it ran out of memory"
-                : "exit status \(output.status)"
+            let status = output.killed ? "\(output.exit): the process was killed, most often because it ran out of memory" : output.exit
             return (errors + last + [Substring(status)]).joined(separator: "\n")
         }
     }

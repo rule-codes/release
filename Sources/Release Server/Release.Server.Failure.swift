@@ -1,27 +1,27 @@
 #if Server
     extension Release.Server {
         public enum Failure: Swift.Error, Sendable, Equatable {
-            case unfetched(String)
+            case unfetched(Swift.String)
 
-            case unresolved(String)
+            case unresolved(Swift.String)
 
-            case untested(String)
+            case untested(Swift.String)
 
-            case unbuilt(String)
+            case unbuilt(Swift.String)
 
-            case unchecked(String)
+            case unchecked(Swift.String)
 
-            case unpushed(String)
+            case unpushed(Swift.String)
 
-            case refused(String)
+            case refused(Swift.String)
 
-            case unstarted(commit: String, said: String)
+            case unstarted(commit: Git.Object.ID?, said: Swift.String)
 
-            case undeployed(deployment: String, state: String, image: String, previous: String?)
+            case undeployed(deployment: Deployment.ID, state: Swift.String, image: OCI.Distribution.Reference, previous: OCI.Distribution.Reference?)
 
-            case unhealthy(image: String, previous: String?, answer: String)
+            case unhealthy(image: OCI.Distribution.Reference, previous: OCI.Distribution.Reference?, answer: Swift.String)
 
-            case replaced(String)
+            case replaced(Swift.String)
         }
     }
 
@@ -37,13 +37,13 @@
             case .refused(let said): "the host refused the image; what ran before still runs:\n\(said)"
 
             case .unstarted(let commit, let said):
-                "the host took commit \(commit) twice but started no deployment of it; what ran before still runs. It said:\n\(said)"
+                "the host took commit \(commit.map { "\($0)" } ?? "(none)") twice but started no deployment of it; what ran before still runs. It said:\n\(said)"
 
             case .undeployed(let deployment, let state, let image, let previous):
-                "the host stopped deployment \(deployment) of \(image) in state \(state); what ran before: \(previous ?? "nothing")"
+                "the host stopped deployment \(deployment) of \(image) in state \(state); what ran before: \(previous.map { "\($0)" } ?? "nothing")"
 
             case .unhealthy(let image, let previous, let answer):
-                "the host runs \(image), but the health address answers \(answer); it stays deployed, because it may have migrated the database. The way back: the backup taken before the release, with \(previous ?? "no earlier image")"
+                "the host runs \(image), but the health address answers \(answer); it stays deployed, because it may have migrated the database. The way back: the backup taken before the release, with \(previous.map { "\($0)" } ?? "no earlier image")"
 
             case .replaced(let by): "replaced by \(by)"
             }
