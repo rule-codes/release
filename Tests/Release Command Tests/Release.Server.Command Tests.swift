@@ -18,6 +18,11 @@
         }
 
         @Test
+        func `the help names the rollback`() {
+            #expect(Release.Server.Command.help.contains("`rollback`"))
+        }
+
+        @Test
         func `the help says what a release needs`() {
             #expect(Release.Server.Command.help.contains("Clever CLI logged in"))
         }

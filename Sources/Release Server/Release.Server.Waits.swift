@@ -45,6 +45,24 @@
             throw .replaced("the release queued after it as ticket \(newest.number), by process \(process)")
         }
 
+        public func rollback(_ machine: Machine) async throws(Failure) -> OCI.Distribution.Reference {
+            let ticket = machine.queue.take()
+            defer { if let ticket { machine.queue.give(back: ticket) } }
+            if let ticket { try await wait(ticket, machine) }
+            guard let image = machine.registry.retained() else { throw .unkept }
+            let running = machine.host.running()
+            if running == image {
+                machine.log("\(image) already runs")
+                return image
+            }
+            machine.log("rolling back to \(image) (running: \(running.map { "\($0)" } ?? "nothing")); the database is not restored")
+            let deployment = try await start(image, machine)
+            machine.log("the host started deployment \(deployment.id) of \(image)")
+            try await finish(deployment, image: image, previous: running, machine)
+            machine.log("rolled back to \(image); before it: \(running.map { "\($0)" } ?? "nothing")")
+            return image
+        }
+
         func release(_ ticket: Cardinal?, _ machine: Machine) async throws(Failure) -> Outcome {
             let began = machine.elapsed()
             var mark = began
@@ -134,6 +152,9 @@
             try await finish(deployment, image: digest, previous: previous, machine)
             took("the deployment")
 
+            do throws(Cause) { try machine.registry.settle(previous: previous, healthy: digest) } catch {
+                machine.log("the previous image could not be kept for a rollback:\n\(error.text)")
+            }
             machine.registry.prune(keeping: Self.kept)
             machine.log("time: the release took \(Self.seconds(machine.elapsed() - began)) s")
             machine.log("released \(commit.id) as \(digest); before it: \(running)")

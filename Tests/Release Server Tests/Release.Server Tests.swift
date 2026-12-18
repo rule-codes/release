@@ -33,6 +33,8 @@
             var record: Release.Server.Record = .recorded
             var records: [Git.Object.ID] = []
             var pruned: [Cardinal] = []
+            var settled: [String] = []
+            var retained: OCI.Distribution.Reference?
             var others: [Release.Server.Ticket] = []
             var given: [Cardinal] = []
             var pauses: [Swift.Duration] = []
@@ -135,7 +137,11 @@
                         if let failure = self.read(\.unpushed) { throw .init(failure) }
                         return World.image(input.tag.tag.map { "\($0)" } ?? "")
                     },
-                    prune: { input in self.state.withLock { $0.pruned.append(input.count) } }
+                    prune: { input in self.state.withLock { $0.pruned.append(input.count) } },
+                    settle: { input in
+                        self.state.withLock { $0.settled.append("\(input.previous.map { "\($0)" } ?? "nothing") -> \(input.image)") }
+                    },
+                    retained: { _ in self.read(\.retained) }
                 ),
                 engine: .init(
                     network: { _ in },
@@ -244,8 +250,26 @@
             #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test", "build", "image", "push", "deploy", "record"])
             #expect(world.read(\.records) == [World.id("c1")])
             #expect(world.read(\.pruned) == [Release.Server.kept])
+            #expect(world.read(\.settled) == ["\(World.image("dd")) -> \(World.image(c1))"])
             #expect(world.read(\.given) == [2])
             #expect(world.read(\.asked) == [World.uri("https://product.example/health")])
+        }
+
+        @Test
+        func `a rollback hands the kept previous image to the host and waits for it to run healthy`() async throws {
+            let world = World { $0.retained = World.image("aa") }
+            let image = try await Release.Server.example.rollback(world.machine)
+            #expect(image == World.image("aa"))
+            #expect(world.read(\.handovers) == [World.image("aa")])
+            #expect(world.read(\.asked) == [World.uri("https://product.example/health")])
+            #expect(world.read(\.pruned).isEmpty)
+        }
+
+        @Test
+        func `a rollback with no kept image deploys nothing`() async throws {
+            let world = World()
+            await #expect(throws: Release.Server.Failure.unkept) { try await Release.Server.example.rollback(world.machine) }
+            #expect(world.read(\.handovers).isEmpty)
         }
 
         @Test

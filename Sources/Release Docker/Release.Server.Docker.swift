@@ -33,8 +33,35 @@
                 },
                 prune: { input in
                     let images = program.run(["docker", "images", "\(server.image)", "--format", "{{.Repository}}:{{.Tag}}"]).output.split(separator: "\n")
+                        .filter { !$0.hasSuffix(":\(Release.Server.Docker.previous)") && !$0.hasSuffix(":\(Release.Server.Docker.current)") }
                     for (index, old) in images.enumerated() where Cardinal(Swift.UInt(index)) >= input.count { _ = program.run(["docker", "rmi", Swift.String(old)]) }
-                }
+                },
+                settle: { input throws(Release.Server.Cause) in
+                    let previous = Release.Server.Docker.named(Release.Server.Docker.previous, of: server.image)
+                    let current = Release.Server.Docker.named(Release.Server.Docker.current, of: server.image)
+                    func digest(_ name: Swift.String) -> Swift.String {
+                        Release.trimmed(program.run(["docker", "inspect", "--format", "{{.Id}}", name]).output)
+                    }
+                    if let running = input.previous {
+                        let known = digest(current)
+                        let present = program.run(["docker", "image", "inspect", "\(running)"])
+                        if !known.isEmpty, present.succeeded, digest("\(running)") == known {
+                            let tagged = program.run(["docker", "tag", "\(running)", previous])
+                            guard tagged.succeeded else { throw tagged.cause }
+                        }
+                    }
+                    let tagged = program.run(["docker", "tag", "\(input.image)", current])
+                    guard tagged.succeeded else { throw tagged.cause }
+                },
+                retained: { _ in
+                    let name = Release.Server.Docker.named(Release.Server.Docker.previous, of: server.image)
+                    let listed = program.run(["docker", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", name])
+                    guard listed.succeeded else { return nil }
+                    return listed.output.split(separator: "\n").lazy
+                        .map { Release.trimmed(Swift.String($0)) }
+                        .compactMap(OCI.Distribution.Reference.init(rawValue:))
+                        .first { $0.digest != nil }
+                },
             )
         }
     }

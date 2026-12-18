@@ -12,6 +12,10 @@
                 func push(_ tag: OCI.Distribution.Reference) throws(Release.Server.Cause) -> OCI.Distribution.Reference
 
                 func prune(keeping count: Cardinal)
+
+                func settle(previous: OCI.Distribution.Reference?, healthy image: OCI.Distribution.Reference) throws(Release.Server.Cause)
+
+                func retained() -> OCI.Distribution.Reference?
             }
         }
     }

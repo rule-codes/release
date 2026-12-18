@@ -27,8 +27,10 @@
             on application: Release.Server.Host.Clever,
             source file: Swift.String = #filePath
         ) async -> Never {
+            let given = arguments ?? Array(CommandLine.arguments.dropFirst())
+            let rollback = given == [Self.rollback]
             do throws(Command::Command.Error) {
-                _ = try parse(arguments ?? Array(CommandLine.arguments.dropFirst()))
+                _ = try parse(rollback ? [] : given)
             } catch {
                 if case .helpRequested = error {
                     print(help, terminator: "")
@@ -56,7 +58,7 @@
                 Self.end(1, "error: " + error.text, log)
             }
             do throws(Release.Server.Failure) {
-                _ = try await release.run(machine)
+                if rollback { _ = try await release.rollback(machine) } else { _ = try await release.run(machine) }
                 Self.end(0, nil, log)
             } catch {
                 if case .replaced = error { Self.end(0, "not released: " + error.reason, log) }
@@ -80,6 +82,8 @@
             }
             return .opened(file, continuing: false)
         }
+
+        public static let rollback = "rollback"
 
         public static func parse(_ arguments: [Swift.String]) throws(Command::Command.Error) -> Self {
             try Command::Command.parse(Self.self, from: arguments, initial: Self())
@@ -208,6 +212,11 @@
                     may have migrated the database. Each line, with the seconds of each phase, is also written to one \
                     file in ~/Library/Logs/release, which the last line names. Needs docker running and logged in to \
                     the registry, and the Clever CLI logged in.
+
+                    `rollback` as the only argument hands the previous good image to the application again, \
+                    which the last healthy release kept under the tag `previous`, and waits for it to run and \
+                    answer healthy. It does not restore the database: after a release that migrated it, restore \
+                    the backup taken before that release.
                     """
             )
         }
