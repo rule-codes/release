@@ -63,7 +63,7 @@
         @Test
         func `the host's deployments are read by the application's id, from no folder`() throws {
             let seen = Mutex<[Process.Spawn.Configuration]>([])
-            let program = Release.Server.Program(
+            let program = Release.Program(
                 running: .init { input throws(Process.Error) in
                     seen.withLock { $0.append(input.configuration) }
                     return Process.Output(status: .exited(code: 0), stdout: Swift.Array("[]".utf8), stderr: [])
@@ -113,7 +113,7 @@
 
         @Test
         func `a program runs in a folder with the search path and its output is kept`() {
-            let program = Release.Server.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
             let ran = program.run(["sh", "-c", "pwd; echo \"$PATH\"; echo said >&2; exit 3"], in: "/tmp")
             #expect(ran.status == .exited(code: 3))
             #expect(ran.output.contains("/tmp"))

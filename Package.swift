@@ -17,6 +17,8 @@ let package = Package(
         .library(name: "Release Docker", targets: ["Release Docker"]),
         .library(name: "Release Clever", targets: ["Release Clever"]),
         .library(name: "Release Command", targets: ["Release Command"]),
+        .library(name: "Release App", targets: ["Release App"]),
+        .library(name: "Release CoreGraphics", targets: ["Release CoreGraphics"]),
     ],
     traits: [
         .trait(name: "Server", description: "Release Server: a server's release, over a process and a file system it is handed"),
@@ -34,6 +36,10 @@ let package = Package(
             name: "Command",
             description: "Release Command: a release's command line, run from its owner's executable in one call",
             enabledTraits: ["Server", "Docker", "Clever"]
+        ),
+        .trait(
+            name: "App",
+            description: "Release App: an app's release, signed with Developer ID or through the App Store, over the services it asks"
         ),
     ],
     dependencies: [
@@ -66,9 +72,21 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/package-manager", branch: "main"),
         .package(url: "https://github.com/rule-codes/tagged", branch: "main"),
         .package(url: "https://github.com/rule-codes/version", branch: "main"),
+        .package(url: "https://github.com/rule-codes/licensing", branch: "main"),
+        .package(url: "https://github.com/rule-codes/plist", branch: "main"),
+        .package(url: "https://github.com/rule-codes/iso-8601", branch: "main"),
+        .package(url: "https://github.com/rule-codes/time", branch: "main"),
+        .package(url: "https://github.com/rule-codes/ietf-rfc-4648", branch: "main"),
     ],
     targets: [
-        .target(name: "Release"),
+        .target(
+            name: "Release",
+            dependencies: [
+                .product(name: "Path", package: "path"),
+                .product(name: "Process", package: "process"),
+                .product(name: "Process Interface", package: "process"),
+            ]
+        ),
         .target(
             name: "Release Server",
             dependencies: [
@@ -140,6 +158,39 @@ let package = Package(
                 .product(name: "Process Interface", package: "process"),
             ]
         ),
+        .target(
+            name: "Release App",
+            dependencies: [
+                .target(name: "Release"),
+                .product(name: "FIPS 180-4", package: "nist-fips-180-4", condition: .when(traits: ["App"])),
+                .product(name: "FIPS 180-4 Digest", package: "nist-fips-180-4", condition: .when(traits: ["App"])),
+                .product(name: "File System", package: "file-system", condition: .when(traits: ["App"])),
+                .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["App"])),
+                .product(name: "IETF RFC 3986", package: "ietf-rfc-3986", condition: .when(traits: ["App"])),
+                .product(name: "IETF RFC 4648", package: "ietf-rfc-4648", condition: .when(traits: ["App"])),
+                .product(name: "IETF RFC 8259", package: "ietf-rfc-8259", condition: .when(traits: ["App"])),
+                .product(name: "Interface", package: "interface", condition: .when(traits: ["App"])),
+                .product(name: "ISO 8601", package: "iso-8601", condition: .when(traits: ["App"])),
+                .product(name: "Kernel", package: "kernel", condition: .when(traits: ["App"])),
+                .product(name: "Kernel File", package: "kernel", condition: .when(traits: ["App"])),
+                .product(name: "Licensing Acknowledgements", package: "licensing", condition: .when(traits: ["App"])),
+                .product(name: "Package", package: "package", condition: .when(traits: ["App"])),
+                .product(name: "Package Manager", package: "package-manager", condition: .when(traits: ["App"])),
+                .product(name: "Package Manager Model", package: "package-manager", condition: .when(traits: ["App"])),
+                .product(name: "Path", package: "path", condition: .when(traits: ["App"])),
+                .product(name: "Plist", package: "plist", condition: .when(traits: ["App"])),
+                .product(name: "Process", package: "process", condition: .when(traits: ["App"])),
+                .product(name: "Process Interface", package: "process", condition: .when(traits: ["App"])),
+                .product(name: "Time", package: "time", condition: .when(traits: ["App"])),
+                .product(name: "Version", package: "version", condition: .when(traits: ["App"])),
+            ]
+        ),
+        .target(
+            name: "Release CoreGraphics",
+            dependencies: [
+                .target(name: "Release App")
+            ]
+        ),
         .testTarget(
             name: "Release Server Tests",
             dependencies: [
@@ -159,6 +210,18 @@ let package = Package(
                 .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),
                 .product(name: "Git", package: "git"),
+            ]
+        ),
+        .testTarget(
+            name: "Release App Tests",
+            dependencies: [
+                .target(name: "Release App"),
+                .product(name: "File System", package: "file-system", condition: .when(traits: ["App"])),
+                .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["App"])),
+                .product(name: "Licensing Acknowledgements", package: "licensing", condition: .when(traits: ["App"])),
+                .product(name: "Plist", package: "plist", condition: .when(traits: ["App"])),
+                .product(name: "Process", package: "process", condition: .when(traits: ["App"])),
+                .product(name: "Process Interface", package: "process", condition: .when(traits: ["App"])),
             ]
         ),
     ],

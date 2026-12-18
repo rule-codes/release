@@ -43,7 +43,7 @@
                 print("error: HOME is not set, and the release clone is under it")
                 Process.Exit.normal(1)
             }
-            let program = Release.Server.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
+            let program = Release.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
             if let package = (try? Path::Path(validating: file)).flatMap(Self.package(of:)) {
                 update(package: package, program: program)
             }
@@ -79,7 +79,7 @@
             for server: Release.Server,
             on application: Release.Server.Host.Clever,
             home: Path::Path,
-            program: Release.Server.Program
+            program: Release.Program
         ) throws(Release.Server.Cause) -> Release.Server.Machine {
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now

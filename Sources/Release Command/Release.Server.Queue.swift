@@ -30,7 +30,7 @@
                     numbers().filter { $0 != input.ticket }.compactMap { other in
                         guard let path = file(other) else { return nil }
                         let holder = (try? reading.bytes(at: path)).map { Swift.String(decoding: $0.map(\.bitPattern), as: UTF8.self) } ?? ""
-                        let id = Int32(Release.Server.Check.trimmed(holder)).map { Kernel.Process.ID($0) }
+                        let id = Int32(Release.trimmed(holder)).map { Kernel.Process.ID($0) }
                         if let id, !Kernel.Process.Kill.exists(id) {
                             try? writing.delete(at: path, contents: .kept)
                             return nil

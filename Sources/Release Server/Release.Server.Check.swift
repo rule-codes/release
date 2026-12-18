@@ -174,7 +174,7 @@
                 return "the image did not start:\n\(error.text)"
             }
             func log() -> Swift.String {
-                let lines = Release.Server.Check.trimmed(engine.log(of: names.server, lines: Self.lines))
+                let lines = Release.trimmed(engine.log(of: names.server, lines: Self.lines))
                 return lines.isEmpty ? "the server wrote nothing" : "the server's last lines:\n\(lines)"
             }
             let stopped = "the server stopped before \(health) answered"
@@ -217,10 +217,6 @@
             }
             guard wrong.isEmpty else { return (wrong + [log()]).joined(separator: "\n") }
             return nil
-        }
-
-        package static func trimmed(_ text: Swift.String) -> Swift.String {
-            Swift.String(text.drop { $0.isWhitespace }.reversed().drop { $0.isWhitespace }.reversed())
         }
     }
 #endif

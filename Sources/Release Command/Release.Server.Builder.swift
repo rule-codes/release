@@ -11,13 +11,13 @@
             home: Path::Path,
             swift: Path::Path,
             testing: [Environment.Name: Swift.String],
-            program: Release.Server.Program,
+            program: Release.Program,
             writing: File.System.Writing = .system
         ) -> Self {
             let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
             let toolchain = server.toolchain
             let release = Self.release(toolchain)
-            @Sendable func run(_ arguments: [Swift.String]) -> Release.Server.Program.Output { program.run(fixed + [swift.string] + arguments, in: package) }
+            @Sendable func run(_ arguments: [Swift.String]) -> Release.Program.Output { program.run(fixed + [swift.string] + arguments, in: package) }
             @Sendable func remove(_ relative: Path::Path) {
                 try? writing.delete(at: package / relative, contents: .deleted)
             }
@@ -41,7 +41,7 @@
                 fresh: { input in
                     let since = "--since=\(input.span.components.seconds / 3600).hours"
                     let found = program.run(fixed + ["git", "log", "-1", since, "--fixed-strings", "--grep=\(input.subject)", "--format=%h"], in: package)
-                    return found.succeeded && !Release.Server.Check.trimmed(found.output).isEmpty
+                    return found.succeeded && !Release.trimmed(found.output).isEmpty
                 },
                 build: { _ throws(Release.Server.Cause) in
                     if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring("\(toolchain.sdk)")) {
@@ -50,7 +50,7 @@
                     }
                     let built = run(release + ["--product", server.product.underlying, "--force-resolved-versions"])
                     guard built.succeeded else { throw .init(Self.tail(built)) }
-                    let shown = Release.Server.Check.trimmed(run(release + ["--show-bin-path"]).output)
+                    let shown = Release.trimmed(run(release + ["--show-bin-path"]).output)
                     guard let bin = try? Path::Path(validating: shown) else { throw .init("swift build names no folder of its products:\n\(shown)") }
                     let configured = run(["sdk", "configure", "--show-configuration", "\(toolchain.sdk)", "\(toolchain.triple)"])
                     guard let root = Self.root(configured.output) else { throw .init("the SDK \(toolchain.sdk) names no root:\n\(configured.said)") }
@@ -83,7 +83,7 @@
         static func root(_ configuration: Swift.String) -> Path::Path? {
             let prefix = "sdkRootPath: "
             return configuration.split(separator: "\n").first { $0.hasPrefix(prefix) }
-                .flatMap { try? Path::Path(validating: Release.Server.Check.trimmed(Swift.String($0.dropFirst(prefix.count)))) }
+                .flatMap { try? Path::Path(validating: Release.trimmed(Swift.String($0.dropFirst(prefix.count)))) }
         }
 
         static func objcopy(beside swift: Path::Path) -> Path::Path {
@@ -91,17 +91,17 @@
             return folder / ("llvm-objcopy" as Path::Path)
         }
 
-        static func summary(_ output: Release.Server.Program.Output) -> [Swift.String] {
+        static func summary(_ output: Release.Program.Output) -> [Swift.String] {
             (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
                 .filter { $0.contains("skipped") || $0.contains("Test run with") || $0.hasPrefix("Executed ") }
-                .map { Release.Server.Check.trimmed(Swift.String($0)) }
+                .map { Release.trimmed(Swift.String($0)) }
         }
 
         package static func release(_ toolchain: Release.Server.Toolchain) -> [Swift.String] {
             ["build", "-c", "release", "--swift-sdk", "\(toolchain.sdk)", "--triple", "\(toolchain.triple)"]
         }
 
-        static func tail(_ output: Release.Server.Program.Output) -> Swift.String {
+        static func tail(_ output: Release.Program.Output) -> Swift.String {
             let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
             var seen = Swift.Set<Substring>()
             let errors = lines.filter { ($0.contains("error:") || $0.hasPrefix("✘") || $0.contains(" recorded an issue ") || $0.contains(" failed after ")) && seen.insert($0).inserted }.prefix(40)

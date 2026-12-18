@@ -19,7 +19,7 @@
             return bin.appending(name)
         }
 
-        static func update(package: Path::Path, program: Release.Server.Program) {
+        static func update(package: Path::Path, program: Release.Program) {
             guard Environment.read(updated) == nil else { return }
             let resolved = package / ("Package.resolved" as Path::Path)
             let before = revision(in: read(resolved))
@@ -40,7 +40,7 @@
                 print("error: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))")
                 Process.Exit.normal(1)
             }
-            let shown = Release.Server.Check.trimmed(program.run(["swift", "build", "--product", "\(product)", "--show-bin-path"], in: package).output)
+            let shown = Release.trimmed(program.run(["swift", "build", "--product", "\(product)", "--show-bin-path"], in: package).output)
             guard let bin = try? Path::Path(validating: shown) else {
                 print("error: swift build names no folder of the rebuilt release command:\n\(shown)")
                 Process.Exit.normal(1)
