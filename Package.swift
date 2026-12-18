@@ -149,6 +149,7 @@ let package = Package(
                 .product(name: "IETF RFC 791", package: "ietf-rfc-791"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
                 .product(name: "IP Address", package: "ip-address"),
+                .product(name: "ISO 9945 Kernel Time", package: "iso-9945"),
                 .product(name: "Kernel", package: "kernel"),
                 .product(name: "Kernel File", package: "kernel"),
                 .product(name: "File System", package: "file-system"),
@@ -156,6 +157,7 @@ let package = Package(
                 .product(name: "Path", package: "path"),
                 .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),
+                .product(name: "Time", package: "time"),
             ]
         ),
         .target(

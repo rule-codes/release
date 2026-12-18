@@ -97,6 +97,91 @@
         }
 
         @Test
+        func `the command updates itself only when main of rule-codes/release moved from the commit it was built from`() throws {
+            let a = try Git.Object.ID(Swift.String(repeating: "a1", count: 20))
+            let b = try Git.Object.ID(Swift.String(repeating: "b1", count: 20))
+            #expect(Release.Server.Command.current(built: a, head: a))
+            #expect(!Release.Server.Command.current(built: a, head: b))
+            #expect(!Release.Server.Command.current(built: a, head: nil))
+            #expect(!Release.Server.Command.current(built: nil, head: a))
+        }
+
+        static func output(_ code: Int32, _ error: Swift.String = "") -> Release.Program.Output {
+            .init(status: .exited(code: code), output: "", error: error)
+        }
+
+        static func updating(_ outputs: [Release.Program.Output], only: [Swift.String] = []) -> (output: Release.Program.Output, runs: Int, removed: [Swift.String]) {
+            var left = outputs
+            var runs = 0
+            var removed: [Swift.String] = []
+            let output = Release.Server.Builder.update(
+                only: only,
+                run: { _ in
+                    runs += 1
+                    return left.count > 1 ? left.removeFirst() : left[0]
+                },
+                remove: { removed.append($0.string) }
+            )
+            return (output, runs, removed)
+        }
+
+        @Test
+        func `an update that succeeds runs once`() {
+            let result = Self.updating([Self.output(0)])
+            #expect(result.runs == 1)
+            #expect(result.removed.isEmpty)
+        }
+
+        @Test
+        func `a failed update is tried again on the clones it has, and a second network fault removes nothing`() {
+            let fault = Self.output(1, "error: Failed to connect to github.com port 443 after 75002 ms: Couldn't connect to server")
+            let result = Self.updating([fault, fault])
+            #expect(result.runs == 2)
+            #expect(result.removed.isEmpty)
+            #expect(!result.output.succeeded)
+        }
+
+        @Test
+        func `an update that a second try repairs keeps the clones`() {
+            let result = Self.updating([Self.output(1, "error: Operation too slow"), Self.output(0)])
+            #expect(result.runs == 2)
+            #expect(result.removed.isEmpty)
+            #expect(result.output.succeeded)
+        }
+
+        @Test
+        func `a full update that fails twice for a reason that is not the network starts from nothing`() {
+            let fault = Self.output(1, "error: the package graph cannot be resolved")
+            let result = Self.updating([fault, fault, Self.output(0)])
+            #expect(result.runs == 3)
+            #expect(result.removed == [".build/workspace-state.json", ".build/checkouts", "Package.resolved"])
+            #expect(result.output.succeeded)
+        }
+
+        @Test
+        func `an update of some packages never removes the clones`() {
+            let fault = Self.output(1, "error: the package graph cannot be resolved")
+            let result = Self.updating([fault, fault], only: ["census"])
+            #expect(result.runs == 2)
+            #expect(result.removed.isEmpty)
+        }
+
+        @Test
+        func `a network fault is told from a fault of the packages`() {
+            #expect(Release.Server.Builder.network(Self.output(1, "fatal: unable to access 'https://github.com/rule-codes/x/': Could not resolve host: github.com")))
+            #expect(Release.Server.Builder.network(Self.output(128, "error: RPC failed; curl 56 Recv failure: Connection reset by peer")))
+            #expect(!Release.Server.Builder.network(Self.output(1, "error: Dependencies could not be resolved because 'x' depends on 'y'")))
+        }
+
+        @Test
+        func `a release log is named for its clone, the time it began and its process, and the last line names it`() {
+            let file = Release.Server.Command.Log.file(in: "/home/me/Library/Logs/release", clone: "rule-codes-host", seconds: 1_797_619_404, process: "4242")
+            #expect(file == "/home/me/Library/Logs/release/rule-codes-host-1797619404-4242.log")
+            #expect(Release.Server.Command.Log(file: file).named == "log: /home/me/Library/Logs/release/rule-codes-host-1797619404-4242.log")
+            #expect(Release.Server.Command.Log(file: nil).named == "log: none was written")
+        }
+
+        @Test
         func `the tests see the user and the test database of this machine, but never a password`() {
             let values = ["USER": "coen", "POSTGRES_DB": "test", "POSTGRES_PASSWORD": "secret"]
             let testing = Release.Server.Command.testing { values[$0] }

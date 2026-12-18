@@ -17,7 +17,11 @@
                 machine.log("no ticket could be taken in the release queue; this release does not wait for others")
             }
             defer { if let ticket { machine.queue.give(back: ticket) } }
-            if let ticket { try await wait(ticket, machine) }
+            if let ticket {
+                let waiting = machine.elapsed()
+                try await wait(ticket, machine)
+                machine.log("time: the wait for other releases took \(Self.seconds(machine.elapsed() - waiting)) s")
+            }
             return try await release(ticket, machine)
         }
 
@@ -74,6 +78,7 @@
             let routes = routes(machine)
             var made: (commit: Commit, tag: OCI.Distribution.Reference)?
             for (index, only) in routes.enumerated() {
+                try Self.current(ticket, head: checkout.head, machine)
                 let pins = try resolve(only, machine)
                 let commit: Commit
                 do throws(Cause) { commit = try machine.source.commit(only.isEmpty ? Self.resolution : Self.owned) } catch { throw .unresolved(error.text) }
@@ -83,10 +88,7 @@
                 )
                 took("the update")
 
-                if let ticket { try Self.replaced(ticket, among: machine.queue.others(than: ticket)) }
-                if let newest = Self.newest(machine), newest != checkout.head {
-                    throw .replaced("the release of main's newer head \(newest)")
-                }
+                try Self.current(ticket, head: checkout.head, machine)
 
                 if let kept = machine.registry.kept(tree: commit.tree) {
                     machine.log("\(kept) was built and tested from this tree \(commit.tree); it is not built or tested again")
@@ -120,6 +122,7 @@
                 took("the check")
             }
 
+            try Self.current(ticket, head: checkout.head, machine)
             let digest: OCI.Distribution.Reference
             do throws(Cause) { digest = try machine.registry.push(tag) } catch { throw .unpushed(error.text) }
             machine.log("image \(digest)")
@@ -222,6 +225,13 @@
             do throws(Cause) { return try machine.host.deployments() } catch {
                 machine.log("the host's deployments could not be read; looking again:\n\(error.text)")
                 return nil
+            }
+        }
+
+        static func current(_ ticket: Cardinal?, head: Git.Object.ID, _ machine: Machine) throws(Failure) {
+            if let ticket { try replaced(ticket, among: machine.queue.others(than: ticket)) }
+            if let newest = newest(machine), newest != head {
+                throw .replaced("the release of main's newer head \(newest)")
             }
         }
 

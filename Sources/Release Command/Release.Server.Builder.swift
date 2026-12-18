@@ -27,11 +27,7 @@
                         let restored = program.run(fixed + ["git", "checkout", "--", "Package.resolved"], in: package)
                         guard restored.succeeded else { throw restored.cause }
                     }
-                    var updated = run(["package", "update"] + input.only.map(\.underlying))
-                    if !updated.succeeded, input.only.isEmpty {
-                        for stale: Path::Path in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
-                        updated = run(["package", "update"])
-                    }
+                    let updated = Self.update(only: input.only.map(\.underlying), run: run, remove: remove)
                     guard updated.succeeded else { throw .init(Self.tail(updated)) }
                     let text =
                         (try? File.System.Reading.system.bytes(at: package / ("Package.resolved" as Path::Path)))
@@ -79,6 +75,31 @@
                 }
             )
         }
+
+        package static func update(
+            only: [Swift.String],
+            run: ([Swift.String]) -> Release.Program.Output,
+            remove: (Path::Path) -> Void
+        ) -> Release.Program.Output {
+            let arguments = ["package", "update"] + only
+            let first = run(arguments)
+            guard !first.succeeded else { return first }
+            let second = run(arguments)
+            guard !second.succeeded, only.isEmpty, !network(second) else { return second }
+            for stale: Path::Path in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
+            return run(arguments)
+        }
+
+        package static func network(_ output: Release.Program.Output) -> Swift.Bool {
+            let said = (output.error + "\n" + output.output).lowercased()
+            return Self.faults.contains { said.contains($0) }
+        }
+
+        static let faults = [
+            "failed to connect to", "operation too slow", "could not resolve host", "connection reset", "connection refused",
+            "connection timed out", "operation timed out", "the remote end hung up", "early eof", "rpc failed",
+            "unable to access", "ssl_error", "gnutls", "returned error: 5", "temporary failure in name resolution",
+        ]
 
         static func root(_ configuration: Swift.String) -> Path::Path? {
             let prefix = "sdkRootPath: "

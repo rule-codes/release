@@ -31,6 +31,11 @@
             }
         }
 
+        package static func location(of identity: Swift.String, in resolved: Swift.String) -> Swift.String? {
+            guard let value = try? IETF.RFC.`8259`.Decode.parse(Swift.Array(resolved.utf8).map(Byte.init(bitPattern:))) else { return nil }
+            return (value["pins"]?.array ?? []).first { $0["identity"]?.string == identity }?["location"]?.string
+        }
+
         public static func moved(from before: [Self], to after: [Self]) -> [Swift.String] {
             after.compactMap { pin in
                 let earlier = before.first { $0.identity == pin.identity }

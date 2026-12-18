@@ -5,11 +5,14 @@
     import Environment
     import File_System
     import File_System_Interface
+    import ISO_9945_Kernel_Time
+    import Kernel
     import Kernel_File
     import Path
     import Process
     import Process_Interface
     import Release_Docker
+    import Time
 
     extension Release.Server {
         public struct Command: Sendable, Equatable {
@@ -44,25 +47,38 @@
                 Process.Exit.normal(1)
             }
             let program = Release.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
+            let log = Self.log(for: release, home: home)
             if let package = (try? Path::Path(validating: file)).flatMap(Self.package(of:)) {
-                update(package: package, program: program)
+                update(package: package, program: program, log: log)
             }
             let machine: Release.Server.Machine
-            do throws(Release.Server.Cause) { machine = try Self.machine(for: release, on: application, home: home, program: program) } catch {
-                print("error: " + error.text)
-                Process.Exit.normal(1)
+            do throws(Release.Server.Cause) { machine = try Self.machine(for: release, on: application, home: home, program: program, log: log) } catch {
+                Self.end(1, "error: " + error.text, log)
             }
             do throws(Release.Server.Failure) {
                 _ = try await release.run(machine)
-                Process.Exit.normal(0)
+                Self.end(0, nil, log)
             } catch {
-                if case .replaced = error {
-                    print("not released: " + error.reason)
-                    Process.Exit.normal(0)
-                }
-                print("error: " + error.reason)
-                Process.Exit.normal(1)
+                if case .replaced = error { Self.end(0, "not released: " + error.reason, log) }
+                Self.end(1, "error: " + error.reason, log)
             }
+        }
+
+        static func end(_ code: Int32, _ words: Swift.String?, _ log: Log) -> Never {
+            if let words { log(words) }
+            print(log.named)
+            Process.Exit.normal(code)
+        }
+
+        static func log(for server: Release.Server, home: Path::Path) -> Log {
+            if let continued = Environment.read(Log.continued).flatMap({ try? Path::Path(validating: $0) }) {
+                return .opened(continued, continuing: true)
+            }
+            let folder = home / ("Library/Logs/release" as Path::Path)
+            let file = clone(of: server.repository).flatMap {
+                Log.file(in: folder, clone: $0, seconds: Time.Instant.realtime().seconds, process: "\(Kernel.Process.current)")
+            }
+            return .opened(file, continuing: false)
         }
 
         public static func parse(_ arguments: [Swift.String]) throws(Command::Command.Error) -> Self {
@@ -79,7 +95,8 @@
             for server: Release.Server,
             on application: Release.Server.Host.Clever,
             home: Path::Path,
-            program: Release.Program
+            program: Release.Program,
+            log: Log = Log(file: nil)
         ) throws(Release.Server.Cause) -> Release.Server.Machine {
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now
@@ -114,7 +131,7 @@
                     // REASON: a clock's sleep throws untyped, and a cancelled wait only ends the pause early.
                     try? await clock.sleep(for: duration)
                 },
-                log: { print($0) },
+                log: { log($0) },
                 elapsed: { began.duration(to: clock.now) }
             )
         }
@@ -177,16 +194,20 @@
                 name: "release",
                 abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
                 discussion: """
-                    Updates this command first, and runs its new build when rule-codes/release moved. Makes the release \
-                    clone exactly main, resolves afresh and waits until each new pin is ten minutes old, commits the \
-                    resolution, takes the test result of main's head from census or else runs the tests once, builds \
-                    the static Linux binary once, builds the image, checks it with the server's own \
-                    requests, pushes it by digest and hands it to the Clever Cloud application. Once the application \
-                    started the deployment, the resolution is pushed to main; then the release waits for the deployment \
-                    and the health address. A failure names its cause: the host refused the image, started no \
-                    deployment, stopped it, or runs it unhealthy. Nothing is put back after a deployment, because the \
-                    new version may have migrated the database. Needs docker running and logged in to the registry, \
-                    and the Clever CLI logged in.
+                    Updates this command first, but only when main of rule-codes/release moved from the commit it \
+                    was built from, and then runs its new build. Makes the release clone exactly main and resolves \
+                    afresh; after a fault it resolves once more on the packages it has, and fetches them all again \
+                    only when that fails for a reason that is not the network. Stops as replaced when a newer release \
+                    is queued or main has a newer head: before each resolution, after it, and before the push. Commits \
+                    the resolution, takes the test result of main's head from census or else runs the tests once, \
+                    builds the static Linux binary once, builds the image, checks it with the server's own requests, \
+                    pushes it by digest and hands it to the Clever Cloud application. Once the application started \
+                    the deployment, the resolution is pushed to main; then the release waits for the deployment and \
+                    the health address. A failure names its cause: the host refused the image, started no deployment, \
+                    stopped it, or runs it unhealthy. Nothing is put back after a deployment, because the new version \
+                    may have migrated the database. Each line, with the seconds of each phase, is also written to one \
+                    file in ~/Library/Logs/release, which the last line names. Needs docker running and logged in to \
+                    the registry, and the Clever CLI logged in.
                     """
             )
         }

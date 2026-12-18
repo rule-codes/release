@@ -1,5 +1,6 @@
 #if Command
     import Environment
+    import Git
     import Kernel_File
     import Process
 
@@ -19,34 +20,63 @@
             return bin.appending(name)
         }
 
-        static func update(package: Path::Path, program: Release.Program) {
+        package static func current(built: Git.Object.ID?, head: Git.Object.ID?) -> Swift.Bool {
+            guard let built, let head else { return false }
+            return built == head
+        }
+
+        static func head(of resolved: Swift.String?) -> Git.Object.ID? {
+            guard let resolved, let remote = Release.Server.Pin.location(of: "release", in: resolved) else { return nil }
+            do throws(Release.Server.Cause) {
+                let main = try Release.Server.Source.main()
+                do throws(Git.Client.Error) { return try Git.Client().probe(remote, ref: main.branch).object } catch { return nil }
+            } catch {
+                return nil
+            }
+        }
+
+        static func update(package: Path::Path, program: Release.Program, log: Log) {
             guard Environment.read(updated) == nil else { return }
+            let clock = _Concurrency.ContinuousClock()
+            let began = clock.now
+            func took(_ phase: Swift.String = "own update") -> Swift.String {
+                "time: the release command's \(phase) took \(began.duration(to: clock.now).components.seconds) s"
+            }
             let resolved = package / ("Package.resolved" as Path::Path)
-            let before = revision(in: read(resolved))
+            let text = read(resolved)
+            let before = revision(in: text)
+            if current(built: before, head: head(of: text)) {
+                log("the release command is built from main's head of rule-codes/release, \(before.map(Release.Server.abbreviated) ?? ""); it does not update itself")
+                log(took())
+                return
+            }
             let updating = program.run(["swift", "package", "update"], in: package)
             guard updating.succeeded else {
-                print("the release command could not update itself; it runs as it was built:\n\(updating.said)")
+                log("the release command could not update itself; it runs as it was built:\n\(updating.said)")
+                log(took())
                 return
             }
             let after = revision(in: read(resolved))
-            guard let after, after != before else { return }
-            print("rule-codes/release moved from \(before.map(Release.Server.abbreviated) ?? "nothing") to \(Release.Server.abbreviated(after)); the release command builds itself again")
+            guard let after, after != before else {
+                log(took())
+                return
+            }
+            log("rule-codes/release moved from \(before.map(Release.Server.abbreviated) ?? "nothing") to \(Release.Server.abbreviated(after)); the release command builds itself again")
             guard let executable = CommandLine.arguments.first.flatMap({ try? Path::Path(validating: $0) }), let product = executable.lastComponent else {
-                print("error: the release command does not know its own program")
-                Process.Exit.normal(1)
+                end(1, "error: the release command does not know its own program", log)
             }
             let built = program.run(["swift", "build", "--product", "\(product)"], in: package)
             guard built.succeeded else {
-                print("error: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))")
-                Process.Exit.normal(1)
+                end(1, "error: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))", log)
             }
             let shown = Release.trimmed(program.run(["swift", "build", "--product", "\(product)", "--show-bin-path"], in: package).output)
             guard let bin = try? Path::Path(validating: shown) else {
-                print("error: swift build names no folder of the rebuilt release command:\n\(shown)")
-                Process.Exit.normal(1)
+                end(1, "error: swift build names no folder of the rebuilt release command:\n\(shown)", log)
             }
+            log(took("own update and build"))
+            let continued = log.file.map { ["\(Log.continued)=\($0)"] } ?? []
             let ran = program.run(
-                ["\(updated)=1", Self.rebuilt(executable, in: bin).string] + CommandLine.arguments.dropFirst(),
+                ["\(updated)=1"] + continued + [Self.rebuilt(executable, in: bin).string] + CommandLine.arguments.dropFirst(),
                 in: package,
                 streams: .inherited
             )

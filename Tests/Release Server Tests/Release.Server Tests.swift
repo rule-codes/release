@@ -9,6 +9,7 @@
         struct State: Sendable {
             var head = World.id("e1")
             var newest = World.id("e1")
+            var moving: String?
             var discarded: [Path::Path] = []
             var before: String? = World.resolved(["json": "a1"])
             var resolutions: [[Release.Server.Pin]] = [[World.pin("json", "a1")]]
@@ -73,7 +74,12 @@
 
         func read<T: Sendable>(_ body: (State) -> T) -> T { state.withLock { body($0) } }
 
-        func note(_ event: String) { state.withLock { $0.events.append(event) } }
+        func note(_ event: String) {
+            state.withLock { state in
+                state.events.append(event)
+                if event == state.moving { state.newest = World.id("e9") }
+            }
+        }
 
         var machine: Release.Server.Machine {
             .init(
@@ -437,6 +443,51 @@
                 try await server.run(world.machine)
             }
             #expect(world.read(\.built) == 0)
+        }
+
+        @Test
+        func `a release whose main has a newer head before the update is replaced before it resolves`() async throws {
+            let world = World { $0.newest = World.id("e9") }
+            await #expect(throws: Release.Server.Failure.self) { try await Release.Server.example.run(world.machine) }
+            #expect(!world.read(\.events).contains("resolve"))
+        }
+
+        @Test
+        func `a release whose main moves during the update is replaced before it builds`() async throws {
+            let world = World { $0.moving = "resolve" }
+            await #expect(throws: Release.Server.Failure.replaced("the release of main's newer head \(World.id("e9"))")) {
+                try await Release.Server.example.run(world.machine)
+            }
+            #expect(world.read(\.events).contains("resolve"))
+            #expect(world.read(\.built) == 0)
+        }
+
+        @Test
+        func `a release whose main moves during the build is replaced before it pushes or deploys`() async throws {
+            let world = World { $0.moving = "image" }
+            await #expect(throws: Release.Server.Failure.replaced("the release of main's newer head \(World.id("e9"))")) {
+                try await Release.Server.example.run(world.machine)
+            }
+            #expect(world.read(\.built) == 1)
+            #expect(!world.read(\.events).contains("push"))
+            #expect(!world.read(\.events).contains("deploy"))
+        }
+
+        @Test
+        func `the time of each phase is logged`() async throws {
+            let world = World()
+            _ = try await Release.Server.example.run(world.machine)
+            for phase in ["the wait for other releases", "the fetch", "the update", "the build, the tests and the image", "the push", "the deployment", "the release"] {
+                #expect(world.logged.contains("time: \(phase) took"))
+            }
+        }
+
+        @Test
+        func `a resolution names where it fetches each package`() {
+            let resolved = World.resolved(["release": "a1", "json": "b1"])
+            #expect(Release.Server.Pin.location(of: "release", in: resolved) == "https://example.com/release")
+            #expect(Release.Server.Pin.location(of: "other", in: resolved) == nil)
+            #expect(Release.Server.Pin.location(of: "release", in: "not json") == nil)
         }
 
         @Test
