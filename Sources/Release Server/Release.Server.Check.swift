@@ -1,4 +1,9 @@
 #if Server
+    internal import ASCII
+    internal import Byte
+    internal import HTTP
+    internal import HTTP_Server
+    internal import HTTP_Server_Test_Support
     extension Release.Server {
         public struct Check: Sendable, Equatable {
             public let database: ISO.`9075`.Identifier
@@ -15,6 +20,12 @@
 
             public let map: IETF.RFC.`3986`.URI.Path?
 
+            public let databases: [Database]
+
+            public let crawl: Crawl?
+
+            public let stack: Cardinal?
+
             public init(
                 database: ISO.`9075`.Identifier,
                 variable: Environment.Name,
@@ -22,8 +33,14 @@
                 port: IETF.RFC.`3986`.URI.Port = .init(8080),
                 health: IETF.RFC.`3986`.URI.Path = ["health"],
                 requests: [Request],
-                map: IETF.RFC.`3986`.URI.Path? = nil
+                map: IETF.RFC.`3986`.URI.Path? = nil,
+                databases: [Database] = [],
+                crawl: Crawl? = nil,
+                stack: Cardinal? = nil
             ) {
+                self.databases = databases
+                self.crawl = crawl
+                self.stack = stack
                 self.database = database
                 self.variable = variable
                 self.environment = environment
@@ -46,6 +63,58 @@
     }
 
     extension Release.Server.Check {
+        func crawled(_ crawl: Crawl, at address: IETF.RFC.`3986`.URI.Authority, _ machine: Release.Server.Machine) async -> [Swift.String] {
+            var wrong: [Swift.String] = []
+            let origin = "http://" + Swift.String(ascii: address.host) + (address.port.map { ":\($0)" } ?? "")
+
+            @Sendable func ask(_ target: Swift.String, _ jar: Swift.String = "") async -> Release.Server.Answer {
+                let headers: [IETF.RFC.`9110`.Field] = jar.isEmpty ? [] : ((try? IETF.RFC.`9110`.Field(name: "Cookie", value: jar)).map { [$0] } ?? [])
+                guard let uri = try? IETF.RFC.`3986`.URI(origin + target) else { return .init(status: nil, failure: "\(target) is no address") }
+                return await machine.web.ask(.init(address: uri, headers: headers, route: .loopback))
+            }
+
+            for name in ["/robots.txt", "/llms.txt"] {
+                let answer = await ask(name)
+                if answer.status?.code != 200 || answer.body.isEmpty { wrong.append("\(name) answers \(answer.code)\(answer.body.isEmpty ? " with no text" : "")") }
+            }
+
+            var jars: [(Swift.String, Swift.String)] = [("signed out", "")]
+            if let login = crawl.login {
+                let question: Release.Server.Question
+                do throws(IETF.RFC.`3986`.Error) { question = try login.question(at: address) } catch {
+                    return wrong + ["the sign-in \(login.name) is no address: \(error)"]
+                }
+                let signed = await machine.web.ask(question)
+                if let status = signed.status, status.code < 400 {
+                    let cookies = signed.headers.compactMap { field -> Swift.String? in
+                        guard field.name == IETF.RFC.`9110`.Field.Name(unchecked: "Set-Cookie") else { return nil }
+                        return field.value.description.split(separator: ";").first.map(Swift.String.init)
+                    }
+                    jars.append(("signed in", cookies.joined(separator: "; ")))
+                } else {
+                    wrong.append("the sign-in \(login.name) answers \(signed.code)")
+                }
+            }
+
+            for (kind, jar) in jars {
+                let found = await HTTP.Server.Crawl(
+                    origin: origin,
+                    start: crawl.start.map { .init(unchecked: "/" + $0.map { "\($0)" }.joined(separator: "/")) },
+                    limit: Int(clamping: UInt(crawl.limit))
+                ) { target in
+                    let answer = await ask(target.reference ?? "/", jar)
+                    return .init(status: answer.status ?? .init(599), headers: answer.headers, content: Swift.Array(answer.body.utf8).map(Byte.init(bitPattern:)))
+                }
+                let reached = Cardinal(UInt(found.pages.values.filter { $0.status.code == 200 }.count))
+                machine.log("check: the crawl \(kind) read \(found.pages.count) pages, \(reached) answered 200")
+                for page in found.pages.values.sorted(by: { ($0.path.reference ?? "") < ($1.path.reference ?? "") }) where page.status.code >= 500 {
+                    wrong.append("the crawl \(kind): \(page.path.reference ?? "") answers \(page.status.code)")
+                }
+                if reached < crawl.least { wrong.append("the crawl \(kind) reached \(reached) pages, fewer than \(crawl.least)") }
+            }
+            return wrong
+        }
+
         public static func postgres() throws(OCI.Distribution.Reference.Error) -> OCI.Distribution.Reference {
             try .init("postgres:18")
         }
@@ -110,21 +179,23 @@
             } catch {
                 return "\(postgres) did not start:\n\(error.text)"
             }
-            var created: Release.Server.Cause? = nil
-            var attempt: Cardinal = 1
-            while true {
-                do throws(Release.Server.Cause) {
-                    try engine.execute(Self.create(database), in: names.database)
-                    created = nil
-                    break
-                } catch {
-                    created = error
+            for database in [database] + databases.map(\.name) {
+                var created: Release.Server.Cause? = nil
+                var attempt: Cardinal = 1
+                while true {
+                    do throws(Release.Server.Cause) {
+                        try engine.execute(Self.create(database), in: names.database)
+                        created = nil
+                        break
+                    } catch {
+                        created = error
+                    }
+                    guard attempt < Self.creations else { break }
+                    attempt += .one
+                    await machine.pause(.seconds(1))
                 }
-                guard attempt < Self.creations else { break }
-                attempt += .one
-                await machine.pause(.seconds(1))
+                if let created { return "the database \(database.name) was not created in \(Self.creations) tries:\n\(created.text)" }
             }
-            if let created { return "the database \(database.name) was not created in \(Self.creations) tries:\n\(created.text)" }
             do throws(Release.Server.Cause) {
                 try engine.execute(Self.create(Self.tests), in: names.database)
             } catch {
@@ -166,7 +237,9 @@
             }
 
             var variables = environment.filter { $0.key != port }
-            variables[variable] = "postgres://postgres@\(names.database):5432/\(database.name)?sslmode=disable"
+            func url(_ database: ISO.`9075`.Identifier) -> Swift.String { "postgres://postgres@\(names.database):5432/\(database.name)?sslmode=disable" }
+            variables[variable] = url(database)
+            for further in databases { variables[further.variable] = url(further.name) }
             variables[port] = "\(self.port.value)"
             do throws(Release.Server.Cause) {
                 try engine.start(.init(name: names.server, image: image, network: names.network, platform: platform, environment: variables, port: self.port))
@@ -213,6 +286,18 @@
                     machine.log("check: \(request.name) answers \(answer.code)")
                 } else {
                     wrong.append("\(request.name) answers \(answer.code), not \(request.status.code)")
+                }
+            }
+            if let crawl { wrong += await self.crawled(crawl, at: address, machine) }
+            if let budget = stack {
+                if let used = engine.stack(of: names.server) {
+                    if used > budget {
+                        wrong.append("a thread of the server used \(used) bytes of stack, over the budget of \(budget)")
+                    } else {
+                        machine.log("check: the deepest stack used is \(used) of \(budget) bytes")
+                    }
+                } else {
+                    machine.log("check: the stack of the server cannot be measured here, so its budget of \(budget) bytes is not checked")
                 }
             }
             guard wrong.isEmpty else { return (wrong + [log()]).joined(separator: "\n") }

@@ -149,6 +149,7 @@
                     execute: { _ in },
                     address: { _ in try? IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") },
                     state: { _ in .running },
+                    stack: { _ in nil },
                     log: { _ in "" },
                     remove: { input in self.note("remove \(input.containers.map(\.description).joined(separator: ","))") }
                 ),

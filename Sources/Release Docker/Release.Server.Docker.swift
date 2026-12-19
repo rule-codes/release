@@ -1,5 +1,8 @@
 #if Docker
     package import Release_Server
+    #if os(Linux)
+        import Linux_Kernel_Thread
+    #endif
 
     extension Release.Server.Registry {
         package static func docker(_ server: Release.Server, package: Path::Path, program: Release.Program) -> Self {
@@ -96,6 +99,15 @@
                 state: { input in
                     let running = Release.trimmed(program.run(["docker", "inspect", "--format", "{{.State.Running}}", "\(input.container)"]).output)
                     return running == "true" ? .running : .stopped
+                },
+                stack: { input in
+                    #if os(Linux)
+                        let pid = Release.trimmed(program.run(["docker", "inspect", "--format", "{{.State.Pid}}", "\(input.container)"]).output)
+                        guard let process = Int32(pid), process > 0 else { return nil }
+                        return try? Linux.Thread.Stack.Use(of: .init(process)).peak
+                    #else
+                        return nil
+                    #endif
                 },
                 log: { input in
                     program.run(["docker", "logs", "--tail", "\(input.lines)", "\(input.container)"]).said

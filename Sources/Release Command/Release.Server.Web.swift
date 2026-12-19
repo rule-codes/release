@@ -27,7 +27,7 @@
                     }
                 do throws(HTTP.Client.Error) {
                     let response = try await client.send(request)
-                    return .init(status: response.status, body: Swift.String(decoding: (response.content ?? []).map(\.bitPattern), as: UTF8.self))
+                    return .init(status: response.status, headers: response.headers, body: Swift.String(decoding: (response.content ?? []).map(\.bitPattern), as: UTF8.self))
                 } catch {
                     return .init(status: nil, failure: "\(error)")
                 }

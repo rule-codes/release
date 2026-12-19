@@ -15,6 +15,8 @@
 
                 func state(of container: Release.Server.Engine.Name) -> Release.Server.Container.State
 
+                func stack(of container: Release.Server.Engine.Name) -> Cardinal?
+
                 func log(of container: Release.Server.Engine.Name, lines: Cardinal) -> Swift.String
 
                 func remove(_ containers: [Release.Server.Engine.Name], network: Release.Server.Engine.Name)

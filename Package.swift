@@ -49,6 +49,8 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/byte", branch: "main"),
         .package(url: "https://github.com/rule-codes/http", branch: "main"),
         .package(url: "https://github.com/rule-codes/http-client", branch: "main", traits: ["Socket"]),
+        .package(url: "https://github.com/rule-codes/http-server", branch: "main"),
+        .package(url: "https://github.com/rule-codes/linux-kernel", branch: "main"),
         .package(url: "https://github.com/rule-codes/interface", branch: "main"),
         .package(url: "https://github.com/rule-codes/ip-address", branch: "main"),
         .package(url: "https://github.com/rule-codes/ietf-rfc-791", branch: "main"),
@@ -96,8 +98,12 @@ let package = Package(
                 .product(name: "Cardinal", package: "cardinal"),
                 .product(name: "Environment", package: "environment"),
                 .product(name: "FIPS 180-4 Digest", package: "nist-fips-180-4"),
+                .product(name: "Byte", package: "byte"),
                 .product(name: "Git", package: "git"),
                 .product(name: "GitHub", package: "github"),
+                .product(name: "HTTP", package: "http"),
+                .product(name: "HTTP Server", package: "http-server"),
+                .product(name: "HTTP Server Test Support", package: "http-server"),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
                 .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
@@ -122,6 +128,7 @@ let package = Package(
             dependencies: [
                 .target(name: "Release Server"),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
+                .product(name: "Linux Kernel Thread", package: "linux-kernel", condition: .when(platforms: [.linux])),
             ]
         ),
         .target(
