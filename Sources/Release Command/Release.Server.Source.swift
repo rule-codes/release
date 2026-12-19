@@ -6,6 +6,7 @@
     extension Release.Server.Source {
         static func git(_ server: Release.Server, clone root: Path::Path, client: Git.Client = Git.Client()) -> Self {
             let resolved: Path::Path = server.folder.map { $0 / ("Package.resolved" as Path::Path) } ?? "Package.resolved"
+            let tracked: Git.Path = "\(resolved.string)"
             let remote = "\(server.repository)"
             return Self(
                 prepare: { _ throws(Release.Server.Cause) in
@@ -26,7 +27,7 @@
                 },
                 commit: { input throws(Release.Server.Cause) in
                     do throws(Git.Client.Error) {
-                        try client.add(forcing: [resolved.string], at: root)
+                        try client.add(forcing: [tracked], at: root)
                         if try client.staged(at: root).contains(resolved.string) {
                             _ = try client.commit(message: input.message, at: root)
                         }
@@ -49,7 +50,7 @@
                     input.later == input.earlier || ((try? client.ancestor(input.earlier, of: input.later, at: root)) ?? false)
                 },
                 resolved: { input in
-                    ((try? client.contents(of: resolved.string, at: input.commit, in: root)) ?? nil).map { Swift.String(decoding: $0, as: UTF8.self) }
+                    ((try? client.contents(of: tracked, at: input.commit, in: root)) ?? nil).map { Swift.String(decoding: $0, as: UTF8.self) }
                 },
                 record: { input in
                     let main: (branch: Git.Ref.Name, tracking: Git.Ref.Name)
