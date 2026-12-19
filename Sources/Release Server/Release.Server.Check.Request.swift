@@ -1,5 +1,6 @@
 #if Server
     internal import ASCII
+    internal import IANA_Media_Types
 
     extension Release.Server.Check {
         public struct Request: Sendable, Equatable {
