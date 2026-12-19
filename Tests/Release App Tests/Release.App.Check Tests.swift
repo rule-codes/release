@@ -8,8 +8,8 @@
         static let plist: [(Swift.String, Plist)] = [
             ("SUFeedURL", .string("https://example.com/example/appcast.xml")),
             ("SUPublicEDKey", .string("7JL5My8Y4CjcUcBWyalA5OdH92bUbTCwg3AGGkll/44=")),
-            ("SURequireSignedFeed", .bool(true)),
-            ("SUVerifyUpdateBeforeExtraction", .bool(true)),
+            ("SURequireSignedFeed", true),
+            ("SUVerifyUpdateBeforeExtraction", true),
         ]
 
         static let settings = [
@@ -50,8 +50,8 @@
 
         @Test(arguments: [
             ("SUFeedURL", Plist.string("http://example.com/example/appcast.xml"), Release.App.Rule.feed),
-            ("SURequireSignedFeed", .bool(false), .signedFeed),
-            ("SUVerifyUpdateBeforeExtraction", .bool(false), .verifyBeforeExtraction),
+            ("SURequireSignedFeed", false, .signedFeed),
+            ("SUVerifyUpdateBeforeExtraction", false, .verifyBeforeExtraction),
             ("SUPublicEDKey", .string("SPARKLE_PUBLIC_KEY_NOT_SET"), .publicKey),
         ])
         func `a wrong Info.plist key fails only its rule`(key: Swift.String, value: Plist, rule: Release.App.Rule) {
