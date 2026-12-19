@@ -97,7 +97,17 @@
             var made: (commit: Commit, tag: OCI.Distribution.Reference)?
             for (index, only) in routes.enumerated() {
                 try Self.current(ticket, head: checkout.head, machine)
-                let pins = try resolve(only, machine)
+                let pins: [Pin]
+                do throws(Failure) {
+                    pins = try resolve(only, machine)
+                } catch {
+                    guard index + 1 < routes.count else { throw error }
+                    let next = routes[index + 1]
+                    machine.log(
+                        "this route did not resolve, so the release tries \(next.isEmpty ? "every package at its latest" : "the pins of the last release with the newest " + Self.names(next)):\n\(error.reason)"
+                    )
+                    continue
+                }
                 let commit: Commit
                 do throws(Cause) { commit = try machine.source.commit(only.isEmpty ? Self.resolution : Self.owned) } catch { throw .unresolved(error.text) }
                 let moved = Pin.moved(from: before, to: pins)

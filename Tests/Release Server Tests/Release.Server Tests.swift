@@ -16,6 +16,7 @@
             var resolved = 0
             var unbuilt: String?
             var unbuilts: [String?] = []
+            var unresolveds: [String?] = []
             var fresh = false
             var untested: String?
             var tested = 0
@@ -106,8 +107,10 @@
                     }
                 ),
                 builder: .init(
-                    resolve: { input in
+                    resolve: { input throws(Release.Server.Cause) in
                         self.note("resolve" + (input.only.isEmpty ? "" : " " + input.only.map(\.underlying).joined(separator: ",")))
+                        let failure = self.state.withLock { state in state.unresolveds.isEmpty ? nil : state.unresolveds.removeFirst() }
+                        if let failure { throw .init(failure) }
                         return self.state.withLock { state in
                             let index = Swift.min(state.resolved, state.resolutions.count - 1)
                             state.resolved += 1
@@ -286,6 +289,17 @@
             _ = try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
             #expect(world.read(\.events).prefix(7) == ["prepare", "resolve", "commit", "test", "build", "resolve coordination", "commit"])
             #expect(world.logged.contains("this route failed, so the release tries the pins of the last release with the newest coordination"))
+        }
+
+        @Test
+        func `own packages whose pins do not resolve fall to updating every package`() async throws {
+            let world = World {
+                $0.fresh = true
+                $0.unresolveds = ["error: Trait 'Time' is not declared by package 'json'"]
+            }
+            _ = try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
+            #expect(world.read(\.events).prefix(4) == ["prepare", "resolve coordination", "resolve", "commit"])
+            #expect(world.logged.contains("this route did not resolve, so the release tries every package at its latest"))
         }
 
         @Test
