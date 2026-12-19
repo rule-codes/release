@@ -507,14 +507,6 @@
         }
 
         @Test
-        func `a resolution names where it fetches each package`() {
-            let resolved = World.resolved(["release": "a1", "json": "b1"])
-            #expect(Release.Server.Pin.location(of: "release", in: resolved) == "https://example.com/release")
-            #expect(Release.Server.Pin.location(of: "other", in: resolved) == nil)
-            #expect(Release.Server.Pin.location(of: "release", in: "not json") == nil)
-        }
-
-        @Test
         func `a release whose main moved since the fetch deploys and says that it did not record`() async throws {
             let world = World { $0.record = .moved(World.id("e3")) }
             let outcome = try await Release.Server.example.run(world.machine)

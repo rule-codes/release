@@ -2,6 +2,7 @@
     import Environment
     import Git
     import Kernel_File
+    import Package_Manager
     import Process
 
     extension Release.Server.Command {
@@ -26,7 +27,7 @@
         }
 
         static func head(of resolved: Swift.String?) -> Git.Object.ID? {
-            guard let resolved, let remote = Release.Server.Pin.location(of: "release", in: resolved) else { return nil }
+            guard let resolved, let remote = (try? Package.Resolved(parsing: resolved))?.pin(for: "release")?.location else { return nil }
             do throws(Release.Server.Cause) {
                 let main = try Release.Server.Source.main()
                 do throws(Git.Client.Error) { return try Git.Client().probe(remote, ref: main.branch).object } catch { return nil }

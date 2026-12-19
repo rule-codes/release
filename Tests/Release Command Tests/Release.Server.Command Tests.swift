@@ -96,7 +96,7 @@
         @Test
         func `the command reads which commit of rule-codes/release a resolution pins`() {
             let revision = Swift.String(repeating: "abc123", count: 7).prefix(40)
-            let resolved = #"{"pins":[{"identity":"release","state":{"branch":"main","revision":"\#(revision)"}}],"version":3}"#
+            let resolved = #"{"pins":[{"identity":"release","kind":"remoteSourceControl","location":"https://example.com/release","state":{"branch":"main","revision":"\#(revision)"}}],"version":3}"#
             #expect(Release.Server.Command.revision(in: resolved)?.rawValue == Swift.String(revision))
             #expect(Release.Server.Command.revision(in: nil) == nil)
         }

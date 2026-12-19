@@ -1,5 +1,5 @@
 #if Server
-    import IETF_RFC_8259
+    import Package_Manager
 
     extension Release.Server {
         public struct Pin: Sendable, Equatable {
@@ -16,24 +16,10 @@
 
     extension Release.Server.Pin {
         public static func pins(in resolved: Swift.String) -> [Self] {
-            let value: IETF.RFC.`8259`.Value
-            do throws(IETF.RFC.`8259`.Error) {
-                value = try IETF.RFC.`8259`.Decode.parse(Swift.Array(resolved.utf8).map(Byte.init(bitPattern:)))
-            } catch {
-                return []
+            guard let file = try? Package.Resolved(parsing: resolved) else { return [] }
+            return file.pins.compactMap { pin in
+                Git.Object.ID(rawValue: pin.state.revision).map { Self(identity: pin.identity, revision: $0) }
             }
-            return (value["pins"]?.array ?? []).compactMap { pin in
-                guard
-                    let identity = pin["identity"]?.string,
-                    let revision = pin["state"]?["revision"]?.string.flatMap(Git.Object.ID.init(rawValue:))
-                else { return nil }
-                return Self(identity: .init(_unchecked: identity), revision: revision)
-            }
-        }
-
-        package static func location(of identity: Swift.String, in resolved: Swift.String) -> Swift.String? {
-            guard let value = try? IETF.RFC.`8259`.Decode.parse(Swift.Array(resolved.utf8).map(Byte.init(bitPattern:))) else { return nil }
-            return (value["pins"]?.array ?? []).first { $0["identity"]?.string == identity }?["location"]?.string
         }
 
         public static func moved(from before: [Self], to after: [Self]) -> [Swift.String] {

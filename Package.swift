@@ -107,7 +107,7 @@ let package = Package(
                 .product(name: "OCI Distribution", package: "oci-distribution"),
                 .product(name: "OCI Image", package: "oci-image"),
                 .product(name: "Package", package: "package"),
-                .product(name: "Package Manager Model", package: "package-manager"),
+                .product(name: "Package Manager", package: "package-manager"),
                 .product(name: "Path", package: "path"),
                 .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),

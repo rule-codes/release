@@ -1,7 +1,6 @@
 #if App
     import Kernel_File
     import File_System
-    import IETF_RFC_8259
     public import Licensing_Acknowledgements
     import Package_Manager
 
@@ -51,19 +50,13 @@
         }
 
         static func checkouts(resolved: Swift.String, repository: Path::Path) -> [Package.Dependency.Evaluation.Identity: Path::Path] {
-            let value: IETF.RFC.`8259`.Value
-            do throws(IETF.RFC.`8259`.Error) {
-                value = try IETF.RFC.`8259`.Decode.parse(Swift.Array(resolved.utf8).map(Byte.init(bitPattern:)))
-            } catch {
-                return [:]
-            }
+            guard let file = try? Package.Resolved(parsing: resolved) else { return [:] }
             var checkouts: [Package.Dependency.Evaluation.Identity: Path::Path] = [:]
-            for pin in value["pins"]?.array ?? [] {
-                guard let identity = pin["identity"]?.string, let location = pin["location"]?.string,
-                    let folder = location.split(separator: "/").last.map({ Swift.String($0.replacing(/\.git$/, with: "")) }),
+            for pin in file.pins {
+                guard let folder = pin.location.split(separator: "/").last.map({ Swift.String($0.replacing(/\.git$/, with: "")) }),
                     let checkout = try? Release.App.path("\(repository.string)/.build/checkouts/\(folder)")
                 else { continue }
-                checkouts[.init(_unchecked: identity)] = checkout
+                checkouts[.init(_unchecked: pin.identity.underlying)] = checkout
             }
             return checkouts
         }
