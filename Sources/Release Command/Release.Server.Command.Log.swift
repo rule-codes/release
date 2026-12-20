@@ -24,7 +24,7 @@
         static func opened(_ file: Path::Path?, continuing: Swift.Bool) -> Self {
             guard let file else { return Self(file: nil) }
             guard !continuing else { return Self(file: file) }
-            do {
+            do throws(File.System.Write.Atomic.Error) {
                 try File.System.Writing.system.write([], to: file, intermediates: .created, options: .init())
             } catch {
                 print("the release log \(file) was not made; this release logs only here: \(error)")
@@ -37,7 +37,7 @@
             print(line)
             guard let file else { return }
             let bytes = Swift.Array((line + "\n").utf8).map(Byte.init(bitPattern:))
-            do {
+            do throws(File.System.Write.Append.Error) {
                 try File.System.Write.Append.append(bytes.span, to: file)
             } catch {
                 print("the release log \(file) was not written: \(error)")
