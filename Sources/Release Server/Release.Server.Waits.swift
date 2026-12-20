@@ -77,6 +77,12 @@
             for path in checkout.discarded { machine.log("discarded a local change in the clone: \(path)") }
             took("the fetch")
 
+            var unmet: [Swift.String] = []
+            for dependency in after {
+                if let reason = await dependency.unmet(machine) { unmet.append(reason) }
+            }
+            guard unmet.isEmpty else { throw .premature(unmet.joined(separator: "\n")) }
+
             var served: Check.Names?
             defer { if let served { machine.engine.remove([served.server, served.database], network: served.network) } }
             if let check {
@@ -190,10 +196,14 @@
             if case .red(let checked, let detail) = census {
                 throw .untested("census's \(Census.kind) check of \(Self.abbreviated(checked)) is red; nothing was built:\n\(detail)")
             }
-            if case .green(let checked, let at) = census {
+            if case .green(let checked, let at) = census, check == nil {
                 machine.log("tests: census's \(Census.kind) check of \(Self.abbreviated(checked)) is green (\(Self.shown(at))); they are not run again")
             } else {
-                machine.log("tests: census holds no \(Census.kind) result of \(Self.abbreviated(head)) or a later head of main; they run once, before the build")
+                if check == nil {
+                    machine.log("tests: census holds no \(Census.kind) result of \(Self.abbreviated(head)) or a later head of main; they run once, before the build")
+                } else {
+                    machine.log("tests: they run once, before the build, with the database server of the check; census's result does not stand for them")
+                }
                 let examining = machine.elapsed()
                 let summary: [Swift.String]
                 var environment: [Environment.Name: Swift.String] = [:]
@@ -204,12 +214,22 @@
                 do throws(Cause) { summary = try machine.builder.test(environment: environment) } catch { throw .untested(error.text + since) }
                 machine.log("time: the tests took \(Self.seconds(machine.elapsed() - examining)) s")
                 for line in summary { machine.log("tests: " + line) }
+                let skipped = Self.skipped(in: summary)
+                guard skipped.isEmpty else {
+                    throw .untested("tests were skipped, so this release is not tested; nothing was built:\n" + skipped.joined(separator: "\n"))
+                }
                 machine.log("tested these pins on this machine with Swift \(toolchain.version): they are the ones built and shipped")
             }
             let compiling = machine.elapsed()
             do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(error.text + since) }
             machine.log("time: the Linux build took \(Self.seconds(machine.elapsed() - compiling)) s")
             do throws(Cause) { try machine.registry.build(tag, tree: commit.tree) } catch { throw .unbuilt(error.text) }
+        }
+
+        static func skipped(in summary: [Swift.String]) -> [Swift.String] {
+            summary.filter { line in
+                line.lowercased().contains("skipped") && !line.hasPrefix("Executed ") && !line.hasPrefix("Test run with")
+            }
         }
 
         static func shown(_ address: IETF.RFC.`3986`.URI?) -> Swift.String {

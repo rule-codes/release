@@ -46,6 +46,14 @@
                         throw Self.cause(error)
                     }
                 },
+                head: { input throws(Release.Server.Cause) in
+                    let main = try Self.main()
+                    do throws(Git.Client.Error) {
+                        return try client.probe("\(input.repository)", ref: main.branch).object
+                    } catch {
+                        throw Self.cause(error)
+                    }
+                },
                 follows: { input in
                     input.later == input.earlier || ((try? client.ancestor(input.earlier, of: input.later, at: root)) ?? false)
                 },

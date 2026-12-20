@@ -26,6 +26,8 @@
 
             public let stack: Cardinal?
 
+            public let write: Write?
+
             public init(
                 database: ISO.`9075`.Identifier,
                 variable: Environment.Name,
@@ -36,8 +38,10 @@
                 map: IETF.RFC.`3986`.URI.Path? = nil,
                 databases: [Database] = [],
                 crawl: Crawl? = nil,
-                stack: Cardinal? = nil
+                stack: Cardinal? = nil,
+                write: Write? = nil
             ) {
+                self.write = write
                 self.databases = databases
                 self.crawl = crawl
                 self.stack = stack
@@ -288,6 +292,7 @@
                     wrong.append("\(request.name) answers \(answer.code), not \(request.status.code)")
                 }
             }
+            if let write, wrong.isEmpty, let failure = write.wrong(in: names.database, default: database, machine) { wrong.append(failure) }
             if let crawl { wrong += await self.crawled(crawl, at: address, machine) }
             if let budget = stack {
                 if let used = engine.stack(of: names.server) {

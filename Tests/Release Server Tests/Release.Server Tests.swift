@@ -42,6 +42,9 @@
             var log: [String] = []
             var events: [String] = []
             var environment: [Environment.Name: String] = [:]
+            var summary = ["Test run with 3 tests passed"]
+            var heads: [String: Git.Object.ID] = [:]
+            var live: [String: Release.Server.Answer] = [:]
         }
 
         let state: Mutex<State>
@@ -96,6 +99,10 @@
                         return .init(id: World.id("c1"), tree: World.id("f1"))
                     },
                     newest: { _ in self.read(\.newest) },
+                    head: { input throws(Release.Server.Cause) in
+                        guard let head = self.read({ $0.heads["\(input.repository)"] }) else { throw .init("fatal: repository not found") }
+                        return head
+                    },
                     follows: { input in input.later == input.earlier || input.later == World.id("e2") },
                     resolved: { _ in self.read(\.before) },
                     record: { input in
@@ -129,7 +136,7 @@
                         self.state.withLock { $0.environment = input.environment }
                         if let failure = self.read(\.untested) { throw .init(failure) }
                         self.state.withLock { $0.tested += 1 }
-                        return ["Test run with 3 tests passed"]
+                        return self.read(\.summary)
                     }
                 ),
                 registry: .init(
@@ -159,6 +166,7 @@
                 web: .init { input in
                     let address = input.question.address
                     if address.description.hasPrefix("https://rule.codes/repositories/checks.json") { return self.read(\.census) }
+                    if let live = self.read({ $0.live[address.description] }) { return live }
                     return self.state.withLock { state in
                         state.asked.append(address)
                         let code = state.health.count > 1 ? state.health.removeFirst() : state.health[0]
@@ -213,6 +221,10 @@
                     platform: try OCI.Image.Platform("linux/amd64")
                 )
             }
+        }
+
+        func with(after: [Release.Server.Dependency]) -> Release.Server {
+            Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, after: after)
         }
 
         func with(own: [Package.Resolution.Reference.Identity]) -> Release.Server {
@@ -542,6 +554,93 @@
         func `census names a GitHub remote by its owner and name, and holds no other remote`() {
             #expect(Release.Server.Census.repository(of: World.uri("https://github.com/rule-works/rule-codes-host.git"))?.description == "rule-works/rule-codes-host")
             #expect(Release.Server.Census.repository(of: World.uri("https://example.com/owner/name.git")) == nil)
+        }
+
+        @Test
+        func `a test that was skipped stops the release before the build, and is named`() async throws {
+            let world = World {
+                $0.summary = ["Test postgres() skipped: \"POSTGRES_HOST is not set\"", "Test run with 3 tests passed after 0.1 seconds"]
+            }
+            await #expect(throws: Release.Server.Failure.untested("tests were skipped, so this release is not tested; nothing was built:\nTest postgres() skipped: \"POSTGRES_HOST is not set\"")) {
+                try await Release.Server.example.run(world.machine)
+            }
+            #expect(world.read(\.built) == 0)
+        }
+
+        @Test
+        func `a count of tests that names no skipped test does not stop the release`() {
+            let summary = ["Executed 4 tests, with 0 tests skipped and 0 failures (0 unexpected) in 0.1 seconds", "Test run with 3 tests passed after 0.1 seconds"]
+            #expect(Release.Server.skipped(in: summary).isEmpty)
+            #expect(Release.Server.skipped(in: ["Test Case 'Store.testWrite' skipped (0.001 seconds)."]) == ["Test Case 'Store.testWrite' skipped (0.001 seconds)."])
+        }
+
+        @Test
+        func `a server with a check runs its tests with its database even when census holds a green check`() async throws {
+            let world = World { $0.census = .init(status: .ok, body: #"{"checks":[{"kind":"linux","head":"\#(World.id("e1"))","state":"green","run":"https://example.com/run/4"}]}"#) }
+            let example = try Release.Server.example
+            let server = Release.Server(
+                product: example.product,
+                repository: example.repository,
+                image: example.image,
+                health: example.health,
+                toolchain: example.toolchain,
+                platform: example.platform,
+                check: try Release.Server.Check.example
+            )
+            _ = try? await server.run(world.machine)
+            #expect(world.read(\.tested) == 1)
+            #expect(world.read(\.environment)[try .init("POSTGRES_DB")] == "test")
+        }
+
+        static let reader = World.uri("https://github.com/owner/reader.git")
+        static let live = World.uri("https://reader.example/version")
+
+        @Test
+        func `a dependency that runs the head of its main lets the release go on`() async throws {
+            let world = World {
+                $0.heads["\(Self.reader)"] = World.id("a7")
+                $0.live["\(Self.live)"] = .init(status: .ok, body: #"{"commit":"\#(World.short("a7"))"}"#)
+            }
+            _ = try await Release.Server.example.with(after: [.init(repository: Self.reader, live: Self.live)]).run(world.machine)
+            #expect(world.read(\.built) == 1)
+            #expect(world.logged.contains("runs \(World.id("a7")), the head of its main"))
+        }
+
+        @Test
+        func `a dependency whose pushed head is not live yet stops the release before anything resolves`() async throws {
+            let world = World {
+                $0.heads["\(Self.reader)"] = World.id("a8")
+                $0.live["\(Self.live)"] = .init(status: .ok, body: #"{"commit":"\#(World.id("a7"))"}"#)
+            }
+            let server = try Release.Server.example.with(after: [.init(repository: Self.reader, live: Self.live)])
+            await #expect(throws: Release.Server.Failure.premature("\(Self.reader) pushed \(World.id("a8")) to main, but \(Self.live) does not name it as the commit it runs")) {
+                try await server.run(world.machine)
+            }
+            #expect(world.read(\.events) == ["prepare"])
+        }
+
+        @Test
+        func `a dependency that does not answer, or whose head cannot be read, stops the release`() async throws {
+            let silent = World {
+                $0.heads["\(Self.reader)"] = World.id("a7")
+                $0.live["\(Self.live)"] = .init(status: nil, failure: "refused")
+            }
+            let server = try Release.Server.example.with(after: [.init(repository: Self.reader, live: Self.live)])
+            await #expect(throws: Release.Server.Failure.self) { try await server.run(silent.machine) }
+            #expect(silent.read(\.events) == ["prepare"])
+            let unread = World { $0.live["\(Self.live)"] = .init(status: .ok, body: World.id("a7").rawValue) }
+            await #expect(throws: Release.Server.Failure.premature("the head of main of \(Self.reader) could not be read:\nfatal: repository not found")) {
+                try await server.run(unread.machine)
+            }
+        }
+
+        @Test
+        func `a commit is found in a live answer by its full id or an abbreviation of at least seven digits`() {
+            let head = World.id("a7")
+            #expect(Release.Server.Dependency.runs(head, in: head.rawValue))
+            #expect(Release.Server.Dependency.runs(head, in: "version " + World.short("a7")))
+            #expect(!Release.Server.Dependency.runs(head, in: "a70"))
+            #expect(!Release.Server.Dependency.runs(head, in: World.short("a8")))
         }
     }
 #endif

@@ -19,6 +19,8 @@
 
             public let own: [Package.Resolution.Reference.Identity]
 
+            public let after: [Dependency]
+
             public init(
                 product: Package.Product.Name,
                 repository: IETF.RFC.`3986`.URI,
@@ -28,8 +30,10 @@
                 platform: OCI.Image.Platform,
                 folder: Path::Path? = nil,
                 check: Check? = nil,
-                own: [Package.Resolution.Reference.Identity] = []
+                own: [Package.Resolution.Reference.Identity] = [],
+                after: [Dependency] = []
             ) {
+                self.after = after
                 self.product = product
                 self.repository = repository
                 self.image = image

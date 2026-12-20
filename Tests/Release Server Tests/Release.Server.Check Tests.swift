@@ -18,6 +18,9 @@
             var removed = 0
             var asked: [Release.Server.Question] = []
             var log: [String] = []
+            var executed: [[String]] = []
+            var slow: Swift.Duration = .zero
+            var clock: Swift.Duration = .zero
         }
 
         let state: Mutex<State>
@@ -39,8 +42,10 @@
                 engine: .init(
                     network: { _ in },
                     start: { input in self.state.withLock { $0.started.append(input.container) } },
-                    execute: { _ throws(Release.Server.Cause) in
+                    execute: { input throws(Release.Server.Cause) in
                         try self.state.withLock { state throws(Release.Server.Cause) in
+                            state.executed.append(input.arguments)
+                            state.clock += state.slow
                             state.created += 1
                             if state.created < state.creations { throw .init("the database system is starting up") }
                         }
@@ -72,7 +77,8 @@
                 host: base.host,
                 queue: base.queue,
                 pause: base.pause,
-                log: { line in self.state.withLock { $0.log.append(line) } }
+                log: { line in self.state.withLock { $0.log.append(line) } },
+                elapsed: { self.read(\.clock) }
             )
         }
     }
@@ -265,6 +271,38 @@
             let request = try Release.Server.Check.Request.json(path: ["mcp"], headers: [given], body: "{}")
             #expect(request.headers == [given])
             #expect(request.method == .post)
+        }
+
+        static func writing(_ limit: Swift.Duration) throws -> Release.Server.Check {
+            let example = try Release.Server.Check.example
+            return Release.Server.Check(
+                database: example.database,
+                variable: example.variable,
+                requests: [],
+                write: .init(sizing: "INSERT INTO documents SELECT FROM generate_series(1, 1000000)", statement: "INSERT INTO documents DEFAULT VALUES", limit: limit)
+            )
+        }
+
+        @Test
+        func `a write at production size within its limit passes, after the database was brought to that size`() async throws {
+            let bench = Bench { $0.slow = .milliseconds(200) }
+            try await Self.writing(.seconds(1)).run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
+            let psql = bench.read(\.executed).filter { $0.first == "psql" }
+            #expect(psql.map(\.last) == ["INSERT INTO documents SELECT FROM generate_series(1, 1000000)", "INSERT INTO documents DEFAULT VALUES"])
+            #expect(psql.allSatisfy { $0.contains("site") && $0.contains("ON_ERROR_STOP=1") })
+        }
+
+        @Test
+        func `a write at production size over its limit fails the check`() async throws {
+            let bench = Bench { $0.slow = .seconds(24) }
+            let failure = await #expect(throws: Release.Server.Failure.self) {
+                try await Self.writing(.seconds(1)).run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
+            }
+            guard case .unchecked(let said) = failure else {
+                Issue.record("not unchecked: \(String(describing: failure))")
+                return
+            }
+            #expect(said.contains("the write at production size took 24.0 seconds, over its limit of 1.0 seconds"))
         }
     }
 #endif
