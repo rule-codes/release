@@ -32,7 +32,13 @@
                 guard let checked = check["head"]?.string.flatMap(Git.Object.ID.init(rawValue:)) else { return nil }
                 guard checked == head || later(checked) else { return nil }
                 switch check["state"]?.string {
-                case "green": return .green(head: checked, run: check["run"]?.string.flatMap { try? IETF.RFC.`3986`.URI($0) })
+                case "green":
+                    var run: IETF.RFC.`3986`.URI?
+                    if let text = check["run"]?.string {
+                        do { run = try IETF.RFC.`3986`.URI(text) } catch {}
+                    }
+                    return .green(head: checked, run: run)
+
                 case "red": return .red(head: checked, detail: check["detail"]?.string ?? "")
                 default: return nil
                 }

@@ -157,7 +157,9 @@
                     network: { _ in },
                     start: { input in self.note("start \(input.container.name)") },
                     execute: { _ in },
-                    address: { _ in try? IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") },
+                    address: { _ in
+                        do { return try IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") } catch { return nil }
+                    },
                     state: { _ in .running },
                     stack: { _ in nil },
                     log: { _ in "" },
@@ -587,7 +589,7 @@
                 platform: example.platform,
                 check: try Release.Server.Check.example
             )
-            _ = try? await server.run(world.machine)
+            do { _ = try await server.run(world.machine) } catch {}
             #expect(world.read(\.tested) == 1)
             #expect(world.read(\.environment)[try .init("POSTGRES_DB")] == "test")
         }

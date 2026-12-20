@@ -50,7 +50,10 @@
                             if state.created < state.creations { throw .init("the database system is starting up") }
                         }
                     },
-                    address: { _ in self.read(\.published) ? try? IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") : nil },
+                    address: { _ in
+                        guard self.read(\.published) else { return nil }
+                        do { return try IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") } catch { return nil }
+                    },
                     state: { _ in self.read(\.running) ? .running : .stopped },
                     stack: { _ in self.read(\.stack).map { Cardinal($0) } },
                     log: { _ in "listening on 8080" },
@@ -66,8 +69,12 @@
                             return state.healthy <= 0 ? .init(status: .ok) : .init(status: nil, failure: "refused")
                         }
                         if let page = state.site[route] {
-                            let type = (try? IETF.RFC.`9110`.Field(name: "Content-Type", value: "text/html")).map { [$0] } ?? []
-                            let cookie = (try? IETF.RFC.`9110`.Field(name: "Set-Cookie", value: "session=abc; Path=/; HttpOnly")).map { [$0] } ?? []
+                            var type: [IETF.RFC.`9110`.Field] = []
+                            var cookie: [IETF.RFC.`9110`.Field] = []
+                            do {
+                                type = [try IETF.RFC.`9110`.Field(name: "Content-Type", value: "text/html")]
+                                cookie = [try IETF.RFC.`9110`.Field(name: "Set-Cookie", value: "session=abc; Path=/; HttpOnly")]
+                            } catch {}
                             return .init(status: .ok, headers: .init(route == "/sign-in" ? cookie : type), body: page)
                         }
                         if route == "/sitemap.xml" { return .init(status: .ok, body: state.sitemap) }

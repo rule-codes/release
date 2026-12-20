@@ -44,13 +44,13 @@
                 print("error: the server's release names a value that is not valid: \(error.text)")
                 Process.Exit.normal(1)
             }
-            guard let home = Environment.read("HOME").flatMap({ try? Path::Path(validating: $0) }) else {
+            guard let home = Environment.read("HOME").flatMap({ Path::Path(checking: $0) }) else {
                 print("error: HOME is not set, and the release clone is under it")
                 Process.Exit.normal(1)
             }
             let program = Release.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
             let log = Self.log(for: release, home: home)
-            if let package = (try? Path::Path(validating: file)).flatMap(Self.package(of:)) {
+            if let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
                 update(package: package, program: program, log: log)
             }
             let machine: Release.Server.Machine
@@ -73,7 +73,7 @@
         }
 
         static func log(for server: Release.Server, home: Path::Path) -> Log {
-            if let continued = Environment.read(Log.continued).flatMap({ try? Path::Path(validating: $0) }) {
+            if let continued = Environment.read(Log.continued).flatMap({ Path::Path(checking: $0) }) {
                 return .opened(continued, continuing: true)
             }
             let folder = home / ("Library/Logs/release" as Path::Path)
@@ -154,8 +154,12 @@
         }
 
         static func read(_ path: Path::Path) -> Swift.String? {
-            guard let bytes = try? File.System.Reading.system.bytes(at: path) else { return nil }
-            return Swift.String(decoding: bytes.map(\.bitPattern), as: UTF8.self)
+            do {
+                let bytes = try File.System.Reading.system.bytes(at: path)
+                return Swift.String(decoding: bytes.map(\.bitPattern), as: UTF8.self)
+            } catch {
+                return nil
+            }
         }
 
         package static func testing(_ read: (Swift.String) -> Swift.String?) -> [Environment.Name: Swift.String] {
@@ -169,7 +173,7 @@
         }
 
         public static func path(existing: Swift.String?, home: Path::Path) -> [Path::Path] {
-            var entries = (existing ?? "").split(separator: ":").compactMap { try? Path::Path(validating: Swift.String($0)) }
+            var entries = (existing ?? "").split(separator: ":").compactMap { Path::Path(checking: Swift.String($0)) }
             let standard: [Path::Path] = ["/opt/homebrew/bin", "/usr/local/bin", home / (".local/bin" as Path::Path), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
             for directory in standard where !entries.contains(directory) {
                 entries.append(directory)
@@ -180,12 +184,12 @@
         public static func clone(of repository: IETF.RFC.`3986`.URI) -> Path::Path? {
             guard let last = repository.path?.filter({ !$0.isEmpty }).last else { return nil }
             let name = last.hasSuffix(".git") ? Swift.String(last.dropLast(4)) : last
-            return try? Path::Path(validating: name)
+            return Path::Path(checking: name)
         }
 
         public static func swift(_ version: Version.Semantic, home: Path::Path) -> Path::Path {
             let installed = home / ("Library/Developer/Toolchains" as Path::Path)
-            guard let toolchain = try? installed.appending("swift-\(version)-RELEASE.xctoolchain") else { return "/usr/bin/swift" }
+            guard let toolchain = installed.appended("swift-\(version)-RELEASE.xctoolchain") else { return "/usr/bin/swift" }
             let swift = toolchain / ("usr/bin/swift" as Path::Path)
             guard File.System.Reading.system.exists(at: swift) else { return "/usr/bin/swift" }
             return swift

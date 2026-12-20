@@ -27,7 +27,10 @@
         }
 
         static func head(of resolved: Swift.String?) -> Git.Object.ID? {
-            guard let resolved, let remote = (try? Package.Resolved(parsing: resolved))?.pin(for: "release")?.location else { return nil }
+            guard let resolved else { return nil }
+            let file: Package.Resolved
+            do { file = try Package.Resolved(parsing: resolved) } catch { return nil }
+            guard let remote = file.pin(for: "release")?.location else { return nil }
             do throws(Release.Server.Cause) {
                 let main = try Release.Server.Source.main()
                 do throws(Git.Client.Error) { return try Git.Client().probe(remote, ref: main.branch).object } catch { return nil }
@@ -63,7 +66,7 @@
                 return
             }
             log("rule-codes/release moved from \(before.map(Release.Server.abbreviated) ?? "nothing") to \(Release.Server.abbreviated(after)); the release command builds itself again")
-            guard let executable = CommandLine.arguments.first.flatMap({ try? Path::Path(validating: $0) }), let product = executable.lastComponent else {
+            guard let executable = CommandLine.arguments.first.flatMap({ Path::Path(checking: $0) }), let product = executable.lastComponent else {
                 end(1, "error: the release command does not know its own program", log)
             }
             let built = program.run(["swift", "build", "--product", "\(product)"], in: package)
@@ -71,7 +74,7 @@
                 end(1, "error: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))", log)
             }
             let shown = Release.trimmed(program.run(["swift", "build", "--product", "\(product)", "--show-bin-path"], in: package).output)
-            guard let bin = try? Path::Path(validating: shown) else {
+            guard let bin = Path::Path(checking: shown) else {
                 end(1, "error: swift build names no folder of the rebuilt release command:\n\(shown)", log)
             }
             log(took("own update and build"))

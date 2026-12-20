@@ -274,12 +274,14 @@
             "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
         public func unregister() {
-            Release.App.Direct.Run.unregister(app, folders: [out] + ((try? kept()).map { [$0] } ?? []), on: machine)
+            var folders = [out]
+            do { folders.append(try kept()) } catch {}
+            Release.App.Direct.Run.unregister(app, folders: folders, on: machine)
         }
 
         static func unregister(_ app: Release.App, folders: [Path::Path], on machine: Release.App.Machine) {
             var searched = folders
-            if let derived = try? Release.App.path("\(machine.home.string)/Library/Developer/Xcode/DerivedData") {
+            if let derived = Path::Path(checking: "\(machine.home.string)/Library/Developer/Xcode/DerivedData") {
                 for entry in machine.list(derived) where "\(entry.name)".hasPrefix("\(app.name)-") {
                     if let path = entry.validPath { searched.append(path / ("Build/Intermediates.noindex/ArchiveIntermediates" as Path::Path)) }
                 }

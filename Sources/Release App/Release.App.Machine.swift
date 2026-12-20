@@ -67,7 +67,9 @@
 
         func exists(_ path: Path::Path) -> Swift.Bool { reading.exists(at: path) }
 
-        func bytes(_ path: Path::Path) -> [Byte]? { try? reading.bytes(at: path) }
+        func bytes(_ path: Path::Path) -> [Byte]? {
+            do { return try reading.bytes(at: path) } catch { return nil }
+        }
 
         func text(_ path: Path::Path) -> Swift.String? {
             bytes(path).map { Swift.String(decoding: $0.map(\.bitPattern), as: UTF8.self) }
@@ -88,7 +90,7 @@
 
         func remove(_ path: Path::Path) {
             guard exists(path) else { return }
-            try? writing.delete(at: path, contents: .deleted)
+            do { try writing.delete(at: path, contents: .deleted) } catch {}
         }
 
         func copy(_ source: Path::Path, to destination: Path::Path) throws(Release.App.Failure) {
@@ -101,7 +103,7 @@
         }
 
         func list(_ directory: Path::Path) -> [File.Directory.Entry] {
-            (try? reading.list(at: File.Directory(directory))) ?? []
+            do { return try reading.list(at: File.Directory(directory)) } catch { return [] }
         }
 
         func walk(_ directory: Path::Path) -> [(path: Path::Path, kind: File.Directory.Entry.Kind)] {
@@ -128,7 +130,7 @@
         }
 
         func today() -> ISO.`8601`.CalendarDate? {
-            try? ISO.`8601`.CalendarDate(now(), in: .utc)
+            do { return try ISO.`8601`.CalendarDate(now(), in: .utc) } catch { return nil }
         }
 
         func scratch(_ name: Swift.String) throws(Release.App.Failure) -> Path::Path {

@@ -19,7 +19,9 @@
             let release = Self.release(toolchain)
             @Sendable func run(_ arguments: [Swift.String]) -> Release.Program.Output { program.run(fixed + [swift.string] + arguments, in: package) }
             @Sendable func remove(_ relative: Path::Path) {
-                try? writing.delete(at: package / relative, contents: .deleted)
+                do {
+                    try writing.delete(at: package / relative, contents: .deleted)
+                } catch {}
             }
             return Self(
                 resolve: { input throws(Release.Server.Cause) in
@@ -29,9 +31,11 @@
                     }
                     let updated = Self.update(only: input.only.map(\.underlying), run: run, remove: remove)
                     guard updated.succeeded else { throw .init(Self.tail(updated)) }
-                    let text =
-                        (try? File.System.Reading.system.bytes(at: package / ("Package.resolved" as Path::Path)))
-                        .map { Swift.String(decoding: $0.map(\.bitPattern), as: UTF8.self) } ?? ""
+                    var text = ""
+                    do {
+                        let bytes = try File.System.Reading.system.bytes(at: package / ("Package.resolved" as Path::Path))
+                        text = Swift.String(decoding: bytes.map(\.bitPattern), as: UTF8.self)
+                    } catch {}
                     return Release.Server.Pin.pins(in: text)
                 },
                 fresh: { input in
@@ -47,7 +51,7 @@
                     let built = run(release + ["--product", server.product.underlying, "--force-resolved-versions"])
                     guard built.succeeded else { throw .init(Self.tail(built)) }
                     let shown = Release.trimmed(run(release + ["--show-bin-path"]).output)
-                    guard let bin = try? Path::Path(validating: shown) else { throw .init("swift build names no folder of its products:\n\(shown)") }
+                    guard let bin = Path::Path(checking: shown) else { throw .init("swift build names no folder of its products:\n\(shown)") }
                     let configured = run(["sdk", "configure", "--show-configuration", "\(toolchain.sdk)", "\(toolchain.triple)"])
                     guard let root = Self.root(configured.output) else { throw .init("the SDK \(toolchain.sdk) names no root:\n\(configured.said)") }
                     let image = package / (".build/image" as Path::Path)
@@ -104,7 +108,7 @@
         static func root(_ configuration: Swift.String) -> Path::Path? {
             let prefix = "sdkRootPath: "
             return configuration.split(separator: "\n").first { $0.hasPrefix(prefix) }
-                .flatMap { try? Path::Path(validating: Release.trimmed(Swift.String($0.dropFirst(prefix.count)))) }
+                .flatMap { Path::Path(checking: Release.trimmed(Swift.String($0.dropFirst(prefix.count)))) }
         }
 
         static func objcopy(beside swift: Path::Path) -> Path::Path {

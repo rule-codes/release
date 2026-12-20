@@ -7,10 +7,11 @@
     extension Release.Server.Queue {
         static func files(_ folder: Path::Path, reading: File.System.Reading = .system, writing: File.System.Writing = .system) -> Self {
             @Sendable func numbers() -> [Cardinal] {
-                guard let entries = try? reading.list(at: File.Directory(folder)) else { return [] }
+                let entries: [File.Directory.Entry]
+                do { entries = try reading.list(at: File.Directory(folder)) } catch { return [] }
                 return entries.compactMap { UInt("\($0.name)").map(Cardinal.init) }
             }
-            @Sendable func file(_ number: Cardinal) -> Path::Path? { try? folder.appending("\(number)") }
+            @Sendable func file(_ number: Cardinal) -> Path::Path? { folder.appended("\(number)") }
             let process = "\(Kernel.Process.current)"
             return Self(
                 take: { _ in
@@ -29,10 +30,13 @@
                 others: { input in
                     numbers().filter { $0 != input.ticket }.compactMap { other in
                         guard let path = file(other) else { return nil }
-                        let holder = (try? reading.bytes(at: path)).map { Swift.String(decoding: $0.map(\.bitPattern), as: UTF8.self) } ?? ""
+                        var holder = ""
+                        do {
+                            holder = Swift.String(decoding: try reading.bytes(at: path).map(\.bitPattern), as: UTF8.self)
+                        } catch {}
                         let id = Int32(Release.trimmed(holder)).map { Kernel.Process.ID($0) }
                         if let id, !Kernel.Process.Kill.exists(id) {
-                            try? writing.delete(at: path, contents: .kept)
+                            do { try writing.delete(at: path, contents: .kept) } catch {}
                             return nil
                         }
                         return .init(number: other, process: id)
@@ -40,7 +44,7 @@
                 },
                 give: { input in
                     guard let path = file(input.ticket) else { return }
-                    try? writing.delete(at: path, contents: .kept)
+                    do { try writing.delete(at: path, contents: .kept) } catch {}
                 }
             )
         }

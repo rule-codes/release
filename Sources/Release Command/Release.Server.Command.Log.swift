@@ -18,7 +18,7 @@
         static let continued = "RELEASE_COMMAND_LOG"
 
         package static func file(in folder: Path::Path, clone: Path::Path, seconds: Int64, process: Swift.String) -> Path::Path? {
-            try? folder.appending("\(clone)-\(seconds)-\(process).log")
+            folder.appended("\(clone)-\(seconds)-\(process).log")
         }
 
         static func opened(_ file: Path::Path?, continuing: Swift.Bool) -> Self {

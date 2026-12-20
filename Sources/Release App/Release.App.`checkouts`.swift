@@ -29,7 +29,7 @@
                 let found = machine.list(checkout).map { "\($0.name)" }.sorted()
                 func texts(_ pattern: Regex<Substring>) -> [Swift.String] {
                     found.filter { $0.lowercased().wholeMatch(of: pattern) != nil }.compactMap { file in
-                        (try? Release.App.path("\(checkout.string)/\(file)")).flatMap(machine.text).map {
+                        Path::Path(checking: "\(checkout.string)/\(file)").flatMap(machine.text).map {
                             Release.trimmed($0.replacing("\r\n", with: "\n"))
                         }
                     }
@@ -50,11 +50,12 @@
         }
 
         static func checkouts(resolved: Swift.String, repository: Path::Path) -> [Package.Dependency.Evaluation.Identity: Path::Path] {
-            guard let file = try? Package.Resolved(parsing: resolved) else { return [:] }
+            let file: Package.Resolved
+            do { file = try Package.Resolved(parsing: resolved) } catch { return [:] }
             var checkouts: [Package.Dependency.Evaluation.Identity: Path::Path] = [:]
             for pin in file.pins {
                 guard let folder = pin.location.split(separator: "/").last.map({ Swift.String($0.replacing(/\.git$/, with: "")) }),
-                    let checkout = try? Release.App.path("\(repository.string)/.build/checkouts/\(folder)")
+                    let checkout = Path::Path(checking: "\(repository.string)/.build/checkouts/\(folder)")
                 else { continue }
                 checkouts[.init(_unchecked: pin.identity.underlying)] = checkout
             }
@@ -62,7 +63,7 @@
         }
 
         static func evaluation(_ directory: Path::Path, on machine: Machine) -> Package.Manifest.Evaluation? {
-            try? Package.Manager().evaluation(at: File.Directory(directory), timeout: .seconds(180))
+            do { return try Package.Manager().evaluation(at: File.Directory(directory), timeout: .seconds(180)) } catch { return nil }
         }
 
         public func acknowledged(repository: Path::Path, on machine: Machine) -> (notices: Licensing.Acknowledgements?, failure: Swift.String?) {

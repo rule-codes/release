@@ -16,7 +16,8 @@
 
     extension Release.Server.Pin {
         public static func pins(in resolved: Swift.String) -> [Self] {
-            guard let file = try? Package.Resolved(parsing: resolved) else { return [] }
+            let file: Package.Resolved
+            do { file = try Package.Resolved(parsing: resolved) } catch { return [] }
             return file.pins.compactMap { pin in
                 Git.Object.ID(rawValue: pin.state.revision).map { Self(identity: pin.identity, revision: $0) }
             }

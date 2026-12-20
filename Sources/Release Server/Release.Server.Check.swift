@@ -60,8 +60,11 @@
         static func addresses(in sitemap: Swift.String) -> [IETF.RFC.`3986`.URI.Path] {
             sitemap.split(separator: "<loc>", omittingEmptySubsequences: false).dropFirst().compactMap { piece in
                 guard let end = piece.firstRange(of: "</loc>") else { return nil }
-                guard let address = try? IETF.RFC.`3986`.URI(piece[..<end.lowerBound]) else { return nil }
-                return address.path ?? []
+                do {
+                    return try IETF.RFC.`3986`.URI(piece[..<end.lowerBound]).path ?? []
+                } catch {
+                    return nil
+                }
             }
         }
     }
@@ -72,8 +75,12 @@
             let origin = "http://" + Swift.String(ascii: address.host) + (address.port.map { ":\($0)" } ?? "")
 
             @Sendable func ask(_ target: Swift.String, _ jar: Swift.String = "") async -> Release.Server.Answer {
-                let headers: [IETF.RFC.`9110`.Field] = jar.isEmpty ? [] : ((try? IETF.RFC.`9110`.Field(name: "Cookie", value: jar)).map { [$0] } ?? [])
-                guard let uri = try? IETF.RFC.`3986`.URI(origin + target) else { return .init(status: nil, failure: "\(target) is no address") }
+                var headers: [IETF.RFC.`9110`.Field] = []
+                if !jar.isEmpty {
+                    do { headers = [try IETF.RFC.`9110`.Field(name: "Cookie", value: jar)] } catch {}
+                }
+                let uri: IETF.RFC.`3986`.URI
+                do { uri = try IETF.RFC.`3986`.URI(origin + target) } catch { return .init(status: nil, failure: "\(target) is no address") }
                 return await machine.web.ask(.init(address: uri, headers: headers, route: .loopback))
             }
 

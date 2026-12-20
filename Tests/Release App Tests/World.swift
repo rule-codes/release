@@ -29,7 +29,7 @@
         }
 
         deinit {
-            try? File.System.Writing.system.delete(at: root, contents: .deleted)
+            do { try File.System.Writing.system.delete(at: root, contents: .deleted) } catch {}
         }
 
         var repository: Path::Path { root / ("repository" as Path::Path) }

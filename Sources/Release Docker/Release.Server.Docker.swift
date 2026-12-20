@@ -92,9 +92,12 @@
                 address: { input in
                     let published = program.run(["docker", "port", "\(input.container)", "\(input.port.value)/tcp"])
                     guard published.succeeded else { return nil }
-                    return published.output.split(separator: "\n").first
-                        .map { Release.trimmed(Swift.String($0)) }
-                        .flatMap { try? IETF.RFC.`3986`.URI.Authority($0) }
+                    guard let line = published.output.split(separator: "\n").first else { return nil }
+                    do {
+                        return try IETF.RFC.`3986`.URI.Authority(Release.trimmed(Swift.String(line)))
+                    } catch {
+                        return nil
+                    }
                 },
                 state: { input in
                     let running = Release.trimmed(program.run(["docker", "inspect", "--format", "{{.State.Running}}", "\(input.container)"]).output)
@@ -104,7 +107,11 @@
                     #if os(Linux)
                         let pid = Release.trimmed(program.run(["docker", "inspect", "--format", "{{.State.Pid}}", "\(input.container)"]).output)
                         guard let process = Int32(pid), process > 0 else { return nil }
-                        return try? Linux.Thread.Stack.Use(of: .init(process)).peak
+                        do {
+                            return try Linux.Thread.Stack.Use(of: .init(process)).peak
+                        } catch {
+                            return nil
+                        }
                     #else
                         return nil
                     #endif

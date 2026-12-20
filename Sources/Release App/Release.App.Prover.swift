@@ -24,8 +24,8 @@
             var run = machine.run(["swift", "test", "--event-stream-output-path", stream.string], in: repository)
             var events = machine.text(stream) ?? ""
             for (index, package) in app.proofs.enumerated() {
-                guard let copy = try? Release.App.path("\(parent.string)/proof-\(index)"),
-                    let proof = try? Release.App.path("\(parent.string)/proof-\(index).jsonl")
+                guard let copy = Path::Path(checking: "\(parent.string)/proof-\(index)"),
+                    let proof = Path::Path(checking: "\(parent.string)/proof-\(index).jsonl")
                 else { continue }
                 let checkout = repository / (".build/checkouts" as Path::Path) / package
                 let copied = machine.run(["cp", "-c", "-R", checkout.string, copy.string])

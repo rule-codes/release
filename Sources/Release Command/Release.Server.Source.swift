@@ -12,11 +12,13 @@
                 prepare: { _ throws(Release.Server.Cause) in
                     let main = try Self.main()
                     do throws(Git.Client.Error) {
-                        if !((try? client.repository(at: root)) ?? false) {
+                        var cloned = false
+                        do { cloned = try client.repository(at: root) } catch {}
+                        if !cloned {
                             try client.clone(remote, to: root)
                         }
                         try client.fetch("origin", ref: main.branch, into: main.tracking, at: root)
-                        let discarded = try client.status(at: root).compactMap { try? Path::Path(validating: Swift.String(decoding: $0.path, as: UTF8.self)) }
+                        let discarded = try client.status(at: root).compactMap { Path::Path(checking: Swift.String(decoding: $0.path, as: UTF8.self)) }
                         try client.discard(at: root)
                         let head = try client.head(main.tracking, at: root)
                         try client.checkout(detached: head, at: root)
@@ -55,10 +57,15 @@
                     }
                 },
                 follows: { input in
-                    input.later == input.earlier || ((try? client.ancestor(input.earlier, of: input.later, at: root)) ?? false)
+                    if input.later == input.earlier { return true }
+                    do { return try client.ancestor(input.earlier, of: input.later, at: root) } catch { return false }
                 },
                 resolved: { input in
-                    ((try? client.contents(of: tracked, at: input.commit, in: root)) ?? nil).map { Swift.String(decoding: $0, as: UTF8.self) }
+                    do {
+                        return try client.contents(of: tracked, at: input.commit, in: root).map { Swift.String(decoding: $0, as: UTF8.self) }
+                    } catch {
+                        return nil
+                    }
                 },
                 record: { input in
                     let main: (branch: Git.Ref.Name, tracking: Git.Ref.Name)
