@@ -2,53 +2,69 @@
     import Release_App
 
     extension Release.App {
-        static let example = try! Release.App(
-            identifier: "example",
-            name: "Example",
-            team: "TEAM000000",
-            distribution: .direct(.example),
-            bundle: "com.example.app",
-            summary: "An example."
-        )
+        static let example: Release.App = {
+            do {
+                return try Release.App(
+                    identifier: "example",
+                    name: "Example",
+                    team: "TEAM000000",
+                    distribution: .direct(.example),
+                    bundle: "com.example.app",
+                    summary: "An example."
+                )
+            } catch { fatalError("\(error)") }
+        }()
 
         static func listed(_ platforms: [Release.App.Store.Platform] = [.macOS, .iOS]) -> Self {
-            try! Release.App(
-                identifier: "listed",
-                name: "Listed",
-                team: "TEAM000000",
-                distribution: .store(.init(platforms: platforms)),
-                bundle: "com.example.listed",
-                summary: "Listed."
-            )
+            do {
+                return try Release.App(
+                    identifier: "listed",
+                    name: "Listed",
+                    team: "TEAM000000",
+                    distribution: .store(.init(platforms: platforms)),
+                    bundle: "com.example.listed",
+                    summary: "Listed."
+                )
+            } catch { fatalError("\(error)") }
         }
     }
 
     extension Release.App.Direct {
-        static let example = try! Release.App.Direct(
-            identifier: "example",
-            name: "Example",
-            sandbox: .off,
-            keychain: "com.example.licensing.example",
-            zap: ["~/Library/Application Support/Example"],
-            site: .init(
-                url: try! IETF.RFC.`3986`.URI("https://example.com/example"),
-                downloads: "public/example",
-                product: "Sources/Example.md",
-                pages: ["Sources/index.md"],
-                requirements: "Sources/example/requirements.json",
-                claims: "Sources/example/claims.toml",
-                notices: "Sources/example/acknowledgements.md",
-                updates: "?ref=update"
-            )
-        )
+        static let example: Release.App.Direct = {
+            do {
+                return try Release.App.Direct(
+                    identifier: "example",
+                    name: "Example",
+                    sandbox: .off,
+                    keychain: "com.example.licensing.example",
+                    zap: ["~/Library/Application Support/Example"],
+                    site: .init(
+                        url: try IETF.RFC.`3986`.URI("https://example.com/example"),
+                        downloads: "public/example",
+                        product: "Sources/Example.md",
+                        pages: ["Sources/index.md"],
+                        requirements: "Sources/example/requirements.json",
+                        claims: "Sources/example/claims.toml",
+                        notices: "Sources/example/acknowledgements.md",
+                        updates: "?ref=update"
+                    )
+                )
+            } catch { fatalError("\(error)") }
+        }()
     }
 
     extension Version.Tools {
-        static func v(_ text: Swift.String) -> Self { Self(parsing: text)! }
+        static func v(_ text: Swift.String) -> Self {
+            guard let value = Self(parsing: text) else { fatalError("\(text)") }
+            return value
+        }
     }
 
     extension ISO.`8601`.CalendarDate {
-        static func d(_ text: Swift.String) -> Self { Self(extended: text)! }
+        static func d(_ text: Swift.String) -> Self {
+            guard let value = Self(extended: text) else { fatalError("\(text)") }
+            return value
+        }
     }
 
     extension Release.App.Build {

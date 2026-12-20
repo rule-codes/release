@@ -24,7 +24,8 @@
             var state = State()
             change(&state)
             self.state = Mutex(state)
-            self.root = try! Path::Path(validating: "/tmp/release-app-tests-\(UInt64.random(in: 0...UInt64.max))")
+            let name = "/tmp/release-app-tests-\(UInt64.random(in: 0...UInt64.max))"
+            do { self.root = try Path::Path(validating: name) } catch { fatalError("\(error)") }
         }
 
         deinit {
@@ -36,7 +37,9 @@
         var site: Path::Path { root / ("site" as Path::Path) }
 
         func write(_ text: Swift.String, _ path: Path::Path) {
-            try! File.System.Writing.system.write(Array(text.utf8).map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init())
+            do {
+                try File.System.Writing.system.write(Array(text.utf8).map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init())
+            } catch { fatalError("\(error)") }
         }
 
         var commands: [[Swift.String]] { state.withLock { $0.commands } }
@@ -66,8 +69,9 @@
         }
 
         func run(notes: Swift.String? = nil) -> Release.App.Direct.Run {
-            Release.App.Direct.Run(
-                build: Release.App.Build.of()!,
+            guard let build = Release.App.Build.of() else { fatalError("no build") }
+            let run = Release.App.Direct.Run(
+                build: build,
                 repository: repository,
                 tap: "example/tap",
                 publisher: .init(site: site, forbidden: [], build: ["make"], deploy: ["deploy"], acknowledge: "acknowledge", product: { page, _ in page }),
@@ -86,7 +90,9 @@
                     upgrade: { _ in "" }
                 ),
                 cask: .init(ready: { _ in nil }, render: { _ in "cask" }, publish: { input in self.state.withLock { $0.published.append(input.cask) } })
-            )!
+            )
+            guard let run else { fatalError("no run") }
+            return run
         }
     }
 #endif
