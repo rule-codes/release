@@ -3,7 +3,7 @@
     internal import Byte
     internal import HTTP
     internal import HTTP_Server
-    internal import HTTP_Server_Test_Support
+    internal import HTTP_Server_Crawl
 
     extension Release.Server.Check {
         public struct Database: Sendable, Equatable {

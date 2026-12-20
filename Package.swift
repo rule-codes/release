@@ -103,7 +103,7 @@ let package = Package(
                 .product(name: "GitHub", package: "github"),
                 .product(name: "HTTP", package: "http"),
                 .product(name: "HTTP Server", package: "http-server"),
-                .product(name: "HTTP Server Test Support", package: "http-server"),
+                .product(name: "HTTP Server Crawl", package: "http-server"),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
                 .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
