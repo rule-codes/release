@@ -111,7 +111,7 @@
                 let found = await HTTP.Server.Crawl(
                     origin: origin,
                     start: crawl.start.map { .init(unchecked: "/" + $0.map { "\($0)" }.joined(separator: "/")) },
-                    limit: Int(clamping: UInt(crawl.limit))
+                    limit: crawl.limit
                 ) { target in
                     let answer = await ask(target.reference ?? "/", jar)
                     return .init(status: answer.status ?? .init(599), headers: answer.headers, content: Swift.Array(answer.body.utf8).map(Byte.init(bitPattern:)))
