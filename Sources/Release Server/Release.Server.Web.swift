@@ -57,10 +57,12 @@
                 self.body = body
                 self.failure = failure
             }
+        }
+    }
 
-            public var code: Swift.String {
-                status.map { "\($0.code)" } ?? "000"
-            }
+    extension Release.Server.Answer {
+        public var code: Swift.String {
+            status.map { "\($0.code)" } ?? "000"
         }
     }
 #endif

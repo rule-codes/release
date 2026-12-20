@@ -1,15 +1,6 @@
 #if Server
     extension Release.Server {
-        public enum Waits {
-            public static let interval: Swift.Duration = .seconds(10)
-
-            public static let start: Cardinal = 12
-
-            public static let deployment: Cardinal = 60
-
-            public static let health: Cardinal = 30
-
-        }
+        public enum Waits {}
 
         public func run(_ machine: Machine) async throws(Failure) -> Outcome {
             let ticket = machine.queue.take()
@@ -342,5 +333,15 @@
         }
 
         static func seconds(_ duration: Swift.Duration) -> Int64 { duration.components.seconds }
+    }
+
+    extension Release.Server.Waits {
+        public static let interval: Swift.Duration = .seconds(10)
+
+        public static let start: Cardinal = 12
+
+        public static let deployment: Cardinal = 60
+
+        public static let health: Cardinal = 30
     }
 #endif

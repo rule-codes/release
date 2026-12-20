@@ -5,10 +5,6 @@
 
     extension Release.Server.Host {
         public struct Clever: Sendable, Equatable {
-            public typealias ID = Tagged<Clever, Swift.String>
-
-            public typealias Alias = Tagged<Clever.ID, Swift.String>
-
             public let id: ID
 
             public let name: Alias
@@ -21,6 +17,10 @@
     }
 
     extension Release.Server.Host.Clever {
+        public typealias ID = Tagged<Release.Server.Host.Clever, Swift.String>
+
+        public typealias Alias = Tagged<Release.Server.Host.Clever.ID, Swift.String>
+
         public func dockerfile(_ image: OCI.Distribution.Reference) -> Swift.String {
             "# What Clever Cloud runs: \(name.underlying), built and pushed by its release.\nFROM \(image)\n"
         }

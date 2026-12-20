@@ -1,8 +1,6 @@
 #if Server
     extension Release.Server {
         public struct Deployment: Sendable, Equatable {
-            public typealias ID = Tagged<Deployment, Swift.String>
-
             public let id: ID
             public let commit: Git.Object.ID
             public let state: State
@@ -13,5 +11,9 @@
                 self.state = state
             }
         }
+    }
+
+    extension Release.Server.Deployment {
+        public typealias ID = Tagged<Release.Server.Deployment, Swift.String>
     }
 #endif
