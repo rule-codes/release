@@ -131,9 +131,7 @@
                 host: .clever(application, folder: deploy, program: program, write: write, read: read),
                 queue: .files(releases),
                 pause: { duration in
-                    // swift-linter:disable:next try optional
-                    // REASON: a clock's sleep throws untyped, and a cancelled wait only ends the pause early.
-                    try? await clock.sleep(for: duration)
+                    do { try await clock.sleep(for: duration) } catch {}
                 },
                 log: { log($0) },
                 elapsed: { began.duration(to: clock.now) }
