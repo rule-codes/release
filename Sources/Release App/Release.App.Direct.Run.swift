@@ -1,5 +1,5 @@
 #if App
-    import FIPS_180_4
+    import NIST_FIPS_180_4
     import File_System
     import Kernel_File
     extension Release.App.Direct {
