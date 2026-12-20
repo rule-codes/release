@@ -68,13 +68,26 @@
         }
 
         func question(at address: IETF.RFC.`3986`.URI.Authority) throws(IETF.RFC.`3986`.Error) -> Release.Server.Question {
-            let authority = Swift.String(ascii: host ?? address.host) + (address.port.map { ":\($0)" } ?? "")
+            try question(scheme: "http", host: address.host, port: address.port, route: .loopback)
+        }
+
+        func question(under origin: IETF.RFC.`3986`.URI) throws(IETF.RFC.`3986`.Error) -> Release.Server.Question {
+            try question(scheme: origin.scheme.map { "\($0)" } ?? "https", host: origin.host, port: origin.port, route: .network)
+        }
+
+        private func question(
+            scheme: Swift.String,
+            host given: IETF.RFC.`3986`.URI.Host?,
+            port: IETF.RFC.`3986`.URI.Port?,
+            route: Release.Server.Question.Route
+        ) throws(IETF.RFC.`3986`.Error) -> Release.Server.Question {
+            let authority = (host ?? given).map { Swift.String(ascii: $0) } ?? ""
             return Release.Server.Question(
                 method: method,
-                address: try IETF.RFC.`3986`.URI("http://\(authority)\(target)"),
+                address: try IETF.RFC.`3986`.URI("\(scheme)://\(authority)\(port.map { ":\($0)" } ?? "")\(target)"),
                 headers: headers,
                 body: body,
-                route: .loopback
+                route: route
             )
         }
     }

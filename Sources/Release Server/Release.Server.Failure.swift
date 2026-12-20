@@ -23,6 +23,8 @@
 
             case unhealthy(image: OCI.Distribution.Reference, previous: OCI.Distribution.Reference?, answer: Swift.String)
 
+            case unanswered(Swift.String)
+
             case unkept
 
             case replaced(Swift.String)
@@ -49,6 +51,8 @@
 
             case .unhealthy(let image, let previous, let answer):
                 "the host runs \(image), but the health address answers \(answer); it stays deployed, because it may have migrated the database. The way back: the backup taken before the release, with \(previous.map { "\($0)" } ?? "no earlier image")"
+
+            case .unanswered(let said): "the deployed server does not answer as its release expects:\n\(said)"
 
             case .unkept: "no previous good image is kept; a release keeps one once the release after it is healthy"
 

@@ -229,6 +229,23 @@
             Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, after: after)
         }
 
+        func with(live: [Release.Server.Check.Request]) -> Release.Server {
+            Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, live: live)
+        }
+
+        static var probed: Release.Server {
+            get throws {
+                try example.with(live: [
+                    .init(
+                        method: .post,
+                        path: ["coordination", "mcp"],
+                        headers: [try IETF.RFC.`9110`.Field(name: "Authorization", value: "Bearer release-check")],
+                        status: .unauthorized
+                    )
+                ])
+            }
+        }
+
         func with(own: [Package.Resolution.Reference.Identity]) -> Release.Server {
             Release.Server(
                 product: product,
@@ -261,7 +278,7 @@
         let c1 = World.short("c1")
 
         @Test
-        func `a healthy release builds once, pushes, deploys, records its pins once the deployment started, and keeps three images`() async throws {
+        func `a healthy release builds once, pushes, deploys, records its pins once it answers, and keeps three images`() async throws {
             let world = World()
             let outcome = try await Release.Server.example.run(world.machine)
             #expect(outcome == .init(commit: World.id("c1"), image: World.image(c1), previous: World.image("dd"), pins: .recorded))
@@ -371,6 +388,50 @@
                 try await server.run(world.machine)
             }
             #expect(world.read(\.records) == [World.id("c1")])
+        }
+
+        @Test
+        func `a request after the deploy that answers as expected releases and records the pins`() async throws {
+            let world = World { $0.live = ["https://product.example/coordination/mcp": .init(status: .unauthorized)] }
+            let outcome = try await Release.Server.probed.run(world.machine)
+            #expect(outcome.pins == .recorded)
+            #expect(world.read(\.handovers) == [World.image(c1)])
+            #expect(world.logged.contains("https://product.example/coordination/mcp (POST /coordination/mcp) answers 401"))
+        }
+
+        @Test
+        func `a request after the deploy that answers otherwise puts back what ran before, unrecorded`() async throws {
+            let world = World { $0.live = ["https://product.example/coordination/mcp": .init(status: .serviceUnavailable, body: #"{"error":"identity-unreachable"}"#)] }
+            let server = try Release.Server.probed
+            await #expect(
+                throws: Release.Server.Failure.unanswered(
+                    """
+                    https://product.example/coordination/mcp (POST /coordination/mcp) answers 503, not 401, after \(Release.Server.Waits.answers) asks: {"error":"identity-unreachable"}
+                    the previous release \(World.image("dd")) runs again and is healthy; main does not record the pins of \(World.image(c1))
+                    """
+                )
+            ) {
+                try await server.run(world.machine)
+            }
+            #expect(world.read(\.handovers) == [World.image(c1), World.image("dd")])
+            #expect(world.read(\.asked) == [World.uri("https://product.example/health"), World.uri("https://product.example/health")])
+            #expect(world.read(\.records).isEmpty)
+            #expect(world.read(\.settled).isEmpty)
+            #expect(world.read(\.pruned).isEmpty)
+        }
+
+        @Test
+        func `a put back that fails records the pins of what may still run`() async throws {
+            let world = World {
+                $0.live = ["https://product.example/coordination/mcp": .init(status: .serviceUnavailable)]
+                $0.states = [.running, .failed("FAIL")]
+            }
+            let server = try Release.Server.probed
+            let failure = await #expect(throws: Release.Server.Failure.self) { try await server.run(world.machine) }
+            #expect(failure?.reason.contains("putting back \(World.image("dd")) failed, so \(World.image(c1)) may still run, and main records its pins") == true)
+            #expect(world.read(\.handovers) == [World.image(c1), World.image("dd")])
+            #expect(world.read(\.records) == [World.id("c1")])
+            #expect(world.logged.contains("putting back \(World.image("dd")), which ran before"))
         }
 
         @Test

@@ -155,9 +155,13 @@
 
             let deployment = try await start(digest, machine)
             machine.log("the host started deployment \(deployment.id) of \(digest)")
-            let recorded = record(commit, over: checkout.head, machine)
-            try await finish(deployment, image: digest, previous: previous, machine)
+            do throws(Failure) { try await finish(deployment, image: digest, previous: previous, machine) } catch {
+                _ = record(commit, over: checkout.head, machine)
+                throw error
+            }
             took("the deployment")
+            try await confirm(digest, previous: previous, commit: commit, over: checkout.head, machine)
+            let recorded = record(commit, over: checkout.head, machine)
 
             do throws(Cause) { try machine.registry.settle(previous: previous, healthy: digest) } catch {
                 machine.log("the previous image could not be kept for a rollback:\n\(error.text)")
@@ -343,5 +347,7 @@
         public static let deployment: Cardinal = 60
 
         public static let health: Cardinal = 30
+
+        public static let answers: Cardinal = 3
     }
 #endif
