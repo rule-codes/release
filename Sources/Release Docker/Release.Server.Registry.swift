@@ -7,6 +7,14 @@
     extension Release.Server.Registry {
         package static func docker(_ server: Release.Server, package: Path::Path, program: Release.Program) -> Self {
             Self(
+                ready: { _ throws(Release.Server.Cause) in
+                    let info = program.run(["docker", "info", "--format", "{{.ServerVersion}}"])
+                    guard info.succeeded else { throw .init("Docker does not run:\n\(info.said)") }
+                    let said = program.run(["docker", "manifest", "inspect", "\(server.image)"]).said.lowercased()
+                    for refusal in ["unauthorized", "denied", "authentication required"] where said.contains(refusal) {
+                        throw .init("the registry refuses this machine for \(server.image); run docker login:\n\(said)")
+                    }
+                },
                 kept: { input in
                     let listed = program.run([
                         "docker", "images", "--filter", "label=\(Release.Server.Docker.label)=\(input.tree)", "--format", "{{.Repository}}:{{.Tag}}", "\(server.image)",

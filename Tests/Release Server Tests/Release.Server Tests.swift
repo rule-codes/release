@@ -24,6 +24,9 @@
             var census: Release.Server.Answer = .init(status: nil, failure: "unreachable")
             var kept: OCI.Distribution.Reference?
             var unpushed: String?
+            var unready: String?
+            var readied = 0
+            var unpushes: [String] = []
             var refused: String?
             var handovers: [OCI.Distribution.Reference] = []
             var starts: [Swift.Bool] = [true]
@@ -140,10 +143,16 @@
                     }
                 ),
                 registry: .init(
+                    ready: { _ throws(Release.Server.Cause) in
+                        self.state.withLock { $0.readied += 1 }
+                        if let failure = self.read(\.unready) { throw .init(failure) }
+                    },
                     kept: { _ in self.read(\.kept) },
                     build: { _ in self.note("image") },
                     push: { input throws(Release.Server.Cause) in
                         self.note("push")
+                        let transient = self.state.withLock { state in state.unpushes.isEmpty ? nil : state.unpushes.removeFirst() }
+                        if let transient { throw .init(transient) }
                         if let failure = self.read(\.unpushed) { throw .init(failure) }
                         return World.image(input.tag.tag.map { "\($0)" } ?? "")
                     },
@@ -176,6 +185,7 @@
                     }
                 },
                 host: .init(
+                    ready: { _ in self.state.withLock { $0.readied += 1 } },
                     running: { _ in World.image("dd") },
                     deploy: { input throws(Release.Server.Cause) in
                         self.note("deploy")
@@ -588,10 +598,80 @@
         }
 
         @Test
+        func `a dry run stops before the push, deploys and records nothing, and says so`() async throws {
+            let world = World()
+            let first = try Release.Server.example
+            await #expect(throws: Release.Server.Failure.self) { _ = try await first.run(world.machine, stopping: true) }
+            let events = world.read(\.events)
+            #expect(events.contains("build"))
+            #expect(!events.contains("push"))
+            #expect(!events.contains("deploy"))
+            #expect(!events.contains("record"))
+            let server = try Release.Server.example
+            do throws(Release.Server.Failure) { _ = try await server.run(World().machine, stopping: true) } catch {
+                guard case .stopped = error else {
+                    Issue.record("not stopped: \(error)")
+                    return
+                }
+            }
+        }
+
+        @Test
+        func `a tool that is not signed in stops the release before anything is resolved`() async throws {
+            let world = World { $0.unready = "denied" }
+            let server = try Release.Server.example
+            do throws(Release.Server.Failure) {
+                _ = try await server.run(world.machine)
+                Issue.record("released")
+            } catch {
+                guard case .unready = error else {
+                    Issue.record("not unready: \(error)")
+                    return
+                }
+            }
+            #expect(world.read(\.events) == ["prepare"])
+            #expect(world.read(\.readied) == 1)
+        }
+
+        @Test
+        func `a push that fails on a short outage is tried again and releases`() async throws {
+            let world = World { $0.unpushes = ["timeout", "503 service unavailable"] }
+            let outcome = try await Release.Server.example.run(world.machine)
+            #expect(outcome.image == World.image(c1))
+            #expect(world.read(\.events).filter { $0 == "push" }.count == 3)
+            #expect(world.read(\.pauses).count >= 2)
+        }
+
+        @Test
+        func `a push the registry refuses is not tried again`() async throws {
+            let world = World { $0.unpushes = ["denied: requested access to the resource is denied"] }
+            let server = try Release.Server.example
+            do throws(Release.Server.Failure) {
+                _ = try await server.run(world.machine)
+                Issue.record("released")
+            } catch {
+                guard case .unpushed = error else {
+                    Issue.record("not unpushed: \(error)")
+                    return
+                }
+            }
+            #expect(world.read(\.events).filter { $0 == "push" }.count == 1)
+        }
+
+        @Test
+        func `pins that are present are not resolved again within a day of the last full update`() async throws {
+            let world = World { $0.fresh = true }
+            let outcome = try await Release.Server.example.run(world.machine)
+            #expect(outcome.image == World.image(c1))
+            #expect(!world.read(\.events).contains("resolve"))
+            #expect(world.logged.contains("not resolved again"))
+        }
+
+        @Test
         func `the time of each phase is logged`() async throws {
             let world = World()
             _ = try await Release.Server.example.run(world.machine)
-            for phase in ["the wait for other releases", "the fetch", "the update", "the build, the tests and the image", "the push", "the deployment", "the release"] {
+            for phase in ["the wait for other releases", "the fetch", "the sign-in check", "the update", "the build, the tests and the image", "the push", "the deployment", "the release"] {
                 #expect(world.logged.contains("time: \(phase) took"))
             }
         }

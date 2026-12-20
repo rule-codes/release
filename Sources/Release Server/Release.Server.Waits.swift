@@ -1,8 +1,7 @@
 #if Server
     extension Release.Server {
-        public enum Waits {}
 
-        public func run(_ machine: Machine) async throws(Failure) -> Outcome {
+        public func run(_ machine: Machine, stopping: Swift.Bool = false) async throws(Failure) -> Outcome {
             let ticket = machine.queue.take()
             if ticket == nil {
                 machine.log("no ticket could be taken in the release queue; this release does not wait for others")
@@ -13,7 +12,7 @@
                 try await wait(ticket, machine)
                 machine.log("time: the wait for other releases took \(Self.seconds(machine.elapsed() - waiting)) s")
             }
-            return try await release(ticket, machine)
+            return try await release(ticket, stopping: stopping, machine)
         }
 
         func wait(_ ticket: Cardinal, _ machine: Machine) async throws(Failure) {
@@ -54,7 +53,7 @@
             return image
         }
 
-        func release(_ ticket: Cardinal?, _ machine: Machine) async throws(Failure) -> Outcome {
+        func release(_ ticket: Cardinal?, stopping: Swift.Bool, _ machine: Machine) async throws(Failure) -> Outcome {
             let began = machine.elapsed()
             var mark = began
             func took(_ step: Swift.String) {
@@ -67,6 +66,10 @@
             do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
             for path in checkout.discarded { machine.log("discarded a local change in the clone: \(path)") }
             took("the fetch")
+
+            do throws(Cause) { try machine.registry.ready() } catch { throw .unready("Docker or the registry is not ready:\n\(error.text)") }
+            do throws(Cause) { try machine.host.ready() } catch { throw .unready("the host is not ready:\n\(error.text)") }
+            took("the sign-in check")
 
             var unmet: [Swift.String] = []
             for dependency in after {
@@ -90,26 +93,24 @@
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
             let previous = machine.host.running()
             let running = previous.map { "\($0)" } ?? "nothing"
-            let routes = routes(machine)
+            let routes = routes(keeping: before, machine)
             var made: (commit: Commit, tag: OCI.Distribution.Reference)?
-            for (index, only) in routes.enumerated() {
+            for (index, route) in routes.enumerated() {
+                let only = route.only
                 try Self.current(ticket, head: checkout.head, machine)
                 let pins: [Pin]
                 do throws(Failure) {
-                    pins = try resolve(only, machine)
+                    pins = route == .pinned ? before : try resolve(only, machine)
                 } catch {
                     guard index + 1 < routes.count else { throw error }
-                    let next = routes[index + 1]
-                    machine.log(
-                        "this route did not resolve, so the release tries \(next.isEmpty ? "every package at its latest" : "the pins of the last release with the newest " + Self.names(next)):\n\(error.reason)"
-                    )
+                    machine.log("this route did not resolve, so the release tries \(routes[index + 1].described):\n\(error.reason)")
                     continue
                 }
                 let commit: Commit
                 do throws(Cause) { commit = try machine.source.commit(only.isEmpty ? Self.resolution : Self.owned) } catch { throw .unresolved(error.text) }
                 let moved = Pin.moved(from: before, to: pins)
                 machine.log(
-                    "release \(commit.id) with \(only.isEmpty ? "every package at its latest" : "the newest " + Self.names(only) + " over the pins of the last release") (running: \(running))"
+                    "release \(commit.id) with \(route.released) (running: \(running))"
                 )
                 took("the update")
 
@@ -130,10 +131,7 @@
                     try await build(tag, commit: commit, head: checkout.head, moved: moved, served: served, machine)
                 } catch {
                     guard index + 1 < routes.count, error.falls else { throw error }
-                    let next = routes[index + 1]
-                    machine.log(
-                        "this route failed, so the release tries \(next.isEmpty ? "every package at its latest" : "the pins of the last release with the newest " + Self.names(next)):\n\(error.reason)"
-                    )
+                    machine.log("this route failed, so the release tries \(routes[index + 1].described):\n\(error.reason)")
                     continue
                 }
                 took("the build, the tests and the image")
@@ -149,7 +147,10 @@
 
             try Self.current(ticket, head: checkout.head, machine)
             let digest: OCI.Distribution.Reference
-            do throws(Cause) { digest = try machine.registry.push(tag) } catch { throw .unpushed(error.text) }
+            if stopping {
+                throw .stopped("\(tag) was built and checked, and is not pushed, as asked; the commit \(commit.short) is not recorded")
+            }
+            digest = try await push(tag, machine)
             machine.log("image \(digest)")
             took("the push")
 
@@ -180,9 +181,23 @@
             do throws(Cause) { return try machine.builder.resolve(only: only) } catch { throw .unresolved(error.text) }
         }
 
-        func routes(_ machine: Machine) -> [[Package.Resolution.Reference.Identity]] {
-            guard !own.isEmpty else { return [[]] }
-            return machine.builder.fresh(Self.resolution, within: Self.day) ? [own, []] : [[], own]
+        func routes(keeping before: [Pin], _ machine: Machine) -> [Route] {
+            let fresh = machine.builder.fresh(Self.resolution, within: Self.day)
+            guard !own.isEmpty else { return fresh && !before.isEmpty ? [.pinned, .all] : [.all] }
+            return fresh ? [.own(own), .all] : [.all, .own(own)]
+        }
+
+        func push(_ tag: OCI.Distribution.Reference, _ machine: Machine) async throws(Failure) -> OCI.Distribution.Reference {
+            var attempt: Cardinal = 1
+            while true {
+                do throws(Cause) { return try machine.registry.push(tag) } catch {
+                    let said = error.text.lowercased()
+                    guard attempt < Waits.pushes, !said.contains("denied"), !said.contains("unauthorized") else { throw .unpushed(error.text) }
+                    machine.log("the push of \(tag) failed; trying again after \(Self.seconds(Waits.interval)) s:\n\(error.text)")
+                    await machine.pause(Waits.interval)
+                    attempt += .one
+                }
+            }
         }
 
         func build(_ tag: OCI.Distribution.Reference, commit: Commit, head: Git.Object.ID, moved: [Swift.String], served: Check.Names?, _ machine: Machine) async throws(Failure) {
@@ -339,12 +354,18 @@
         static func seconds(_ duration: Swift.Duration) -> Int64 { duration.components.seconds }
     }
 
+    extension Release.Server {
+        public enum Waits {}
+    }
+
     extension Release.Server.Waits {
         public static let interval: Swift.Duration = .seconds(10)
 
         public static let start: Cardinal = 12
 
         public static let deployment: Cardinal = 60
+
+        public static let pushes: Cardinal = 3
 
         public static let health: Cardinal = 30
 

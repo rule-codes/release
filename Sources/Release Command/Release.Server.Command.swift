@@ -29,8 +29,9 @@
         ) async -> Never {
             let given = arguments ?? Array(CommandLine.arguments.dropFirst())
             let rollback = given == [Self.rollback]
+            let stopping = given == [Self.stopping]
             do throws(Command::Command.Error) {
-                _ = try parse(rollback ? [] : given)
+                _ = try parse(rollback || stopping ? [] : given)
             } catch {
                 if case .helpRequested = error {
                     print(help, terminator: "")
@@ -58,10 +59,11 @@
                 Self.end(1, "error: " + error.text, log)
             }
             do throws(Release.Server.Failure) {
-                if rollback { _ = try await release.rollback(machine) } else { _ = try await release.run(machine) }
+                if rollback { _ = try await release.rollback(machine) } else { _ = try await release.run(machine, stopping: stopping) }
                 Self.end(0, nil, log)
             } catch {
                 if case .replaced = error { Self.end(0, "not released: " + error.reason, log) }
+                if case .stopped = error { Self.end(0, "not released: " + error.reason, log) }
                 Self.end(1, "error: " + error.reason, log)
             }
         }
@@ -84,6 +86,8 @@
         }
 
         public static let rollback = "rollback"
+
+        public static let stopping = "dry-run"
 
         public static func parse(_ arguments: [Swift.String]) throws(Command::Command.Error) -> Self {
             try Command::Command.parse(Self.self, from: arguments, initial: Self())
@@ -214,6 +218,10 @@
                     may have migrated the database. Each line, with the seconds of each phase, is also written to one \
                     file in ~/Library/Logs/release, which the last line names. Needs docker running and logged in to \
                     the registry, and the Clever CLI logged in.
+
+                    `dry-run` as the only argument runs the whole release up to the push and stops there, with exit \
+                    code 0: nothing is pushed, deployed or recorded. A failure of the release ends the command with \
+                    exit code 1.
 
                     `rollback` as the only argument hands the previous good image to the application again, \
                     which the last healthy release kept under the tag `previous`, and waits for it to run and \

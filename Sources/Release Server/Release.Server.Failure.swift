@@ -3,6 +3,10 @@
         public enum Failure: Swift.Error, Sendable, Equatable {
             case unfetched(Swift.String)
 
+            case unready(Swift.String)
+
+            case stopped(Swift.String)
+
             case premature(Swift.String)
 
             case unresolved(Swift.String)
@@ -35,6 +39,8 @@
         public var reason: Swift.String {
             switch self {
             case .unfetched(let said): "the clone could not be made exactly main:\n\(said)"
+            case .unready(let said): "a tool of the release is not ready; nothing was built:\n\(said)"
+            case .stopped(let said): "stopped before the push: \(said)"
             case .premature(let said): "a release this one depends on is not live yet; nothing was built:\n\(said)"
             case .unresolved(let said): "the dependencies were not resolved:\n\(said)"
             case .untested(let said): "the tests failed; nothing was built into an image:\n\(said)"
