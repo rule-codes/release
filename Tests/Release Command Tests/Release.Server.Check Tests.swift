@@ -124,7 +124,9 @@
         @Test
         func `a real image that answers as expected passes, and nothing of the check is left`() async throws {
             let platform = try platform()
-            try await check().run(Self.image, platform: platform, name: "passes", machine)
+            await #expect(throws: Never.self) {
+                try await check().run(Self.image, platform: platform, name: "passes", machine)
+            }
             #expect(left("passes").isEmpty)
         }
 
