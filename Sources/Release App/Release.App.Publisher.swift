@@ -48,7 +48,7 @@
             forbidden.filter { text in
                 let needle = Swift.Array(text.utf8).map(Byte.init(bitPattern:))
                 guard !needle.isEmpty, bytes.count >= needle.count else { return false }
-                return bytes.indices.dropLast(needle.count - 1).contains { start in bytes[start..<(start + needle.count)].elementsEqual(needle) }
+                return bytes.indices.dropLast(needle.dropFirst().count).contains { start in bytes[start..<(start + needle.count)].elementsEqual(needle) }
             }
         }
     }
