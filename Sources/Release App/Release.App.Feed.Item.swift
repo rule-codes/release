@@ -13,7 +13,7 @@
 
             public let notes: Swift.String?
 
-            public let url: Swift.String
+            public let url: IETF.RFC.`3986`.URI
 
             public let signature: Swift.String
 
@@ -24,7 +24,7 @@
                 date: Time.Instant,
                 minimum: Swift.String,
                 notes: Swift.String?,
-                url: Swift.String,
+                url: IETF.RFC.`3986`.URI,
                 signature: Swift.String
             ) {
                 self.name = name

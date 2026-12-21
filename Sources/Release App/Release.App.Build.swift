@@ -73,8 +73,9 @@
                 .replacing(current) { "\($0.output.1)\(number)" }
         }
 
-        public func refusals(_ signature: Release.App.Signing.Signature?, bundleVersion: Swift.String?) -> [Swift.String] {
+        public func refusals(_ signature: Release.App.Signing.Signature?, info: Release.App.Info?) -> [Swift.String] {
             var refusals = refusals(signature)
+            let bundleVersion = info?["CFBundleVersion"]
             if bundleVersion != number { refusals.append("CFBundleVersion is \(bundleVersion ?? "missing"), not \(number)") }
             return refusals
         }

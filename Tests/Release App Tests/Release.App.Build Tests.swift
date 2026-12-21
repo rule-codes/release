@@ -1,9 +1,14 @@
 #if App
+    import Plist
     import Release_App
     import Testing
 
     @Suite
     struct `Release.App.Build Tests` {
+        static func info(_ version: Swift.String) -> Release.App.Info {
+            Release.App.Info(plist: .dictionary([("CFBundleVersion", .string(version))]))
+        }
+
         @Test
         func `a release needs a marketing version, and its build is its day`() throws {
             #expect(Version.Tools(parsing: "1") == nil)
@@ -74,7 +79,7 @@
         @Test
         func `a correctly signed export may ship`() throws {
             let build = try #require(Release.App.Build.of())
-            #expect(build.refusals(.good, bundleVersion: "20261101").isEmpty)
+            #expect(build.refusals(.good, info: Self.info("20261101")).isEmpty)
         }
 
         @Test
@@ -98,7 +103,7 @@
                 entitlements: ["com.apple.security.get-task-allow"]
             )
             #expect(
-                build.refusals(debuggable, bundleVersion: "20261030") == [
+                build.refusals(debuggable, info: Self.info("20261030")) == [
                     "the app carries com.apple.security.get-task-allow", "CFBundleVersion is 20261030, not 20261101",
                 ]
             )

@@ -210,6 +210,13 @@
             try machine.write(notices.page, to: site / direct.site.notices)
             try machine.write(requirements.json + "\n", to: site / direct.site.requirements)
             try machine.write(try machine.read(repository / app.claims), to: site / direct.site.claims)
+            let update = direct.site.download(app.name, build.version) + direct.site.updates
+            let address: IETF.RFC.`3986`.URI
+            do throws(IETF.RFC.`3986`.Error) {
+                address = try IETF.RFC.`3986`.URI(update)
+            } catch {
+                throw .init("the update address \(update) is not a URI")
+            }
             let item = Release.App.Feed.Item(
                 name: app.name,
                 version: build.version,
@@ -217,7 +224,7 @@
                 date: machine.now(),
                 minimum: minimum,
                 notes: notes,
-                url: direct.site.download(app.name, build.version) + direct.site.updates,
+                url: address,
                 signature: signature
             )
             try machine.write(feed.offer(item, in: machine.text(appcast)), to: appcast)
@@ -261,7 +268,7 @@
 
         func verify(_ bundle: Path::Path) throws(Release.App.Failure) {
             let info = machine.bytes(bundle / ("Contents/Info.plist" as Path::Path)).flatMap { Release.App.Info(bytes: $0.map(\.bitPattern)) }
-            var refusals = build.refusals(signing.inspect(bundle), bundleVersion: info?["CFBundleVersion"])
+            var refusals = build.refusals(signing.inspect(bundle), info: info)
             for (path, kind) in machine.walk(bundle) where kind == .file {
                 guard let bytes = machine.bytes(path) else { continue }
                 for found in publisher.forbidden(in: bytes) { refusals.append("\(path.lastComponent.map { "\($0)" } ?? path.string) contains \(found)") }
