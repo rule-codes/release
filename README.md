@@ -31,4 +31,10 @@ The server's repository holds its release values as a library on this package, a
 await Release.Server.Command.main(.server, on: .production)
 ```
 
-where `Release.Server.server` is the server's own `Release.Server` and `Release.Server.Host.Clever.production` its application, declared in that library, which needs this package's `Release Server` and `Release Clever` products. The executable takes the `Release Command` product, and the manifest names this package with the `Command` trait. The release package keeps no `Package.resolved` in git. A release is `lockf -k /tmp/swift-release.lock swift run --package-path <server>-release`.
+where `Release.Server.server` is the server's own `Release.Server` and `Release.Server.Host.Clever.production` its application, declared in that library, which needs this package's `Release Server` and `Release Clever` products. The executable takes the `Release Command` product, and the manifest names this package with the `Command` trait. The release package keeps no `Package.resolved` in git. A release is
+
+```sh
+lockf -k /tmp/swift-release.lock sh -c 'p=<server>-release; swift build --package-path $p || swift package update --package-path $p; swift run --package-path $p'
+```
+
+The command updates itself in two places. When its build is sound, `Release.Server.Command.main` updates the package as described above. When the build is not sound, because a dependency of the command was broken at the pins of the local pin file, the executable cannot run to update anything: the `swift build` fails, `swift package update` then resolves the command's own dependencies afresh, and `swift run` builds on the newest heads. Once the broken package is repaired, the same command runs again with no step by hand.
