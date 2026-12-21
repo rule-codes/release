@@ -15,6 +15,8 @@
 
             public let unlicensed: [Package.Dependency.Evaluation.Identity: Unlicensed]
 
+            public let leaf: Path::Path?
+
             public let host: Path::Path
 
             public let workspace: Path::Path
@@ -39,6 +41,7 @@
                 bundle: Swift.String,
                 summary: Swift.String,
                 unlicensed: [Package.Dependency.Evaluation.Identity: Unlicensed],
+                leaf: Path::Path? = nil,
                 host: Path::Path,
                 workspace: Path::Path,
                 scheme: Swift.String,
@@ -55,6 +58,7 @@
                 self.bundle = bundle
                 self.summary = summary
                 self.unlicensed = unlicensed
+                self.leaf = leaf
                 self.host = host
                 self.workspace = workspace
                 self.scheme = scheme
@@ -75,9 +79,11 @@
             distribution: Distribution,
             bundle: Swift.String,
             summary: Swift.String,
-            unlicensed: [Package.Dependency.Evaluation.Identity: Unlicensed] = [:]
+            unlicensed: [Package.Dependency.Evaluation.Identity: Unlicensed] = [:],
+            leaf: Swift.String? = nil
         ) throws(Release.App.Failure) {
-            let host = try Release.App.path("Hosts/\(name)")
+            let prefix = leaf.map { "\($0)/" } ?? ""
+            let host = try Release.App.path("\(prefix)Hosts/\(name)")
             try self.init(
                 identifier: identifier,
                 name: name,
@@ -86,10 +92,11 @@
                 bundle: bundle,
                 summary: summary,
                 unlicensed: unlicensed,
+                leaf: try leaf.map { (text: Swift.String) throws(Release.App.Failure) in try Release.App.path(text) },
                 host: host,
-                workspace: Release.App.path("\(name).xcworkspace"),
+                workspace: Release.App.path("\(prefix)\(name).xcworkspace"),
                 scheme: name,
-                settings: Release.App.path("Hosts/\(name)/\(name).xcodeproj/project.xcproj")
+                settings: Release.App.path("\(prefix)Hosts/\(name)/\(name).xcodeproj/project.xcproj")
             )
         }
 

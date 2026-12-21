@@ -46,8 +46,11 @@
             sandbox: Sandbox,
             keychain: Swift.String,
             zap: [Swift.String],
-            site: Site
+            site: Site,
+            leaf: Swift.String? = nil
         ) throws(Release.App.Failure) {
+            let prefix = leaf.map { "\($0)/" } ?? ""
+
             self.init(
                 sandbox: sandbox,
                 keychain: keychain,
@@ -56,7 +59,7 @@
                 notary: identifier,
                 command: identifier,
                 helper: try Release.App.path("Contents/Helpers/\(identifier)"),
-                acknowledgements: try Release.App.path("Hosts/\(name)/\(name)/Acknowledgements.txt")
+                acknowledgements: try Release.App.path("\(prefix)Hosts/\(name)/\(name)/Acknowledgements.txt")
             )
         }
     }
