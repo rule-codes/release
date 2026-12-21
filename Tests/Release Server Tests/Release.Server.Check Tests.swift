@@ -23,6 +23,7 @@
             var clock: Swift.Duration = .zero
         }
 
+        // SAFETY: a Mutex, not an actor: these fields change together in one step with no await inside; no atomic holds them.
         let state: Mutex<State>
 
         init(_ change: (inout State) -> Void = { _ in }) {
