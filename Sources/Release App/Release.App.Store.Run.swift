@@ -93,7 +93,7 @@
             let bundle = try Release.App.path("\(archived.string)/Products/Applications/\(app.name).app")
             let info = machine.bytes(bundle / platform.info).flatMap { Release.App.Info(bytes: $0.map(\.bitPattern)) }
             var refusals = build.refusals(store: info)
-            if platform == .macOS, signing.inspect(bundle)?.entitlements.contains("com.apple.security.app-sandbox") != true {
+            if platform == .macOS, signing.read(bundle)?.entitlements.contains("com.apple.security.app-sandbox") != true {
                 refusals.append("the app is not sandboxed")
             }
             guard refusals.isEmpty else { throw .init("this archive must not ship:\n" + refusals.joined(separator: "\n")) }

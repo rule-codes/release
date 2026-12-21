@@ -25,7 +25,7 @@
             change(&state)
             self.state = Mutex(state)
             let name = "/tmp/release-app-tests-\(UInt64.random(in: 0...UInt64.max))"
-            do { self.root = try Path::Path(validating: name) } catch { fatalError("\(error)") }
+            do throws(Path::Path.Error) { self.root = try Path::Path(validating: name) } catch { fatalError("\(error)") }
         }
 
         deinit {
@@ -37,7 +37,7 @@
         var site: Path::Path { root / ("site" as Path::Path) }
 
         func write(_ text: Swift.String, _ path: Path::Path) {
-            do {
+            do throws(File.System.Write.Atomic.Error) {
                 try File.System.Writing.system.write(Array(text.utf8).map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init())
             } catch { fatalError("\(error)") }
         }
@@ -77,7 +77,7 @@
                 publisher: .init(site: site, forbidden: [], build: ["make"], deploy: ["deploy"], acknowledge: "acknowledge", product: { page, _ in page }),
                 notes: notes,
                 machine: machine,
-                signing: .init(identities: { _ in [] }, sign: { _ in }, inspect: { _ in nil }, assess: { _ in }),
+                signing: .init(identities: { _ in [] }, sign: { _ in }, read: { _ in nil }, assess: { _ in }),
                 notarization: .init(ready: { _ in self.state.withLock { $0.notary } }, notarize: { _ in }, staple: { _ in }),
                 archive: .init(build: { _ in }, export: { _ in }),
                 feed: .init(
