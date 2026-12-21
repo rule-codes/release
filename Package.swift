@@ -164,6 +164,7 @@ let package = Package(
             name: "Release App",
             dependencies: [
                 .target(name: "Release"),
+                .product(name: "Cardinal", package: "cardinal", condition: .when(traits: ["App"])),
                 .product(name: "NIST FIPS 180-4", package: "nist-fips-180-4", condition: .when(traits: ["App"])),
                 .product(name: "File System", package: "file-system", condition: .when(traits: ["App"])),
                 .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["App"])),
