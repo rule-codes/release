@@ -5,8 +5,6 @@
         @Interface(inputConformances: ["Swift.Sendable"])
         public struct Registry: Registry.Interface, Sendable {
             public protocol Interface {
-                func ready() throws(Release.Server.Cause)
-
                 func kept(tree: Git.Object.ID) -> OCI.Distribution.Reference?
 
                 func build(_ tag: OCI.Distribution.Reference, tree: Git.Object.ID) throws(Release.Server.Cause)
@@ -17,7 +15,7 @@
 
                 func settle(previous: OCI.Distribution.Reference?, healthy image: OCI.Distribution.Reference) throws(Release.Server.Cause)
 
-                func retained() -> OCI.Distribution.Reference?
+                func healthy() -> [OCI.Distribution.Reference]
             }
         }
     }

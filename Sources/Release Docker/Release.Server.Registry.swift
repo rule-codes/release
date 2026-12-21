@@ -1,20 +1,9 @@
 #if Docker
     package import Release_Server
-    #if os(Linux)
-        import Linux_Kernel_Thread
-    #endif
 
     extension Release.Server.Registry {
         package static func docker(_ server: Release.Server, package: Path::Path, program: Release.Program) -> Self {
             Self(
-                ready: { _ throws(Release.Server.Cause) in
-                    let info = program.run(["docker", "info", "--format", "{{.ServerVersion}}"])
-                    guard info.succeeded else { throw .init("Docker does not run:\n\(info.said)") }
-                    let said = program.run(["docker", "manifest", "inspect", "\(server.image)"]).said.lowercased()
-                    for refusal in ["unauthorized", "denied", "authentication required"] where said.contains(refusal) {
-                        throw .init("the registry refuses this machine for \(server.image); run docker login:\n\(said)")
-                    }
-                },
                 kept: { input in
                     let listed = program.run([
                         "docker", "images", "--filter", "label=\(Release.Server.Docker.label)=\(input.tree)", "--format", "{{.Repository}}:{{.Tag}}", "\(server.image)",
@@ -48,31 +37,24 @@
                     for (index, old) in images.enumerated() where Cardinal(Swift.UInt(index)) >= input.count { _ = program.run(["docker", "rmi", Swift.String(old)]) }
                 },
                 settle: { input throws(Release.Server.Cause) in
-                    let previous = Release.Server.Docker.named(Release.Server.Docker.previous, of: server.image)
-                    let current = Release.Server.Docker.named(Release.Server.Docker.current, of: server.image)
-                    func digest(_ name: Swift.String) -> Swift.String {
-                        Release.trimmed(program.run(["docker", "inspect", "--format", "{{.Id}}", name]).output)
+                    let marks = [(input.previous, Release.Server.Docker.previous), (input.image, Release.Server.Docker.current)]
+                    for (image, mark) in marks {
+                        guard let image else { continue }
+                        let tagged = program.run(["docker", "tag", "\(image)", Release.Server.Docker.named(mark, of: server.image)])
+                        guard tagged.succeeded else { throw tagged.cause }
                     }
-                    if let running = input.previous {
-                        let known = digest(current)
-                        let present = program.run(["docker", "image", "inspect", "\(running)"])
-                        if !known.isEmpty, present.succeeded, digest("\(running)") == known {
-                            let tagged = program.run(["docker", "tag", "\(running)", previous])
-                            guard tagged.succeeded else { throw tagged.cause }
-                        }
+                },
+                healthy: { _ in
+                    [Release.Server.Docker.current, Release.Server.Docker.previous].compactMap { mark in
+                        let name = Release.Server.Docker.named(mark, of: server.image)
+                        let listed = program.run(["docker", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", name])
+                        guard listed.succeeded else { return nil }
+                        return listed.output.split(separator: "\n").lazy
+                            .map { Release.trimmed(Swift.String($0)) }
+                            .compactMap(OCI.Distribution.Reference.init(rawValue:))
+                            .first { $0.digest != nil }
                     }
-                    let tagged = program.run(["docker", "tag", "\(input.image)", current])
-                    guard tagged.succeeded else { throw tagged.cause }
-                },
-                retained: { _ in
-                    let name = Release.Server.Docker.named(Release.Server.Docker.previous, of: server.image)
-                    let listed = program.run(["docker", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", name])
-                    guard listed.succeeded else { return nil }
-                    return listed.output.split(separator: "\n").lazy
-                        .map { Release.trimmed(Swift.String($0)) }
-                        .compactMap(OCI.Distribution.Reference.init(rawValue:))
-                        .first { $0.digest != nil }
-                },
+                }
             )
         }
     }

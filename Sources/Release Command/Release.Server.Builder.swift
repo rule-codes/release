@@ -10,7 +10,7 @@
             package: Path::Path,
             home: Path::Path,
             swift: Path::Path,
-            testing: [Environment.Name: Swift.String],
+            cache: Path::Path,
             program: Release.Program,
             log: @escaping @Sendable (Swift.String) -> Void = { _ in },
             writing: File.System.Writing = .system
@@ -18,6 +18,7 @@
             let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
             let toolchain = server.toolchain
             let release = Self.release(toolchain)
+            let caching = ["--cache-path", cache.string]
             @Sendable func run(_ arguments: [Swift.String]) -> Release.Program.Output { program.run(fixed + [swift.string] + arguments, in: package) }
             @Sendable func remove(_ relative: Path::Path) {
                 do {
@@ -32,6 +33,8 @@
                     }
                     let updated = Self.update(
                         only: input.only.map(\.underlying),
+                        caching: caching,
+                        fetch: { program.run(fixed + Self.fetching($0), in: package).succeeded },
                         run: run,
                         remove: remove,
                         wait: { _ = program.run(fixed + ["sleep", "\($0)"], in: package) },
@@ -55,9 +58,9 @@
                         let installed = run(["sdk", "install", "\(toolchain.bundle)", "--checksum", toolchain.checksum.hex])
                         guard installed.succeeded else { throw installed.cause }
                     }
-                    let built = run(release + ["--product", server.product.underlying, "--force-resolved-versions"])
+                    let built = run(release + caching + ["--product", server.product.underlying, "--force-resolved-versions"])
                     guard built.succeeded else { throw .init(Self.tail(built)) }
-                    let shown = Release.trimmed(run(release + ["--show-bin-path"]).output)
+                    let shown = Release.trimmed(run(release + caching + ["--show-bin-path"]).output)
                     guard let bin = Path::Path(checking: shown) else { throw .init("swift build names no folder of its products:\n\(shown)") }
                     let configured = run(["sdk", "configure", "--show-configuration", "\(toolchain.sdk)", "\(toolchain.triple)"])
                     guard let root = Self.root(configured.output) else { throw .init("the SDK \(toolchain.sdk) names no root:\n\(configured.said)") }
@@ -85,40 +88,46 @@
                         in: package
                     )
                     guard copied.succeeded else { throw copied.cause }
-                },
-                test: { input throws(Release.Server.Cause) in
-                    let assignments = input.environment.merging(testing) { _, caller in caller }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
-                    let tested = program.run(fixed + assignments + [swift.string, "test", "--force-resolved-versions"], in: package)
-                    guard tested.succeeded else { throw .init(Self.tail(tested)) }
-                    return Self.summary(tested)
                 }
             )
         }
 
         package static let waits = [30, 60, 120]
 
+        package static func fetching(_ only: [Swift.String]) -> [Swift.String] {
+            let script = """
+                set -e
+                if [ $# -eq 0 ]; then set -- $(ls .build/checkouts); fi
+                for name in "$@"; do git -C ".build/checkouts/$name" config remote.origin.url; done \
+                | xargs -P 16 -I{} git -C {} fetch --quiet --prune --no-tags
+                """
+            return ["sh", "-c", script, "fetch"] + only
+        }
+
         package static func update(
             only: [Swift.String],
+            caching: [Swift.String],
+            fetch: ([Swift.String]) -> Swift.Bool,
             run: ([Swift.String]) -> Release.Program.Output,
             remove: (Path::Path) -> Void,
             wait: (Swift.Int) -> Void = { _ in },
             say: (Swift.String) -> Void = { _ in }
         ) -> Release.Program.Output {
-            let arguments = ["package", "update"] + only
-            var output = run(arguments)
-            var retries = 0
-            func again() -> Swift.Bool {
-                guard !output.succeeded, network(output), retries < waits.count else { return false }
-                say("the update met a network fault; waiting \(waits[retries]) s, then trying again (retry \(retries + 1) of \(waits.count))")
-                wait(waits[retries])
-                retries += 1
-                output = run(arguments)
-                return true
+            if fetch(only) {
+                let output = run(["package"] + caching + ["--skip-update", "update"] + only)
+                if output.succeeded { return output }
+                say("SwiftPM did not resolve the packages fetched for it, so it fetches them itself:\n\(tail(output))")
+            } else {
+                say("the packages were not fetched side by side, so SwiftPM fetches them itself, one after the other")
             }
-            while again() {}
-            guard !output.succeeded, !network(output) else { return output }
-            output = run(arguments)
-            while again() {}
+            let arguments = ["package"] + caching + ["update"] + only
+            var output = run(arguments)
+            for pause in waits {
+                guard !output.succeeded, network(output) else { break }
+                say("the update met a network fault; waiting \(pause) s, then trying again")
+                wait(pause)
+                output = run(arguments)
+            }
             guard !output.succeeded, only.isEmpty, !network(output) else { return output }
             for stale: Path::Path in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
             return run(arguments)
@@ -146,23 +155,30 @@
             return folder / ("llvm-objcopy" as Path::Path)
         }
 
-        static func summary(_ output: Release.Program.Output) -> [Swift.String] {
-            (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
-                .filter { $0.contains("skipped") || $0.contains("Test run with") || $0.hasPrefix("Executed ") }
-                .map { Release.trimmed(Swift.String($0)) }
-        }
-
         package static func release(_ toolchain: Release.Server.Toolchain) -> [Swift.String] {
             ["build", "-c", "release", "--swift-sdk", "\(toolchain.sdk)", "--triple", "\(toolchain.triple)"]
         }
 
-        static func tail(_ output: Release.Program.Output) -> Swift.String {
-            let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n"))
-            var seen = Swift.Set<Substring>()
-            let errors = lines.filter { ($0.contains("error:") || $0.hasPrefix("✘") || $0.contains(" recorded an issue ") || $0.contains(" failed after ")) && seen.insert($0).inserted }.prefix(40)
-            let last = lines.suffix(20).filter { !seen.contains($0) }
+        package static func tail(_ output: Release.Program.Output) -> Swift.String {
+            let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n")).map { plain($0) }
+            var seen: Swift.Set<Swift.String> = []
+            let errors = lines.filter { $0.contains("error:") && !Self.echoes.contains($0) && seen.insert($0).inserted }
+            let named = errors.filter { !$0.contains("failed with a nonzero exit code") }
+            let last = lines.suffix(20).filter { !seen.contains($0) && !Self.echoes.contains($0) }
             let status = output.killed ? "\(output.exit): the process was killed, most often because it ran out of memory" : output.exit
-            return (errors + last + [Substring(status)]).joined(separator: "\n")
+            return (last + [status] + (named.isEmpty ? errors : named).prefix(40)).joined(separator: "\n")
+        }
+
+        static let echoes = ["error: Build failed", "error: fatalError"]
+
+        package static func plain(_ line: Substring) -> Swift.String {
+            var text = ""
+            var rest = line
+            while let code = rest.firstRange(of: "\u{1B}[") {
+                text += rest[..<code.lowerBound]
+                rest = rest[code.upperBound...].drop { $0 != "m" }.dropFirst()
+            }
+            return text + rest
         }
     }
 #endif

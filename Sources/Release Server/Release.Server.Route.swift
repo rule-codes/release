@@ -21,13 +21,5 @@
             case .all: "every package at its latest"
             }
         }
-
-        var described: Swift.String {
-            switch self {
-            case .pinned: "the pins of the last release, not resolved again"
-            case .own(let identities): "the pins of the last release with the newest " + Release.Server.names(identities)
-            case .all: "every package at its latest"
-            }
-        }
     }
 #endif

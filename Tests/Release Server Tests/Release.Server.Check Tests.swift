@@ -12,15 +12,13 @@
             var published = true
             var answers: [String: Int] = [:]
             var sitemap = ""
-            var site: [String: String] = [:]
-            var stack: UInt? = nil
             var started: [Release.Server.Container] = []
             var removed = 0
             var asked: [Release.Server.Question] = []
             var log: [String] = []
             var executed: [[String]] = []
-            var slow: Swift.Duration = .zero
-            var clock: Swift.Duration = .zero
+            var migrations: [String] = []
+            var failing: OCI.Distribution.Reference?
         }
 
         let state: Mutex<State>
@@ -41,13 +39,19 @@
                 registry: base.registry,
                 engine: .init(
                     network: { _ in },
-                    start: { input in self.state.withLock { $0.started.append(input.container) } },
+                    start: { input throws(Release.Server.Cause) in
+                        try self.state.withLock { state throws(Release.Server.Cause) in
+                            state.started.append(input.container)
+                            if input.container.image == state.failing { throw .init("no such image") }
+                        }
+                    },
                     execute: { input throws(Release.Server.Cause) in
                         try self.state.withLock { state throws(Release.Server.Cause) in
                             state.executed.append(input.arguments)
-                            state.clock += state.slow
+                            if input.arguments.first == "psql" { return state.migrations.isEmpty ? "" : state.migrations.removeFirst() }
                             state.created += 1
                             if state.created < state.creations { throw .init("the database system is starting up") }
+                            return ""
                         }
                     },
                     address: { _ in
@@ -55,7 +59,6 @@
                         do { return try IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") } catch { return nil }
                     },
                     state: { _ in self.read(\.running) ? .running : .stopped },
-                    stack: { _ in self.read(\.stack).map { Cardinal($0) } },
                     log: { _ in "listening on 8080" },
                     remove: { _ in self.state.withLock { $0.removed += 1 } }
                 ),
@@ -68,15 +71,6 @@
                             state.healthy -= 1
                             return state.healthy <= 0 ? .init(status: .ok) : .init(status: nil, failure: "refused")
                         }
-                        if let page = state.site[route] {
-                            var type: [IETF.RFC.`9110`.Field] = []
-                            var cookie: [IETF.RFC.`9110`.Field] = []
-                            do {
-                                type = [try IETF.RFC.`9110`.Field(name: "Content-Type", value: "text/html")]
-                                cookie = [try IETF.RFC.`9110`.Field(name: "Set-Cookie", value: "session=abc; Path=/; HttpOnly")]
-                            } catch {}
-                            return .init(status: .ok, headers: .init(route == "/sign-in" ? cookie : type), body: page)
-                        }
                         if route == "/sitemap.xml" { return .init(status: .ok, body: state.sitemap) }
                         return .init(status: .init(state.answers[route] ?? 200))
                     }
@@ -84,8 +78,7 @@
                 host: base.host,
                 queue: base.queue,
                 pause: base.pause,
-                log: { line in self.state.withLock { $0.log.append(line) } },
-                elapsed: { self.read(\.clock) }
+                log: { line in self.state.withLock { $0.log.append(line) } }
             )
         }
     }
@@ -114,7 +107,7 @@
         @Test
         func `an image that answers every request as expected passes, and what the check started is removed before and after`() async throws {
             let bench = Bench { $0.answers = ["/missing": 404] }
-            try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "product-c1", bench.machine(World()))
+            _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             #expect(bench.read(\.removed) == 2)
             let server = try #require(bench.read(\.started).last)
             #expect(server.environment[try .init("DATABASE_URL")] == "postgres://postgres@check-product-c1-database:5432/site?sslmode=disable")
@@ -129,8 +122,8 @@
         @Test
         func `a request with another status than expected fails, names itself and the server's last lines`() async throws {
             let bench = Bench { $0.answers = ["/missing": 200] }
-            await #expect(throws: Release.Server.Failure.unchecked("GET /missing answers 200, not 404\nthe server's last lines:\nlistening on 8080")) {
-                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "product-c1", bench.machine(World()))
+            await #expect(throws: Release.Server.Failure.unchecked("the server's last lines:\nlistening on 8080\nGET /missing answers 200, not 404")) {
+                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             }
             #expect(bench.read(\.removed) == 2)
         }
@@ -142,8 +135,8 @@
                 $0.sitemap = "<urlset><url><loc>https://product.example/gone</loc></url></urlset>"
             }
             let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [.init(path: ["missing"], status: .init(404))], map: ["sitemap.xml"])
-            await #expect(throws: Release.Server.Failure.unchecked("GET /gone answers 500, not 200\nthe server's last lines:\nlistening on 8080")) {
-                try await check.run(Bench.image, platform: Bench.platform, name: "product-c1", bench.machine(World()))
+            await #expect(throws: Release.Server.Failure.unchecked("the server's last lines:\nlistening on 8080\nGET /gone answers 500, not 200")) {
+                _ = try await check.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             }
         }
 
@@ -153,12 +146,12 @@
                 $0.creations = 5
                 $0.answers = ["/missing": 404]
             }
-            try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", late.machine(World()))
-            #expect(late.read(\.created) == 6)
+            _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", late.machine(World()))
+            #expect(late.read(\.created) == 5)
 
             let never = Bench { $0.creations = 1000 }
             await #expect(throws: Release.Server.Failure.self) {
-                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", never.machine(World()))
+                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", never.machine(World()))
             }
             #expect(never.read(\.started).count == 1)
         }
@@ -169,14 +162,14 @@
                 $0.healthy = 4
                 $0.answers = ["/missing": 404]
             }
-            try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", late.machine(World()))
+            _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", late.machine(World()))
 
             let stopped = Bench {
                 $0.healthy = 1000
                 $0.running = false
             }
             await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server's last lines:\nlistening on 8080")) {
-                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", stopped.machine(World()))
+                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", stopped.machine(World()))
             }
         }
 
@@ -184,84 +177,37 @@
         func `a server not published on its port is reported so, unless it stopped`() async throws {
             let unpublished = Bench { $0.published = false }
             await #expect(throws: Release.Server.Failure.unchecked("the image does not answer on port 8080\nthe server's last lines:\nlistening on 8080")) {
-                try await Release.Server.Check.example.run(Bench.image, platform: Bench.platform, name: "p", unpublished.machine(World()))
+                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", unpublished.machine(World()))
             }
         }
 
-        static func site(links: Bool = true) -> [String: String] {
-            [
-                "/robots.txt": "User-agent: *\n", "/llms.txt": "# site\n", "/": links ? "<h1>Home</h1><a href=\"/a\">a</a><a href=\"/b\">b</a>" : "<h1>Home</h1>",
-                "/a": "<h1>A</h1>", "/b": "<h1>B</h1>", "/sign-in": "",
-            ]
+        static var before: OCI.Distribution.Reference { get throws { try .init("image:b1") } }
+
+        func migrations(_ bench: Bench) async throws -> Release.Server.Check.Migrations {
+            try await Release.Server.Check.example.run(Bench.image, after: Self.before, platform: Bench.platform, name: "p", asking: false, bench.machine(World()))
         }
 
         @Test
-        func `every database is made on the database server and given to the server in its own variable`() async throws {
-            let bench = Bench { $0.answers = ["/missing": 404] }
-            let check = Release.Server.Check(
-                database: .init("site"),
-                variable: try .init("DATABASE_URL"),
-                requests: [],
-                databases: [.init(name: .init("rule"), variable: try .init("RULE_DATABASE_URL"))]
-            )
-            try await check.run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
-            #expect(bench.read(\.created) == 3)
-            let server = try #require(bench.read(\.started).last)
-            #expect(server.environment[try .init("DATABASE_URL")] == "postgres://postgres@check-p-database:5432/site?sslmode=disable")
-            #expect(server.environment[try .init("RULE_DATABASE_URL")] == "postgres://postgres@check-p-database:5432/rule?sslmode=disable")
+        func `the image runs over the database that the image before it migrated, and the migrations it adds are named`() async throws {
+            let bench = Bench { $0.migrations = ["a: 1\na: 2\n", "a: 1\na: 2\nb: 1\n"] }
+            #expect(try await migrations(bench) == .added(["b: 1"]))
+            #expect(bench.read(\.started).map(\.name.rawValue) == ["check-p-database", "check-p-before", "check-p-server"])
+            #expect(bench.read(\.asked).count == 2)
         }
 
         @Test
-        func `a crawl that reads at least the least number of pages, signed out and signed in, passes`() async throws {
-            let bench = Bench { $0.site = Self.site() }
-            let login = try Release.Server.Check.Request.json(path: ["sign-in"], body: "{}")
-            let check = Release.Server.Check(
-                database: .init("site"),
-                variable: try .init("DATABASE_URL"),
-                requests: [],
-                crawl: .init(start: [[]], limit: 10, least: 3, login: login)
-            )
-            try await check.run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
-            let log = bench.read(\.log)
-            #expect(log.contains("check: the crawl signed out read 3 pages, 3 answered 200"))
-            #expect(log.contains("check: the crawl signed in read 3 pages, 3 answered 200"))
-            let cookies = bench.read(\.asked).flatMap { $0.headers }.filter { $0.name == IETF.RFC.`9110`.Field.Name(unchecked: "Cookie") }
-            #expect(!cookies.isEmpty && cookies.allSatisfy { $0.value.rawValue == "session=abc" })
-        }
-
-        @Test
-        func `a crawl that reads fewer pages than the least number fails`() async throws {
-            let bench = Bench { $0.site = Self.site(links: false) }
-            let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [], crawl: .init(least: 3))
-            await #expect(throws: Release.Server.Failure.unchecked("the crawl signed out reached 1 pages, fewer than 3\nthe server's last lines:\nlistening on 8080")) {
-                try await check.run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
+        func `migrations are unknown when the image before does not start, or no migration is found, and never passed over`() async throws {
+            let unstarted = try Self.before
+            let missing = Bench {
+                $0.failing = unstarted
+                $0.migrations = ["a: 1\n"]
             }
-        }
-
-        @Test
-        func `a crawl stops at its limit and fails on a robots file that is missing`() async throws {
-            var site = Self.site()
-            site["/robots.txt"] = nil
-            let bench = Bench { $0.site = site }
-            let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [], crawl: .init(limit: 2, least: 2))
-            await #expect(throws: Release.Server.Failure.unchecked("/robots.txt answers 200 with no text\nthe server's last lines:\nlistening on 8080")) {
-                try await check.run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
+            guard case .unknown(let why) = try await migrations(missing) else {
+                Issue.record("the migrations are known")
+                return
             }
-            #expect(bench.read(\.log).contains("check: the crawl signed out read 2 pages, 2 answered 200"))
-        }
-
-        @Test
-        func `a server whose stack use passes its budget fails, and one under it passes`() async throws {
-            let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [], stack: 524_288)
-            let over = Bench { $0.stack = 716_800 }
-            await #expect(throws: Release.Server.Failure.unchecked("a thread of the server used 716800 bytes of stack, over the budget of 524288\nthe server's last lines:\nlistening on 8080")) {
-                try await check.run(Bench.image, platform: Bench.platform, name: "p", over.machine(World()))
-            }
-            let under = Bench { $0.stack = 102_400 }
-            try await check.run(Bench.image, platform: Bench.platform, name: "p", under.machine(World()))
-            let unmeasured = Bench()
-            try await check.run(Bench.image, platform: Bench.platform, name: "p", unmeasured.machine(World()))
-            #expect(unmeasured.read(\.log).contains { $0.contains("cannot be measured here") })
+            #expect(why.contains("did not start here"))
+            #expect(try await migrations(Bench()) == .unknown("the new image's database names no migration"))
         }
 
         @Test
@@ -278,38 +224,6 @@
             let request = try Release.Server.Check.Request.json(path: ["mcp"], headers: [given], body: "{}")
             #expect(request.headers == [given])
             #expect(request.method == .post)
-        }
-
-        static func writing(_ limit: Swift.Duration) throws -> Release.Server.Check {
-            let example = try Release.Server.Check.example
-            return Release.Server.Check(
-                database: example.database,
-                variable: example.variable,
-                requests: [],
-                write: .init(sizing: "INSERT INTO documents SELECT FROM generate_series(1, 1000000)", statement: "INSERT INTO documents DEFAULT VALUES", limit: limit)
-            )
-        }
-
-        @Test
-        func `a write at production size within its limit passes, after the database was brought to that size`() async throws {
-            let bench = Bench { $0.slow = .milliseconds(200) }
-            try await Self.writing(.seconds(1)).run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
-            let psql = bench.read(\.executed).filter { $0.first == "psql" }
-            #expect(psql.map(\.last) == ["INSERT INTO documents SELECT FROM generate_series(1, 1000000)", "INSERT INTO documents DEFAULT VALUES"])
-            #expect(psql.allSatisfy { $0.contains("site") && $0.contains("ON_ERROR_STOP=1") })
-        }
-
-        @Test
-        func `a write at production size over its limit fails the check`() async throws {
-            let bench = Bench { $0.slow = .seconds(24) }
-            let failure = await #expect(throws: Release.Server.Failure.self) {
-                try await Self.writing(.seconds(1)).run(Bench.image, platform: Bench.platform, name: "p", bench.machine(World()))
-            }
-            guard case .unchecked(let said) = failure else {
-                Issue.record("not unchecked: \(String(describing: failure))")
-                return
-            }
-            #expect(said.contains("the write at production size took 24.0 seconds, over its limit of 1.0 seconds"))
         }
     }
 #endif

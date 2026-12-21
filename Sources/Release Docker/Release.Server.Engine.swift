@@ -1,8 +1,5 @@
 #if Docker
     package import Release_Server
-    #if os(Linux)
-        import Linux_Kernel_Thread
-    #endif
 
     extension Release.Server.Engine {
         package static func docker(_ program: Release.Program) -> Self {
@@ -23,6 +20,7 @@
                 execute: { input throws(Release.Server.Cause) in
                     let done = program.run(["docker", "exec", "\(input.container)"] + input.arguments)
                     guard done.succeeded else { throw done.cause }
+                    return done.output
                 },
                 address: { input in
                     let published = program.run(["docker", "port", "\(input.container)", "\(input.port.value)/tcp"])
@@ -37,19 +35,6 @@
                 state: { input in
                     let running = Release.trimmed(program.run(["docker", "inspect", "--format", "{{.State.Running}}", "\(input.container)"]).output)
                     return running == "true" ? .running : .stopped
-                },
-                stack: { input in
-                    #if os(Linux)
-                        let pid = Release.trimmed(program.run(["docker", "inspect", "--format", "{{.State.Pid}}", "\(input.container)"]).output)
-                        guard let process = Int32(pid), process > 0 else { return nil }
-                        do {
-                            return try Linux.Thread.Stack.Use(of: .init(process)).peak
-                        } catch {
-                            return nil
-                        }
-                    #else
-                        return nil
-                    #endif
                 },
                 log: { input in
                     program.run(["docker", "logs", "--tail", "\(input.lines)", "\(input.container)"]).said

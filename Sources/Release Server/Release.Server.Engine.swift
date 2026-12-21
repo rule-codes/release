@@ -9,13 +9,11 @@
 
                 func start(_ container: Release.Server.Container) throws(Release.Server.Cause)
 
-                func execute(_ arguments: [Swift.String], in container: Release.Server.Engine.Name) throws(Release.Server.Cause)
+                func execute(_ arguments: [Swift.String], in container: Release.Server.Engine.Name) throws(Release.Server.Cause) -> Swift.String
 
                 func address(of container: Release.Server.Engine.Name, port: IETF.RFC.`3986`.URI.Port) -> IETF.RFC.`3986`.URI.Authority?
 
                 func state(of container: Release.Server.Engine.Name) -> Release.Server.Container.State
-
-                func stack(of container: Release.Server.Engine.Name) -> Cardinal?
 
                 func log(of container: Release.Server.Engine.Name, lines: Cardinal) -> Swift.String
 

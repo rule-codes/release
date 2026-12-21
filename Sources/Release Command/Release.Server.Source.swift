@@ -40,14 +40,6 @@
                         throw Self.cause(error)
                     }
                 },
-                newest: { _ throws(Release.Server.Cause) in
-                    let main = try Self.main()
-                    do throws(Git.Client.Error) {
-                        return try client.probe(remote, ref: main.branch).object
-                    } catch {
-                        throw Self.cause(error)
-                    }
-                },
                 head: { input throws(Release.Server.Cause) in
                     let main = try Self.main()
                     do throws(Git.Client.Error) {
@@ -55,10 +47,6 @@
                     } catch {
                         throw Self.cause(error)
                     }
-                },
-                follows: { input in
-                    if input.later == input.earlier { return true }
-                    do { return try client.ancestor(input.earlier, of: input.later, at: root) } catch { return false }
                 },
                 resolved: { input in
                     do {

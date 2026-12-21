@@ -10,8 +10,6 @@
                 func fresh(_ subject: Swift.String, within span: Swift.Duration) -> Swift.Bool
 
                 func build() throws(Release.Server.Cause)
-
-                func test(environment: [Environment.Name: Swift.String]) throws(Release.Server.Cause) -> [Swift.String]
             }
         }
     }

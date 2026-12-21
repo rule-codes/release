@@ -65,10 +65,6 @@
             let dockerfile: Path::Path = folder / ("Dockerfile" as Path::Path)
             let link: Path::Path = folder / (".clever.json" as Path::Path)
             return Self(
-                ready: { _ throws(Release.Server.Cause) in
-                    let profile = program.run(["clever", "profile"])
-                    guard profile.succeeded else { throw .init("the Clever CLI is not logged in; run clever login:\n\(profile.said)") }
-                },
                 running: { _ in
                     read(dockerfile).flatMap(Clever.image(in:))
                 },

@@ -68,53 +68,44 @@
 
 #if Server
     extension Release.Server {
-        func confirm(
-            _ image: OCI.Distribution.Reference,
-            previous: OCI.Distribution.Reference?,
-            commit: Commit,
-            over head: Git.Object.ID,
-            _ machine: Machine
-        ) async throws(Failure) {
-            var wrong: [Swift.String] = []
-            for request in live {
-                if let failure = await unanswered(request, machine) { wrong.append(failure) }
+        public func rollback(_ machine: Machine) async throws(Failure) -> OCI.Distribution.Reference {
+            let ticket = machine.queue.take()
+            defer { if let ticket { machine.queue.give(back: ticket) } }
+            if let ticket { await clear(ticket, machine) }
+            let running = machine.host.running()
+            guard let image = machine.registry.healthy().first(where: { $0 != running }) else { throw .unkept }
+            machine.log("rolling back to \(image) (running: \(running.map { "\($0)" } ?? "nothing")); the database is not restored")
+            let deployment = try await start(image, ticket, machine)
+            try await finish(deployment, image: image, previous: running, ticket, machine)
+            let wrong = try await wrong(ticket, machine)
+            guard wrong.isEmpty else { throw .unanswered(wrong.joined(separator: "\n")) }
+            do throws(Cause) { try machine.registry.settle(previous: nil, healthy: image) } catch {
+                machine.log("the image could not be marked as the healthy one:\n\(error.text)")
             }
-            guard !wrong.isEmpty else { return }
-            let said = wrong.joined(separator: "\n")
-            guard let previous else {
-                _ = record(commit, over: head, machine)
-                throw .unanswered("\(said)\nnothing ran before \(image), so it stays deployed, and main records its pins")
-            }
-            machine.log("\(said)\nputting back \(previous), which ran before")
-            do throws(Failure) {
-                let deployment = try await start(previous, machine)
-                machine.log("the host started deployment \(deployment.id) of \(previous)")
-                try await finish(deployment, image: previous, previous: image, machine)
-            } catch {
-                _ = record(commit, over: head, machine)
-                throw .unanswered("\(said)\nputting back \(previous) failed, so \(image) may still run, and main records its pins:\n\(error.reason)")
-            }
-            throw .unanswered("\(said)\nthe previous release \(previous) runs again and is healthy; main does not record the pins of \(image)")
+            machine.log("rolled back to \(image); before it: \(running.map { "\($0)" } ?? "nothing")")
+            return image
         }
 
-        func unanswered(_ request: Check.Request, _ machine: Machine) async -> Swift.String? {
-            let question: Question
-            do throws(IETF.RFC.`3986`.Error) { question = try request.question(under: health) } catch {
-                return "\(request.name) under \(health) is no address: \(error)"
+        func clear(_ ticket: Cardinal, _ machine: Machine) async {
+            while true {
+                var handing = false
+                for other in machine.queue.others(than: ticket) {
+                    switch other.phase {
+                    case .building, .following:
+                        guard machine.queue.move(other.number, from: other.phase, to: .stopped) else {
+                            handing = true
+                            continue
+                        }
+                        machine.log("ended release \(other.number) for this rollback")
+                        machine.queue.end(other, whole: false)
+
+                    case .handing: handing = true
+                    case .stopped: continue
+                    }
+                }
+                guard handing else { return }
+                await machine.pause(Waits.turn)
             }
-            var answer = await machine.web.ask(question)
-            var asks: Cardinal = 1
-            while answer.status?.code != request.status.code, asks < Waits.answers {
-                await machine.pause(Waits.interval)
-                answer = await machine.web.ask(question)
-                asks += .one
-            }
-            guard answer.status?.code == request.status.code else {
-                let body = Release.trimmed(answer.body.isEmpty ? answer.failure : answer.body)
-                return "\(question.address) (\(request.name)) answers \(answer.code), not \(request.status.code), after \(asks) asks" + (body.isEmpty ? "" : ": \(body.prefix(200))")
-            }
-            machine.log("\(question.address) (\(request.name)) answers \(answer.code)")
-            return nil
         }
     }
 #endif

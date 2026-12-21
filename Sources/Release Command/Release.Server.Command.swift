@@ -28,10 +28,9 @@
             source file: Swift.String = #filePath
         ) async -> Never {
             let given = arguments ?? Array(CommandLine.arguments.dropFirst())
-            let rollback = given == [Self.rollback]
-            let stopping = given == [Self.stopping]
+            let order = Self.order(given)
             do throws(Command::Command.Error) {
-                _ = try parse(rollback || stopping ? [] : given)
+                _ = try parse(order == nil ? given : [])
             } catch {
                 if case .helpRequested = error {
                     print(help, terminator: "")
@@ -51,20 +50,20 @@
             }
             let program = Release.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
             let log = Self.log(for: release, home: home)
-            if let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
-                update(package: package, program: program, log: log)
+            if order == .release(.normal) || order == .release(.dry), let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
+                update(package: package, home: home, program: program, log: log)
             }
             let machine: Release.Server.Machine
             do throws(Release.Server.Cause) { machine = try Self.machine(for: release, on: application, home: home, program: program, log: log) } catch {
                 Self.end(1, "error: " + error.text, log)
             }
             do throws(Release.Server.Failure) {
-                if rollback { _ = try await release.rollback(machine) } else { _ = try await release.run(machine, stopping: stopping) }
+                if case .release(let mode) = order { _ = try await release.run(machine, mode) } else { _ = try await release.rollback(machine) }
                 Self.end(0, nil, log)
             } catch {
                 if case .replaced = error { Self.end(0, "not released: " + error.reason, log) }
                 if case .stopped = error { Self.end(0, "not released: " + error.reason, log) }
-                Self.end(1, "error: " + error.reason, log)
+                Self.end(1, "error: " + error.reason + "\nfailed: " + error.step, log)
             }
         }
 
@@ -85,9 +84,20 @@
             return .opened(file, continuing: false)
         }
 
-        public static let rollback = "rollback"
+        package static func order(_ arguments: [Swift.String]) -> Order? {
+            switch arguments.first {
+            case nil: return .release(.normal)
 
-        public static let stopping = "dry-run"
+            case "founder" where !arguments.dropFirst().contains(where: { $0.hasPrefix("-") }):
+                return .release(.founder(newest: arguments.dropFirst().map { .init($0) }))
+
+            case "dry-run" where arguments.count == 1: return .release(.dry)
+            case "rollback" where arguments.count == 1: return .rollback
+            default: return nil
+            }
+        }
+
+        static let cache: Path::Path = "Library/Caches/rule-codes-release"
 
         public static func parse(_ arguments: [Swift.String]) throws(Command::Command.Error) -> Self {
             try Command::Command.parse(Self.self, from: arguments, initial: Self())
@@ -126,7 +136,7 @@
                     package: package,
                     home: home,
                     swift: swift(server.toolchain.version, home: home),
-                    testing: testing { Environment.read($0) },
+                    cache: home / Self.cache,
                     program: program,
                     log: { log($0) }
                 ),
@@ -134,7 +144,7 @@
                 engine: .docker(program),
                 web: .network,
                 host: .clever(application, folder: deploy, program: program, write: write, read: read),
-                queue: .files(releases),
+                queue: .files(releases, program: program),
                 pause: { duration in
                     do { try await clock.sleep(for: duration) } catch {}
                 },
@@ -163,16 +173,6 @@
             } catch {
                 return nil
             }
-        }
-
-        package static func testing(_ read: (Swift.String) -> Swift.String?) -> [Environment.Name: Swift.String] {
-            let names = ["USER", "LOGNAME", "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER", "POSTGRES_DB", "POSTGRES_SSLMODE", "POSTGRES_SSLROOTCERT"]
-            var found: [Environment.Name: Swift.String] = [:]
-            for text in names {
-                guard let name = Environment.Name(rawValue: text), let value = read(text), !value.isEmpty else { continue }
-                found[name] = value
-            }
-            return found
         }
 
         public static func path(existing: Swift.String?, home: Path::Path) -> [Path::Path] {
@@ -204,31 +204,34 @@
         public static var configuration: Command::Command.Configuration {
             Command::Command.Configuration(
                 name: "release",
-                abstract: "Release this server: the latest main with the latest main of every dependency, deployed and healthy.",
+                abstract: "Release this server: the latest main, built, checked, deployed and healthy.",
                 discussion: """
-                    Updates this command first, but only when main of rule-codes/release moved from the commit it \
-                    was built from, and then runs its new build. Makes the release clone exactly main and resolves \
-                    afresh; after a fault it resolves once more on the packages it has, and fetches them all again \
-                    only when that fails for a reason that is not the network. Stops as replaced when a newer release \
-                    is queued or main has a newer head: before each resolution, after it, and before the push. Commits \
-                    the resolution, takes the test result of main's head from census or else runs the tests once, \
-                    builds the static Linux binary once, builds the image, checks it with the server's own requests, \
-                    pushes it by digest and hands it to the Clever Cloud application. Once the application started \
-                    the deployment, the resolution is pushed to main; then the release waits for the deployment and \
-                    the health address. A failure names its cause: the host refused the image, started no deployment, \
-                    stopped it, or runs it unhealthy. Nothing is put back after a deployment, because the new version \
-                    may have migrated the database. Each line, with the seconds of each phase, is also written to one \
-                    file in ~/Library/Logs/release, which the last line names. Needs docker running and logged in to \
-                    the registry, and the Clever CLI logged in.
+                    Without an argument it makes the release clone exactly main, takes the newest of the product's own \
+                    packages over the pins of the last release (every package once a day, or when that does not resolve \
+                    or compile), builds the static Linux binary and its image, runs the image beside a throwaway database \
+                    that the image before it migrated, asks it the server's own requests, pushes it and hands it to the \
+                    Clever Cloud application. An image made before from the same commit and pins is not built again. When \
+                    the live server does not answer as expected, the image before runs again. It runs no tests: CI and the \
+                    session that pushes do. Before all this it builds itself again when main of rule-codes/release moved.
 
-                    `dry-run` as the only argument runs the whole release up to the push and stops there, with exit \
-                    code 0: nothing is pushed, deployed or recorded. A failure of the release ends the command with \
-                    exit code 1.
+                    `founder [package ...]` is for Coen. An agent uses it for a release only when Coen asked for that \
+                    release that way. It builds main's head on the pins main holds, or with the newest of the packages \
+                    given, deploys it, checks its health, and goes back to the image before by itself when the live server \
+                    does not answer. It does not update this command, does not check the image, tries no other pins, ends \
+                    an older release that is not deploying yet, and says what it skipped. When the commit holds a \
+                    migration that the running server has not run, it says so and goes on: going back does not undo one.
 
-                    `rollback` as the only argument hands the previous good image to the application again, \
-                    which the last healthy release kept under the tag `previous`, and waits for it to run and \
-                    answer healthy. It does not restore the database: after a release that migrated it, restore \
-                    the backup taken before that release.
+                    `rollback` hands the last healthy image that does not run now to the application, at once: it ends a \
+                    release that runs, and waits only while one hands its image over. It does not restore the database.
+
+                    `dry-run` is a release that ends before the push: nothing is pushed, deployed or recorded.
+
+                    Start `founder` and `rollback` as the program itself, `.build/debug/<name>` in the command's package, \
+                    and without the machine's release lock, so that they wait for no build and no other release.
+
+                    Each line, with the seconds of each step, is also written to one file in ~/Library/Logs/release, which \
+                    the last line names. After a failure the line `failed:` names the step, and the errors stand above it. \
+                    Needs docker running and logged in to the registry, and the Clever CLI logged in.
                     """
             )
         }

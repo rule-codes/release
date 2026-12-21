@@ -50,7 +50,7 @@
                         return self.answer(200 if ready else 503)
                     if self.path == "/environment":
                         return self.answer(200 if os.environ.get("MODE") == "check" else 500)
-                    self.answer(200 if self.headers["Host"] == "served.example" else 404)
+                    self.answer(200 if self.headers["Host"].partition(":")[0] == "served.example" else 404)
 
                 def do_POST(self):
                     body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -124,9 +124,8 @@
         @Test(.timeLimit(.minutes(5)))
         func `a real image that answers as expected passes, and nothing of the check is left`() async throws {
             let platform = try platform()
-            await #expect(throws: Never.self) {
-                try await check().run(Self.image, platform: platform, name: "passes", machine)
-            }
+            let migrations = try await check().run(Self.image, after: Self.image, platform: platform, name: "passes", machine)
+            #expect(migrations == .unknown("the new image's database names no migration"))
             #expect(left("passes").isEmpty)
         }
 
@@ -134,13 +133,13 @@
         func `a real image that a request ends fails with that request and its last lines, and nothing is left`() async throws {
             let platform = try platform()
             let failure = await #expect(throws: Release.Server.Failure.self) {
-                try await check([.init(path: ["deep"]), .init(path: ["environment"])]).run(Self.image, platform: platform, name: "ends", machine)
+                _ = try await check([.init(path: ["deep"]), .init(path: ["environment"])]).run(Self.image, after: nil, platform: platform, name: "ends", machine)
             }
             guard case .unchecked(let why) = failure else {
                 Issue.record("\(failure as Any)")
                 return
             }
-            #expect(why.hasPrefix("GET /deep answers 000, not 200\nGET /environment answers 000, not 200\nthe server's last lines:\n"))
+            #expect(why.hasSuffix("GET /deep answers 000, not 200\nGET /environment answers 000, not 200"))
             #expect(why.contains("Fatal error: the stack ended"))
             #expect(left("ends").isEmpty)
         }
@@ -149,7 +148,7 @@
         func `a real image that stops at once fails without the wait, and nothing is left`() async throws {
             let platform = try platform()
             await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server wrote nothing")) {
-                try await check().run(.init("python:3-alpine"), platform: platform, name: "stops", machine)
+                _ = try await check().run(.init("python:3-alpine"), after: nil, platform: platform, name: "stops", machine)
             }
             #expect(left("stops").isEmpty)
         }

@@ -20,6 +20,18 @@
         @Test
         func `the help names the rollback`() {
             #expect(Release.Server.Command.help.contains("`rollback`"))
+            #expect(Release.Server.Command.help.contains("only when Coen asked for that release that way"))
+        }
+
+        @Test
+        func `the first argument is the order, and founder takes the packages that may move`() {
+            #expect(Release.Server.Command.order([]) == .release(.normal))
+            #expect(Release.Server.Command.order(["dry-run"]) == .release(.dry))
+            #expect(Release.Server.Command.order(["rollback"]) == .rollback)
+            #expect(Release.Server.Command.order(["founder"]) == .release(.founder(newest: [])))
+            #expect(Release.Server.Command.order(["founder", "identity", "census"]) == .release(.founder(newest: ["identity", "census"])))
+            #expect(Release.Server.Command.order(["founder", "--help"]) == nil)
+            #expect(Release.Server.Command.order(["rollback", "now"]) == nil)
         }
 
         @Test
@@ -117,68 +129,115 @@
 
         static func updating(
             _ outputs: [Release.Program.Output],
-            only: [Swift.String] = []
-        ) -> (output: Release.Program.Output, runs: Int, removed: [Swift.String], waited: [Int], said: [Swift.String]) {
+            only: [Swift.String] = [],
+            fetched: Swift.Bool = false
+        ) -> (output: Release.Program.Output, runs: [[Swift.String]], removed: [Swift.String], waited: [Int]) {
             var left = outputs
-            var runs = 0
+            var runs: [[Swift.String]] = []
             var removed: [Swift.String] = []
             var waited: [Int] = []
-            var said: [Swift.String] = []
             let output = Release.Server.Builder.update(
                 only: only,
-                run: { _ in
-                    runs += 1
+                caching: ["--cache-path", "/c"],
+                fetch: { _ in fetched },
+                run: {
+                    runs.append($0)
                     return left.count > 1 ? left.removeFirst() : left[0]
                 },
                 remove: { removed.append($0.string) },
-                wait: { waited.append($0) },
-                say: { said.append($0) }
+                wait: { waited.append($0) }
             )
-            return (output, runs, removed, waited, said)
+            return (output, runs, removed, waited)
         }
 
         @Test
-        func `an update that succeeds runs once`() {
-            let result = Self.updating([Self.output(0)])
-            #expect(result.runs == 1)
-            #expect(result.removed.isEmpty)
+        func `packages fetched side by side are resolved without another fetch`() {
+            let result = Self.updating([Self.output(0)], only: ["census"], fetched: true)
+            #expect(result.runs == [["package", "--cache-path", "/c", "--skip-update", "update", "census"]])
         }
 
         @Test
-        func `an update that meets network faults waits and tries again three times, says so, and removes nothing`() {
-            let fault = Self.output(1, "error: Failed to connect to github.com port 443 after 75002 ms: Couldn't connect to server")
-            let result = Self.updating([fault])
-            #expect(result.runs == 4)
+        func `what does not resolve on the fetched packages is fetched by SwiftPM itself`() {
+            let result = Self.updating([Self.output(1, "error: unknown package"), Self.output(0)], only: ["census"], fetched: true)
+            #expect(result.runs.last == ["package", "--cache-path", "/c", "update", "census"])
+            #expect(result.output.succeeded)
+        }
+
+        @Test
+        func `an update that meets network faults waits and tries again three times, and removes nothing`() {
+            let result = Self.updating([Self.output(1, "error: Failed to connect to github.com port 443 after 75002 ms")])
+            #expect(result.runs.count == 4)
             #expect(result.waited == [30, 60, 120])
-            #expect(result.said.count == 3)
             #expect(result.removed.isEmpty)
             #expect(!result.output.succeeded)
         }
 
         @Test
-        func `an update that a second try repairs keeps the clones`() {
-            let result = Self.updating([Self.output(1, "error: Operation too slow"), Self.output(0)])
-            #expect(result.runs == 2)
-            #expect(result.waited == [30])
-            #expect(result.removed.isEmpty)
-            #expect(result.output.succeeded)
+        func `a full update that fails for a reason that is not the network starts from nothing, and one of some packages does not`() {
+            let fault = Self.output(1, "error: the package graph cannot be resolved")
+            let full = Self.updating([fault, Self.output(0)])
+            #expect(full.runs.count == 2)
+            #expect(full.removed == [".build/workspace-state.json", ".build/checkouts", "Package.resolved"])
+            let some = Self.updating([fault], only: ["census"])
+            #expect(some.runs.count == 1)
+            #expect(some.removed.isEmpty)
         }
 
         @Test
-        func `a full update that fails twice for a reason that is not the network starts from nothing`() {
-            let fault = Self.output(1, "error: the package graph cannot be resolved")
-            let result = Self.updating([fault, fault, Self.output(0)])
-            #expect(result.runs == 3)
-            #expect(result.removed == [".build/workspace-state.json", ".build/checkouts", "Package.resolved"])
-            #expect(result.output.succeeded)
+        func `the end of a failed program's words names its errors, once and without colour`() {
+            let said = """
+                \u{1B}[1m/s/A.swift:1:2: \u{1B}[0m\u{1B}[0;1;31merror: \u{1B}[0mno member 'x'
+                /s/A.swift:1:2: error: no member 'x'
+                error: SwiftCompile normal arm64 failed with a nonzero exit code. Command line: swiftc
+                [3 / 4] product
+                error: Build failed
+                error: fatalError
+                """
+            #expect(Release.Server.Builder.tail(Self.output(1, said)) == "[3 / 4] product\nexit status 1\n/s/A.swift:1:2: error: no member 'x'")
         }
 
         @Test
-        func `an update of some packages never removes the clones`() {
-            let fault = Self.output(1, "error: the package graph cannot be resolved")
-            let result = Self.updating([fault, fault], only: ["census"])
-            #expect(result.runs == 2)
-            #expect(result.removed.isEmpty)
+        func `a ticket's file names its number and its phase`() {
+            #expect(Release.Server.Queue.named("7")?.phase == .building)
+            #expect(Release.Server.Queue.named("7.following")?.phase == .following)
+            #expect(Release.Server.Queue.named("7.other") == nil)
+            #expect(Release.Server.Queue.named(".DS_Store") == nil)
+        }
+
+        @Test
+        func `the processes under a release are found, and none when its number belongs to another program now`() {
+            let listed = """
+                    1     0 /sbin/launchd
+                   10     1 /b/host-release
+                   11    10 /usr/bin/swift-build
+                   12    11 /usr/bin/swiftc
+                   20     1 host-release
+                   30     1 /bin/zsh
+                   31    30 /bin/ls
+                """
+            #expect(Set(Release.Server.Queue.beneath("10", whole: false, like: "20", in: listed)) == ["11", "12"])
+            #expect(Set(Release.Server.Queue.beneath("10", whole: true, like: "20", in: listed)) == ["10", "11", "12"])
+            #expect(Release.Server.Queue.beneath("30", whole: true, like: "20", in: listed).isEmpty)
+        }
+
+        @Test
+        func `of two who move one ticket from the same phase, one does`() throws {
+            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let made = program.run(["mktemp", "-d"])
+            let folder = try #require(Path::Path(checking: Release.trimmed(made.output)))
+            defer { _ = program.run(["rm", "-r", folder.string]) }
+            let queue = Release.Server.Queue.files(folder, program: program)
+            let ticket = try #require(queue.take())
+            #expect(queue.move(ticket, from: .building, to: .handing))
+            #expect(!queue.move(ticket, from: .building, to: .stopped))
+            #expect(!queue.stopped(ticket))
+            #expect(queue.move(ticket, from: .handing, to: .following))
+            #expect(queue.move(ticket, from: .following, to: .stopped))
+            #expect(queue.stopped(ticket))
+            let next = try #require(queue.take())
+            #expect(queue.others(than: next).map(\.phase) == [.stopped])
+            queue.give(back: ticket)
+            #expect(queue.others(than: next).isEmpty)
         }
 
         @Test
@@ -194,15 +253,6 @@
             #expect(file == "/home/me/Library/Logs/release/rule-codes-host-1797619404-4242.log")
             #expect(Release.Server.Command.Log(file: file).named == "log: /home/me/Library/Logs/release/rule-codes-host-1797619404-4242.log")
             #expect(Release.Server.Command.Log(file: nil).named == "log: none was written")
-        }
-
-        @Test
-        func `the tests see the user and the test database of this machine, but never a password`() {
-            let values = ["USER": "coen", "POSTGRES_DB": "test", "POSTGRES_PASSWORD": "secret"]
-            let testing = Release.Server.Command.testing { values[$0] }
-            #expect(testing.count == 2)
-            #expect(testing[Environment.Name(rawValue: "USER")!] == "coen")
-            #expect(testing[Environment.Name(rawValue: "POSTGRES_DB")!] == "test")
         }
 
         @Test
@@ -253,7 +303,8 @@
         func `each failure says what was left behind`() throws {
             #expect(Release.Server.Failure.unstarted(commit: nil, said: "").reason.contains("what ran before still runs"))
             let image = try OCI.Distribution.Reference("ghcr.io/owner/product:new")
-            #expect(Release.Server.Failure.unhealthy(image: image, previous: nil, answer: "503").reason.contains("stays deployed"))
+            #expect(Release.Server.Failure.unbuilt("error: x").step == "the Linux build failed; nothing was pushed")
+            #expect(Release.Server.Failure.undeployed(deployment: "d", state: "FAIL", image: image, previous: nil).step.contains("in state FAIL"))
             #expect(Release.Server.Failure.replaced("ticket 3").reason == "replaced by ticket 3")
         }
     }

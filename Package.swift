@@ -49,8 +49,6 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/byte", branch: "main"),
         .package(url: "https://github.com/rule-codes/http", branch: "main"),
         .package(url: "https://github.com/rule-codes/http-client", branch: "main", traits: ["Socket"]),
-        .package(url: "https://github.com/rule-codes/http-server", branch: "main"),
-        .package(url: "https://github.com/rule-codes/linux-kernel", branch: "main"),
         .package(url: "https://github.com/rule-codes/interface", branch: "main"),
         .package(url: "https://github.com/rule-codes/ip-address", branch: "main"),
         .package(url: "https://github.com/rule-codes/ietf-rfc-791", branch: "main"),
@@ -64,7 +62,6 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/ietf-rfc-9110", branch: "main"),
         .package(url: "https://github.com/rule-codes/iana-media-types", branch: "main"),
         .package(url: "https://github.com/rule-codes/process", branch: "main", traits: ["Interface"]),
-        .package(url: "https://github.com/rule-codes/github", branch: "main"),
         .package(url: "https://github.com/rule-codes/iso-9945", branch: "main"),
         .package(url: "https://github.com/rule-codes/iso-9075", branch: "main"),
         .package(url: "https://github.com/rule-codes/llvm", branch: "main"),
@@ -98,14 +95,8 @@ let package = Package(
                 .product(name: "Cardinal", package: "cardinal"),
                 .product(name: "Environment", package: "environment"),
                 .product(name: "NIST FIPS 180-4 Digest", package: "nist-fips-180-4"),
-                .product(name: "Byte", package: "byte"),
                 .product(name: "Git", package: "git"),
-                .product(name: "GitHub", package: "github"),
-                .product(name: "HTTP", package: "http"),
-                .product(name: "HTTP Server", package: "http-server"),
-                .product(name: "HTTP Server Crawl", package: "http-server"),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
-                .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
                 .product(name: "IANA Media Types", package: "iana-media-types"),
                 .product(name: "Interface", package: "interface"),
@@ -118,8 +109,6 @@ let package = Package(
                 .product(name: "Package Manager", package: "package-manager"),
                 .product(name: "Package Manager Model", package: "package-manager"),
                 .product(name: "Path", package: "path"),
-                .product(name: "Process", package: "process"),
-                .product(name: "Process Interface", package: "process"),
                 .product(name: "Tagged", package: "tagged"),
                 .product(name: "Version", package: "version"),
             ]
@@ -127,9 +116,7 @@ let package = Package(
         .target(
             name: "Release Docker",
             dependencies: [
-                .target(name: "Release Server"),
-                .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
-                .product(name: "Linux Kernel Thread", package: "linux-kernel", condition: .when(platforms: [.linux])),
+                .target(name: "Release Server")
             ]
         ),
         .target(
@@ -159,6 +146,7 @@ let package = Package(
                 .product(name: "IETF RFC 791", package: "ietf-rfc-791", condition: .when(traits: ["Command"])),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110", condition: .when(traits: ["Command"])),
                 .product(name: "IP Address", package: "ip-address", condition: .when(traits: ["Command"])),
+                .product(name: "ISO 9945 Kernel Process", package: "iso-9945", condition: .when(traits: ["Command"])),
                 .product(name: "ISO 9945 Kernel Time", package: "iso-9945", condition: .when(traits: ["Command"])),
                 .product(name: "Kernel", package: "kernel", condition: .when(traits: ["Command"])),
                 .product(name: "Kernel File", package: "kernel", condition: .when(traits: ["Command"])),
@@ -209,7 +197,6 @@ let package = Package(
             name: "Release Server Tests",
             dependencies: [
                 .target(name: "Release Server"),
-                .product(name: "GitHub", package: "github"),
                 .product(name: "ISO 9945", package: "iso-9945"),
             ]
         ),

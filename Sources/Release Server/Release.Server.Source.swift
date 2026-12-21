@@ -9,11 +9,7 @@
 
                 func commit(_ message: Swift.String) throws(Release.Server.Cause) -> Release.Server.Commit
 
-                func newest() throws(Release.Server.Cause) -> Git.Object.ID
-
                 func head(of repository: IETF.RFC.`3986`.URI) throws(Release.Server.Cause) -> Git.Object.ID
-
-                func follows(_ later: Git.Object.ID, _ earlier: Git.Object.ID) -> Swift.Bool
 
                 func resolved(at commit: Git.Object.ID) -> Swift.String?
 
