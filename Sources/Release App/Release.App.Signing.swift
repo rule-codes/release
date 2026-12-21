@@ -9,7 +9,7 @@
 
                 func sign(_ path: Path::Path, as identity: Release.App.Signing.Identity, keeping: Release.App.Signing.Keeping) throws(Release.App.Failure)
 
-                func inspect(_ path: Path::Path) -> Release.App.Signing.Signature?
+                func read(_ path: Path::Path) -> Release.App.Signing.Signature?
 
                 func assess(_ app: Path::Path) throws(Release.App.Failure)
             }

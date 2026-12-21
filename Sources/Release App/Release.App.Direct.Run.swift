@@ -250,7 +250,7 @@
             machine.log("adding the command \(direct.command)")
             try machine.execute(["swift", "build", "-c", "release", "--product", direct.command], in: repository)
             let products = Release.trimmed(try machine.execute(["swift", "build", "-c", "release", "--show-bin-path"], in: repository))
-            guard let identity = signing.identities(team: app.team).first(where: { $0.name == signing.inspect(bundle)?.authority }) else {
+            guard let identity = signing.identities(team: app.team).first(where: { $0.name == signing.read(bundle)?.authority }) else {
                 throw .init("the exported app has no signing identity")
             }
             let command = bundle / direct.helper
@@ -263,12 +263,12 @@
         public func refusals(command bundle: Path::Path) -> [Swift.String] {
             let command = bundle / direct.helper
             guard machine.exists(command) else { return ["\(direct.helper) is missing"] }
-            return build.refusals(signing.inspect(command)).map { "\(direct.helper): \($0)" }
+            return build.refusals(signing.read(command)).map { "\(direct.helper): \($0)" }
         }
 
         func verify(_ bundle: Path::Path) throws(Release.App.Failure) {
             let info = machine.bytes(bundle / ("Contents/Info.plist" as Path::Path)).flatMap { Release.App.Info(bytes: $0.map(\.bitPattern)) }
-            var refusals = build.refusals(signing.inspect(bundle), info: info)
+            var refusals = build.refusals(signing.read(bundle), info: info)
             for (path, kind) in machine.walk(bundle) where kind == .file {
                 guard let bytes = machine.bytes(path) else { continue }
                 for found in publisher.forbidden(in: bytes) { refusals.append("\(path.lastComponent.map { "\($0)" } ?? path.string) contains \(found)") }
