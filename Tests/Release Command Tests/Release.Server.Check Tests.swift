@@ -121,7 +121,7 @@
                 + program.run(["docker", "network", "ls", "--filter", "name=check-\(name)", "--format", "{{.Name}}"]).output
         }
 
-        @Test
+        @Test(.timeLimit(.minutes(5)))
         func `a real image that answers as expected passes, and nothing of the check is left`() async throws {
             let platform = try platform()
             await #expect(throws: Never.self) {
@@ -130,7 +130,7 @@
             #expect(left("passes").isEmpty)
         }
 
-        @Test
+        @Test(.timeLimit(.minutes(5)))
         func `a real image that a request ends fails with that request and its last lines, and nothing is left`() async throws {
             let platform = try platform()
             let failure = await #expect(throws: Release.Server.Failure.self) {
@@ -145,7 +145,7 @@
             #expect(left("ends").isEmpty)
         }
 
-        @Test
+        @Test(.timeLimit(.minutes(5)))
         func `a real image that stops at once fails without the wait, and nothing is left`() async throws {
             let platform = try platform()
             await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server wrote nothing")) {

@@ -24,8 +24,9 @@
         }
 
         public static func moved(from before: [Self], to after: [Self]) -> [Swift.String] {
-            after.compactMap { pin in
-                let earlier = before.first { $0.identity == pin.identity }
+            let byIdentity = Swift.Dictionary(before.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
+            return after.compactMap { pin in
+                let earlier = byIdentity[pin.identity]
                 guard earlier?.revision != pin.revision else { return nil }
                 let was = earlier.map { Release.Server.abbreviated($0.revision) } ?? "new"
                 return "\(pin.identity.underlying): \(was) → \(Release.Server.abbreviated(pin.revision))"

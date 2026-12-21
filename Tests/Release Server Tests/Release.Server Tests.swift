@@ -62,13 +62,18 @@
             Git.Object.ID(rawValue: prefix + String(repeating: "0", count: 40 - prefix.count))!
         }
 
-        static func short(_ prefix: String) -> String { String(id(prefix).rawValue.prefix(7)) }
+        static func short(_ prefix: String) -> String {
+            let raw = id(prefix).rawValue
+            return String(raw.prefix(7))
+        }
 
         static func pin(_ identity: String, _ revision: String) -> Release.Server.Pin {
             .init(identity: .init(_unchecked: identity), revision: id(revision))
         }
 
-        static func uri(_ text: String) -> IETF.RFC.`3986`.URI { try! IETF.RFC.`3986`.URI(text) }
+        static func uri(_ text: String) -> IETF.RFC.`3986`.URI {
+            do throws(IETF.RFC.`3986`.Error) { return try IETF.RFC.`3986`.URI(text) } catch { fatalError("\(error)") }
+        }
 
         static func image(_ digest: String) -> OCI.Distribution.Reference {
             OCI.Distribution.Reference(rawValue: "ghcr.io/owner/product@sha256:" + digest + String(repeating: "0", count: 64 - digest.count))!
@@ -122,7 +127,7 @@
                         let failure = self.state.withLock { state in state.unresolveds.isEmpty ? nil : state.unresolveds.removeFirst() }
                         if let failure { throw .init(failure) }
                         return self.state.withLock { state in
-                            let index = Swift.min(state.resolved, state.resolutions.count - 1)
+                            let index = Swift.min(state.resolved, state.resolutions.endIndex - 1)
                             state.resolved += 1
                             return state.resolutions[index]
                         }
@@ -202,7 +207,7 @@
                         self.state.withLock { state in
                             if let last = state.deployments.last, last.state == .working {
                                 let next = state.states.count > 1 ? state.states.removeFirst() : state.states[0]
-                                state.deployments[state.deployments.count - 1] = .init(id: last.id, commit: last.commit, state: next)
+                                state.deployments[state.deployments.endIndex - 1] = .init(id: last.id, commit: last.commit, state: next)
                             }
                             return state.deployments
                         }
