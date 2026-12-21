@@ -3,6 +3,7 @@
     import File_System
     public import Licensing_Acknowledgements
     import Package_Manager
+    import Package_Manager_Model
 
     extension Release.App {
         public func acknowledgements(repository: Path::Path, on machine: Machine) throws(Release.App.Failure) -> Licensing.Acknowledgements {

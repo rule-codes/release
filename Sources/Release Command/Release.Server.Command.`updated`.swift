@@ -3,6 +3,7 @@
     import Git
     import Kernel_File
     import Package_Manager
+    import Package_Manager_Model
     import Process
 
     extension Release.Server.Command {

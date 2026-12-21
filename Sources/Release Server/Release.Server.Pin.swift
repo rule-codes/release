@@ -1,5 +1,6 @@
 #if Server
     import Package_Manager
+    import Package_Manager_Model
 
     extension Release.Server {
         public struct Pin: Sendable, Equatable {
