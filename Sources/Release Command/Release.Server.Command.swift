@@ -127,7 +127,8 @@
                     home: home,
                     swift: swift(server.toolchain.version, home: home),
                     testing: testing { Environment.read($0) },
-                    program: program
+                    program: program,
+                    log: { log($0) }
                 ),
                 registry: .docker(server, package: package, program: program),
                 engine: .docker(program),

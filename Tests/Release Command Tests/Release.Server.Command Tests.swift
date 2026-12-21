@@ -115,19 +115,26 @@
             .init(status: .exited(code: code), output: "", error: error)
         }
 
-        static func updating(_ outputs: [Release.Program.Output], only: [Swift.String] = []) -> (output: Release.Program.Output, runs: Int, removed: [Swift.String]) {
+        static func updating(
+            _ outputs: [Release.Program.Output],
+            only: [Swift.String] = []
+        ) -> (output: Release.Program.Output, runs: Int, removed: [Swift.String], waited: [Int], said: [Swift.String]) {
             var left = outputs
             var runs = 0
             var removed: [Swift.String] = []
+            var waited: [Int] = []
+            var said: [Swift.String] = []
             let output = Release.Server.Builder.update(
                 only: only,
                 run: { _ in
                     runs += 1
                     return left.count > 1 ? left.removeFirst() : left[0]
                 },
-                remove: { removed.append($0.string) }
+                remove: { removed.append($0.string) },
+                wait: { waited.append($0) },
+                say: { said.append($0) }
             )
-            return (output, runs, removed)
+            return (output, runs, removed, waited, said)
         }
 
         @Test
@@ -138,10 +145,12 @@
         }
 
         @Test
-        func `a failed update is tried again on the clones it has, and a second network fault removes nothing`() {
+        func `an update that meets network faults waits and tries again three times, says so, and removes nothing`() {
             let fault = Self.output(1, "error: Failed to connect to github.com port 443 after 75002 ms: Couldn't connect to server")
-            let result = Self.updating([fault, fault])
-            #expect(result.runs == 2)
+            let result = Self.updating([fault])
+            #expect(result.runs == 4)
+            #expect(result.waited == [30, 60, 120])
+            #expect(result.said.count == 3)
             #expect(result.removed.isEmpty)
             #expect(!result.output.succeeded)
         }
@@ -150,6 +159,7 @@
         func `an update that a second try repairs keeps the clones`() {
             let result = Self.updating([Self.output(1, "error: Operation too slow"), Self.output(0)])
             #expect(result.runs == 2)
+            #expect(result.waited == [30])
             #expect(result.removed.isEmpty)
             #expect(result.output.succeeded)
         }

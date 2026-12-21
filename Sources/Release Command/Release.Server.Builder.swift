@@ -12,6 +12,7 @@
             swift: Path::Path,
             testing: [Environment.Name: Swift.String],
             program: Release.Program,
+            log: @escaping @Sendable (Swift.String) -> Void = { _ in },
             writing: File.System.Writing = .system
         ) -> Self {
             let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
@@ -29,7 +30,13 @@
                         let restored = program.run(fixed + ["git", "checkout", "--", "Package.resolved"], in: package)
                         guard restored.succeeded else { throw restored.cause }
                     }
-                    let updated = Self.update(only: input.only.map(\.underlying), run: run, remove: remove)
+                    let updated = Self.update(
+                        only: input.only.map(\.underlying),
+                        run: run,
+                        remove: remove,
+                        wait: { _ = program.run(fixed + ["sleep", "\($0)"], in: package) },
+                        say: log
+                    )
                     guard updated.succeeded else { throw .init(Self.tail(updated)) }
                     var text = ""
                     do {
@@ -80,16 +87,31 @@
             )
         }
 
+        package static let waits = [30, 60, 120]
+
         package static func update(
             only: [Swift.String],
             run: ([Swift.String]) -> Release.Program.Output,
-            remove: (Path::Path) -> Void
+            remove: (Path::Path) -> Void,
+            wait: (Swift.Int) -> Void = { _ in },
+            say: (Swift.String) -> Void = { _ in }
         ) -> Release.Program.Output {
             let arguments = ["package", "update"] + only
-            let first = run(arguments)
-            guard !first.succeeded else { return first }
-            let second = run(arguments)
-            guard !second.succeeded, only.isEmpty, !network(second) else { return second }
+            var output = run(arguments)
+            var retries = 0
+            func again() -> Swift.Bool {
+                guard !output.succeeded, network(output), retries < waits.count else { return false }
+                say("the update met a network fault; waiting \(waits[retries]) s, then trying again (retry \(retries + 1) of \(waits.count))")
+                wait(waits[retries])
+                retries += 1
+                output = run(arguments)
+                return true
+            }
+            while again() {}
+            guard !output.succeeded, !network(output) else { return output }
+            output = run(arguments)
+            while again() {}
+            guard !output.succeeded, only.isEmpty, !network(output) else { return output }
             for stale: Path::Path in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
             return run(arguments)
         }
