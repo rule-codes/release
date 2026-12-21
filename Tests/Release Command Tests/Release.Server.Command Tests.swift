@@ -164,6 +164,14 @@
             #expect(result.output.succeeded)
         }
 
+        @Test(arguments: [true, false])
+        func `an update that a signal ends is not tried again`(_ fetched: Swift.Bool) {
+            let ended = Release.Program.Output(status: .signaled(signal: 15), output: "", error: "")
+            let result = Self.updating([ended, Self.output(0)], fetched: fetched)
+            #expect(result.runs.count == 1)
+            #expect(result.removed.isEmpty)
+        }
+
         @Test
         func `an update that meets network faults waits and tries again three times, and removes nothing`() {
             let result = Self.updating([Self.output(1, "error: Failed to connect to github.com port 443 after 75002 ms")])

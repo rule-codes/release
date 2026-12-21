@@ -19,6 +19,10 @@ extension Release.Program.Output {
 
     package var killed: Swift.Bool { status == .signaled(signal: 9) }
 
+    package var signaled: Swift.Bool {
+        if case .signaled = status { true } else { false }
+    }
+
     package var exit: Swift.String {
         switch status {
         case .exited(let code): "exit status \(code)"

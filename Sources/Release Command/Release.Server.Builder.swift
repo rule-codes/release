@@ -115,7 +115,7 @@
         ) -> Release.Program.Output {
             if fetch(only) {
                 let output = run(["package"] + caching + ["--skip-update", "update"] + only)
-                if output.succeeded { return output }
+                if output.succeeded || output.signaled { return output }
                 say("SwiftPM did not resolve the packages fetched for it, so it fetches them itself:\n\(tail(output))")
             } else {
                 say("the packages were not fetched side by side, so SwiftPM fetches them itself, one after the other")
@@ -128,7 +128,7 @@
                 wait(pause)
                 output = run(arguments)
             }
-            guard !output.succeeded, only.isEmpty, !network(output) else { return output }
+            guard !output.succeeded, !output.signaled, only.isEmpty, !network(output) else { return output }
             for stale: Path::Path in [".build/workspace-state.json", ".build/checkouts", "Package.resolved"] { remove(stale) }
             return run(arguments)
         }
