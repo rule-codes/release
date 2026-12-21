@@ -77,7 +77,7 @@
                 publisher: .init(site: site, forbidden: [], build: ["make"], deploy: ["deploy"], acknowledge: "acknowledge", product: { page, _ in page }),
                 notes: notes,
                 machine: machine,
-                signing: .init(identities: { _ in [] }, sign: { _ in }, inspect: { _ in nil }, assess: { _ in }),
+                signing: .init(identities: { _ in [] }, sign: { _ in }, read: { _ in nil }, assess: { _ in }),
                 notarization: .init(ready: { _ in self.state.withLock { $0.notary } }, notarize: { _ in }, staple: { _ in }),
                 archive: .init(build: { _ in }, export: { _ in }),
                 feed: .init(
