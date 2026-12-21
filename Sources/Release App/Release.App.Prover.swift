@@ -17,7 +17,7 @@
             do throws(Release.App.Failure) {
                 parent = try machine.scratch("claims")
             } catch {
-                return .init(succeeded: false, said: error.description, proven: 0, failures: [error.description], limits: [])
+                return .init(succeeded: false, said: error.description, proven: .zero, failures: [error.description], limits: [])
             }
             defer { machine.remove(parent) }
             let stream = parent / ("claims.jsonl" as Path::Path)
@@ -40,12 +40,12 @@
                 return .init(
                     succeeded: run.succeeded,
                     said: run.tail(),
-                    proven: claims.list.count,
+                    proven: Cardinal(UInt(claims.list.count)),
                     failures: claims.failures(events: events),
                     limits: claims.list.compactMap { claim in claim.limit.map { "\(claim.id): \($0)" } }
                 )
             } catch {
-                return .init(succeeded: run.succeeded, said: run.tail(), proven: 0, failures: [error.description], limits: [])
+                return .init(succeeded: run.succeeded, said: run.tail(), proven: .zero, failures: [error.description], limits: [])
             }
         }
     }
