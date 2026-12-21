@@ -77,6 +77,14 @@
                     }
                     let stripped = program.run([Self.objcopy(beside: swift).string, "--strip-debug", (bin / product).string, (image / product).string], in: package)
                     guard stripped.succeeded else { throw stripped.cause }
+                    let resources = image / Release.Server.resources
+                    let made = program.run(fixed + ["mkdir", "-p", resources.string], in: package)
+                    guard made.succeeded else { throw made.cause }
+                    let copied = program.run(
+                        fixed + ["find", bin.string, "-maxdepth", "1", "-name", "*.resources", "-exec", "cp", "-R", "{}", resources.string + "/", ";"],
+                        in: package
+                    )
+                    guard copied.succeeded else { throw copied.cause }
                 },
                 test: { input throws(Release.Server.Cause) in
                     let assignments = input.environment.merging(testing) { _, caller in caller }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }

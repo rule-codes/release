@@ -56,6 +56,8 @@
 
         public static let backtracer: Path::Path = "swift-backtrace-static"
 
+        public static let resources: Path::Path = "resources"
+
         public static let resolution = "Resolve every dependency to its latest for the release"
 
         public static let owned = "Resolve the product's own packages to their latest for the release"
