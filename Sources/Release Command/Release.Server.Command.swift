@@ -59,7 +59,7 @@
                 Self.end(1, "error: " + error.text, log)
             }
             do throws(Release.Server.Failure) {
-                if rollback { _ = try await release.rollback(machine) } else { _ = try await release.run(machine, stopping: stopping) }
+                if rollback { _ = try await release.rollback(machine) } else { _ = try await release.run(machine, to: stopping ? .image : .deployment) }
                 Self.end(0, nil, log)
             } catch {
                 if case .replaced = error { Self.end(0, "not released: " + error.reason, log) }

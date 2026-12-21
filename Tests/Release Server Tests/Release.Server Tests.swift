@@ -607,14 +607,14 @@
         func `a dry run stops before the push, deploys and records nothing, and says so`() async throws {
             let world = World()
             let first = try Release.Server.example
-            await #expect(throws: Release.Server.Failure.self) { _ = try await first.run(world.machine, stopping: true) }
+            await #expect(throws: Release.Server.Failure.self) { _ = try await first.run(world.machine, to: .image) }
             let events = world.read(\.events)
             #expect(events.contains("build"))
             #expect(!events.contains("push"))
             #expect(!events.contains("deploy"))
             #expect(!events.contains("record"))
             let server = try Release.Server.example
-            do throws(Release.Server.Failure) { _ = try await server.run(World().machine, stopping: true) } catch {
+            do throws(Release.Server.Failure) { _ = try await server.run(World().machine, to: .image) } catch {
                 guard case .stopped = error else {
                     Issue.record("not stopped: \(error)")
                     return

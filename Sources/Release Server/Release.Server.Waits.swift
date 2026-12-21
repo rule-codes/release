@@ -1,7 +1,7 @@
 #if Server
     extension Release.Server {
 
-        public func run(_ machine: Machine, stopping: Swift.Bool = false) async throws(Failure) -> Outcome {
+        public func run(_ machine: Machine, to goal: Goal = .deployment) async throws(Failure) -> Outcome {
             let ticket = machine.queue.take()
             if ticket == nil {
                 machine.log("no ticket could be taken in the release queue; this release does not wait for others")
@@ -12,7 +12,7 @@
                 try await wait(ticket, machine)
                 machine.log("time: the wait for other releases took \(Self.seconds(machine.elapsed() - waiting)) s")
             }
-            return try await release(ticket, stopping: stopping, machine)
+            return try await release(ticket, to: goal, machine)
         }
 
         func wait(_ ticket: Cardinal, _ machine: Machine) async throws(Failure) {
@@ -53,7 +53,7 @@
             return image
         }
 
-        func release(_ ticket: Cardinal?, stopping: Swift.Bool, _ machine: Machine) async throws(Failure) -> Outcome {
+        func release(_ ticket: Cardinal?, to goal: Goal, _ machine: Machine) async throws(Failure) -> Outcome {
             let began = machine.elapsed()
             var mark = began
             func took(_ step: Swift.String) {
@@ -147,7 +147,7 @@
 
             try Self.current(ticket, head: checkout.head, machine)
             let digest: OCI.Distribution.Reference
-            if stopping {
+            if goal == .image {
                 throw .stopped("\(tag) was built and checked, and is not pushed, as asked; the commit \(commit.short) is not recorded")
             }
             digest = try await push(tag, machine)
