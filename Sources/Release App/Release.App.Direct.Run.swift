@@ -152,7 +152,7 @@
     }
 
     extension Release.App.Direct.Run {
-        public func prepare() throws(Release.App.Failure) {
+        public func prepare() async throws(Release.App.Failure) {
             if let refusal = Release.App.Gate.refusal(gates(for: .preparing)) { throw refusal }
             try upgrade()
 
@@ -192,8 +192,8 @@
             machine.log("notarizing")
             let zip = try file(build.archive, in: out)
             try machine.execute(["ditto", "-c", "-k", "--keepParent", bundle.string, zip.string])
-            try notarization.notarize(zip)
-            try notarization.staple(bundle)
+            try await notarization.notarize(zip)
+            try await notarization.staple(bundle)
             machine.remove(zip)
             try machine.execute(["ditto", "-c", "-k", "--keepParent", bundle.string, zip.string])
             try signing.assess(bundle)

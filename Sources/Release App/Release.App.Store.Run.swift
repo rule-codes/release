@@ -104,7 +104,7 @@
             machine.remove(derived)
         }
 
-        public func publish() throws(Release.App.Failure) {
+        public func publish() async throws(Release.App.Failure) {
             if let refusal = Release.App.Gate.refusal([.init(name: "App Store Connect key", failure: upload.ready())]) { throw refusal }
             let tags = try machine.execute(["git", "tag", "--points-at", "HEAD"], in: repository)
             guard tags.split(separator: "\n").contains(Substring(build.tag)) else {
@@ -117,7 +117,7 @@
             try machine.execute(["git", "push", "-q", "origin", "main", build.tag], in: repository)
             for platform in store.platforms {
                 machine.log("uploading for \(platform.rawValue)")
-                try upload.send(try archived(platform), for: platform)
+                try await upload.send(try archived(platform), for: platform)
             }
             machine.log("uploaded \(app.name) \(build.version) (\(build.number))")
         }

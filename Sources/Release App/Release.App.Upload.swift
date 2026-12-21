@@ -7,7 +7,7 @@
             public protocol Interface {
                 func ready() -> Swift.String?
 
-                func send(_ archive: Path::Path, for platform: Release.App.Store.Platform) throws(Release.App.Failure)
+                func send(_ archive: Path::Path, for platform: Release.App.Store.Platform) async throws(Release.App.Failure)
             }
         }
     }

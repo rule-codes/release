@@ -42,14 +42,14 @@
             #expect(Self.gate(world.run(notes: "<p>Fixed</p>"), "release notes") == nil)
         }
 
-        @Test
-        func `the gates name what is wrong before anything changes`() throws {
+        @Test(.timeLimit(.minutes(1)))
+        func `the gates name what is wrong before anything changes`() async throws {
             let world = World { $0.answers["git branch --show-current"] = "feature\n" }
             let run = world.run()
             #expect(Self.gate(run, "on main") == "the branch is not main")
             #expect(Self.gate(run, "Info.plist could not be read") == nil)
             #expect(run.gates(for: .preparing).first { $0.name == Release.App.Rule.feed.rawValue }?.failure == "Info.plist could not be read")
-            #expect(throws: Release.App.Failure.self) { try run.prepare() }
+            await #expect(throws: Release.App.Failure.self) { try await run.prepare() }
             #expect(!world.commands.contains { $0.first == "xcodebuild" || ($0.first == "git" && $0.dropFirst().first == "commit") })
         }
 

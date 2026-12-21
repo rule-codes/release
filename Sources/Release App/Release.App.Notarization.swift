@@ -7,9 +7,9 @@
             public protocol Interface {
                 func ready() -> Swift.String?
 
-                func notarize(_ archive: Path::Path) throws(Release.App.Failure)
+                func notarize(_ archive: Path::Path) async throws(Release.App.Failure)
 
-                func staple(_ app: Path::Path) throws(Release.App.Failure)
+                func staple(_ app: Path::Path) async throws(Release.App.Failure)
             }
         }
     }
