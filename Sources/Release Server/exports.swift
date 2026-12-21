@@ -1,7 +1,7 @@
 #if Server
     @_exported public import Cardinal
     @_exported public import Environment
-    @_exported public import NIST_FIPS_180_4_Digest
+    @_exported public import NIST_FIPS_180_4
     @_exported public import Git
     @_exported public import IETF_RFC_3986
     @_exported public import IETF_RFC_9110

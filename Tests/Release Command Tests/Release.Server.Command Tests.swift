@@ -79,6 +79,7 @@
 
         @Test
         func `the host's deployments are read by the application's id, from no folder`() throws {
+            // SAFETY: a Mutex, not an actor: it guards only short appends and reads of this record, none across an await; no atomic holds a collection.
             let seen = Mutex<[Process.Spawn.Configuration]>([])
             let program = Release.Program(
                 running: .init { input throws(Process.Error) in

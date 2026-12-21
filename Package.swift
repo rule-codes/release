@@ -94,7 +94,7 @@ let package = Package(
                 .product(name: "ASCII", package: "ascii"),
                 .product(name: "Cardinal", package: "cardinal"),
                 .product(name: "Environment", package: "environment"),
-                .product(name: "NIST FIPS 180-4 Digest", package: "nist-fips-180-4"),
+                .product(name: "NIST FIPS 180-4", package: "nist-fips-180-4"),
                 .product(name: "Git", package: "git"),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
@@ -165,7 +165,6 @@ let package = Package(
             dependencies: [
                 .target(name: "Release"),
                 .product(name: "NIST FIPS 180-4", package: "nist-fips-180-4", condition: .when(traits: ["App"])),
-                .product(name: "NIST FIPS 180-4 Digest", package: "nist-fips-180-4", condition: .when(traits: ["App"])),
                 .product(name: "File System", package: "file-system", condition: .when(traits: ["App"])),
                 .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["App"])),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986", condition: .when(traits: ["App"])),
