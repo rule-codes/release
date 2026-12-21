@@ -3,7 +3,7 @@
 
     extension Release.App {
         static let example: Release.App = {
-            do {
+            do throws(Release.App.Failure) {
                 return try Release.App(
                     identifier: "example",
                     name: "Example",
@@ -16,7 +16,7 @@
         }()
 
         static func listed(_ platforms: [Release.App.Store.Platform] = [.macOS, .iOS]) -> Self {
-            do {
+            do throws(Release.App.Failure) {
                 return try Release.App(
                     identifier: "listed",
                     name: "Listed",
@@ -31,7 +31,11 @@
 
     extension Release.App.Direct {
         static let example: Release.App.Direct = {
-            do {
+            let url: IETF.RFC.`3986`.URI
+            do throws(IETF.RFC.`3986`.Error) {
+                url = try IETF.RFC.`3986`.URI("https://example.com/example")
+            } catch { fatalError("\(error)") }
+            do throws(Release.App.Failure) {
                 return try Release.App.Direct(
                     identifier: "example",
                     name: "Example",
@@ -39,7 +43,7 @@
                     keychain: "com.example.licensing.example",
                     zap: ["~/Library/Application Support/Example"],
                     site: .init(
-                        url: try IETF.RFC.`3986`.URI("https://example.com/example"),
+                        url: url,
                         downloads: "public/example",
                         product: "Sources/Example.md",
                         pages: ["Sources/index.md"],
