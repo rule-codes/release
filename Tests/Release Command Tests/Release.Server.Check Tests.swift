@@ -121,13 +121,14 @@
                 + program.run(["docker", "network", "ls", "--filter", "name=check-\(name)", "--format", "{{.Name}}"]).output
         }
 
+        // swift-linter:disable:next optimize suppression attribute
+        // REASON: rule-codes/toolchain-issues#122; remove when a released toolchain compiles this test optimized.
+        @_optimize(none)
         @Test(.timeLimit(.minutes(5)))
         func `a real image that answers as expected passes, and nothing of the check is left`() async throws {
             let platform = try platform()
-            await #expect(throws: Never.self) {
-                let migrations = try await check().run(Self.image, after: Self.image, platform: platform, name: "passes", machine)
-                #expect(migrations == .unknown("the new image's database names no migration"))
-            }
+            let migrations = try await check().run(Self.image, after: Self.image, platform: platform, name: "passes", machine)
+            #expect(migrations == .unknown("the new image's database names no migration"))
             #expect(left("passes").isEmpty)
         }
 
