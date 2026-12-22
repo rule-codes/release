@@ -175,7 +175,7 @@
         package static func tail(_ output: Release.Program.Output) -> Swift.String {
             let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n")).map { plain($0) }
             var seen: Swift.Set<Swift.String> = []
-            let errors = lines.filter { $0.contains("error:") && !Self.echoes.contains($0) && seen.insert($0).inserted }
+            let errors = lines.filter { ($0.contains("error:") || $0.contains(" recorded an issue ")) && !Self.echoes.contains($0) && seen.insert($0).inserted }
             let named = errors.filter { !$0.contains("failed with a nonzero exit code") }
             let last = lines.suffix(20).filter { !seen.contains($0) && !Self.echoes.contains($0) }
             let status = output.killed ? "\(output.exit): the process was killed, most often because it ran out of memory" : output.exit

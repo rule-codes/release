@@ -244,6 +244,13 @@
         }
 
         @Test
+        func `the end of a failed test run names the test that failed, however much was said after it`() {
+            let failure = #"✘  Test "a page answers" recorded an issue at A Tests.swift:9:9: Expectation failed: found"#
+            let said = ([failure] + (1...30).map { "[\($0) / 30] product" }).joined(separator: "\n")
+            #expect(Release.Server.Builder.tail(Self.output(1, said)).hasSuffix("exit status 1\n\(failure)"))
+        }
+
+        @Test
         func `a ticket's file names its number and its phase`() {
             #expect(Release.Server.Queue.named("7")?.phase == .building)
             #expect(Release.Server.Queue.named("7.following")?.phase == .following)
