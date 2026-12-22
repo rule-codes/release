@@ -1,65 +1,263 @@
 # release
 
-Use this package to release a product from its source to where its users reach it. `Release` is the namespace; each kind of release is a type under it. `Release.Server` is a server's release: from its latest `main` to a static Linux binary in an image, checked, pushed by its digest, deployed and healthy. `Release Server` is behind the `Server` trait. `Release Docker` (trait `Docker`) answers the registry and the container engine with Docker, and `Release Clever` (trait `Clever`) answers the host with a Clever Cloud application; both are here until rule-codes/release#7 decides their own repositories. `Release Command`, behind the `Command` trait, which turns the others on, gives the executable a server releases itself with its command line in one call. The package has no default traits.
+A release of a product: a server's from its latest main to a healthy deployment, and a release's command line for the executable of the product that releases itself.
 
-## Laws
+Class: composition.
 
-- A `Release.Server` holds only the product's own facts: the executable, its git remote, the image's name, the health address, the Swift toolchain and static Linux SDK it builds with, the image's platform, the folder of its package inside the repository (empty when the package is the repository's root), the check of its image as a `Release.Server.Check`, the releases it depends on as `Release.Server.Dependency`s, and the requests made of its live address after the deploy.
-- `Release.Server.run(_:)` decides; it starts no program and touches no file. Everything outside it is a contract of `Release.Server.Machine`, each an `@Interface`: `Source` (the clone), `Builder` (the Swift toolchain), `Registry` (images), `Engine` (containers for the check), `Web` (HTTP), `Host` (where the image runs) and `Queue` (the releases of one product on one machine), with how it waits, where it logs and how long it has run. A contract that fails throws a `Release.Server.Cause` with what the outside system said, and each failure of the release keeps it.
-- A release takes the next numbered ticket of the queue, a file whose name holds its phase: `building`, `handing` while it hands its image to the host, `following` while it follows its deployment, and `stopped` once another one ended it. A phase changes by one rename, so of two who move a ticket at the same moment one fails, and never do two hand an image over at once. A normal release waits while an older ticket belongs to a process that runs. A release that was ended deploys, puts back and records nothing more, and ends with `replaced`, with exit code 0.
-- A release that depends on another, such as a writer on its reader, names it in `after`: its git remote and a live address that answers 200 with the commit it runs, in full or abbreviated to at least seven digits. When that address does not name the head of the dependency's `main`, the release ends with `premature` before anything resolves.
-- The clone is made exactly the remote's `main`: every local change is discarded, and the log names each discarded path. Ignored files, the build folder among them, stay.
-- A release takes the newest of the product's `own` packages over the pins of the last release, and every package once in 24 hours. When one of the two does not resolve or does not compile, it tries the other, once. The failure names the pins that moved.
-- Packages are fetched side by side, before SwiftPM resolves them without fetching. SwiftPM alone asks every repository of the graph, one after the other, also when three may move. The release keeps a SwiftPM cache of its own in `Library/Caches/rule-codes-release`: the one of the machine is emptied when it reaches its limit, and then every manifest is compiled again. SwiftPM keeps a manifest per environment, so every program of the release, the command's own update included, runs with the same fixed one.
-- The release runs SwiftPM with `SWIFT_DETERMINISTIC_HASHING=1`. Without it, two builds of the same source can give a package different trait flags, and everything above that package is compiled again: a build with nothing changed then takes up to eleven minutes instead of half a minute.
-- **A release runs no tests.** They run where a change is made: in the session that pushes it and in CI. What the release itself looks at is whether this image serves.
-- An image carries the label `release.tree` with the git tree it was built from, pins included. A release whose tree already has an image on this machine does not build again. The image's build context, `binary`, holds the binary without its debug information but with its symbols, the resources of the build's targets, and the SDK's `swift-backtrace-static`.
-- A `Release.Server.Check` holds what one server gives for the check of its image: the database's name, the environment variable that gets the database's address, the rest of the environment, the port (given to the image as `PORT`), the health path, the requests, each with the status expected, and a sitemap whose addresses are asked too. The check starts a throwaway `postgres:18`, lets the image that runs now migrate it, starts the new image over the same database, waits for its health path, asks each request and compares its status, and removes what it started whatever happened. A request with a host goes to `127.0.0.1` with that host in its address. The check never reads the production database.
-- The two images over one database also say which migrations the new one adds, and the log names them. When that cannot be known, the log says so as a warning.
-- The image is pushed by its digest and handed to the host. When the host starts no deployment of it, the release hands it over once more, and then ends with `unstarted`. A deployment the host stops ends it with `undeployed`; what ran before still runs, and `main` records nothing.
-- Once the deployment runs, the health address must answer 200 within 20 asks, 3 seconds apart, and each request the server names in `live` its own status within 5. When one does not, **the release puts back the image that was last healthy**, waits until that one answers, and ends with `unanswered`, which names what answered otherwise. The database is not put back. When nothing was healthy before, or the put-back fails, the failure says so, and `main` records the new pins.
-- `main` records the resolution once the live server answers, so that it says what runs. When `main` moved since the fetch, the log says it did not record, and the next release resolves again.
-- The last healthy image and the one before it are marked on the machine as `current` and `previous`; three images stay in all.
-- After a failure, the last line of the log names the step that failed, and the errors stand directly above it.
+Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence), from €1,000 a year.
 
-## Founder mode
+## Install
 
-```sh
-<server>-release/.build/debug/<server>-release founder
-```
+- `.package(url: "https://github.com/rule-codes/release", branch: "main")`
+- `.product(name: "Release", package: "release")`
+- `.product(name: "Release Server", package: "release")`
+- `.product(name: "Release Docker", package: "release")`
+- `.product(name: "Release Clever", package: "release")`
+- `.product(name: "Release Command", package: "release")`
+- `.product(name: "Release App", package: "release")`
+- `.product(name: "Release CoreGraphics", package: "release")`
 
-**Only Coen orders it. An agent uses it for a release only when Coen asked for that release that way.** It is what merging as an administrator is for a pull request: it does only what puts a working server live. It builds the head of `main` on the pins `main` holds, makes the image, pushes and deploys it, checks the live server, and goes back to the last healthy image by itself when that server does not answer as expected. `founder identity census` also moves the packages it names to their newest.
+## Products
 
-It ends an older release that is still resolving, building or checking, and waits for one whose image is already on its way to the host. It does not update the command, does not look at the servers this one depends on, does not ask the image its requests, and tries no other pins. The first lines of its output say what it skipped. When the commit holds a migration that the running server has not run, or when that cannot be known, it warns and goes on: going back to the image before does not undo a migration.
+- `Release` (library)
+- `Release Server` (library)
+- `Release Docker` (library)
+- `Release Clever` (library)
+- `Release Command` (library)
+- `Release App` (library)
+- `Release CoreGraphics` (library)
 
-## Rollback
+## Traits
 
-```sh
-<server>-release/.build/debug/<server>-release rollback
-```
+- `Server`
+- `Docker`
+- `Clever`
+- `Command`
+- `App`
 
-It hands the last healthy image that does not run now to the host, at once, also while a release runs: that release is ended. It waits only while another one is handing an image over, which takes seconds. It does not restore the database.
+## Platforms
 
-Neither updates the command first, so each runs as it was last built: a normal release or a `dry-run` brings it up to date. Start founder mode and a rollback as the program itself, as above, and without the machine's release lock: `swift run` first builds, and the lock waits for the release that runs.
+- macOS 27
+- iOS 27
+- tvOS 27
+- watchOS 27
+- visionOS 27
 
-## The host and the command
+## Interface
 
-- `Release.Server.Host.clever(_:folder:program:write:read:)` keeps its own git repository beside the release clone, links it with `clever link <id>` once, writes `FROM <image>@<digest>` into its Dockerfile, commits, and runs `clever deploy --force --exit-on deploy-start`. It reads the deployments from `clever activity --format json`: `OK` runs, `WIP` is deploying, any other state stopped it.
-- `Release.Server.Command.main(_:on:source:)` takes a `Release.Server` and its Clever Cloud application, and ends the process with 0 when the release is healthy or was replaced and 1 when it stopped, printing why. A normal release first updates its own package, three folders above the executable's `main.swift`: when rule-codes/release moved, it builds itself again with only that package moved, or with every package when that does not build, and runs the new build with the same arguments. `founder` and `rollback` never do. Its machine runs git through rule-codes/git, HTTP through rule-codes/http-client's own transport, the queue through file-system, and swift, docker and clever as programs; it keeps the clone in `Library/Caches/<repository>` under the home folder, the deploy repository in `<clone>.deploy` and the queue in `<clone>.releases`, and uses the installed swift.org toolchain of the release's Swift version when there is one, else `/usr/bin/swift`.
-- The decision is tested over contract answers made of values. `RELEASE_CHECK_DOCKER=1 swift test --traits Command` also checks a real image beside a real `postgres:18`; it needs a running Docker.
+### Release
 
-## A server that releases itself
+- `Release` (enum)
 
-The server's repository holds its release values as a library on this package, and an executable that is one call:
+### Release_App
 
-```swift
-await Release.Server.Command.main(.server, on: .production)
-```
+- `Release.App` (struct)
+- `Release.App.Archive` (struct)
+- `Release.App.Archive.Interface` (protocol)
+- `Release.App.Archive.Method` (enum)
+- `Release.App.Archive.Request` (struct)
+- `Release.App.Build` (struct)
+- `Release.App.Build.Kind` (enum)
+- `Release.App.Cask` (struct)
+- `Release.App.Cask.Entry` (struct)
+- `Release.App.Cask.Interface` (protocol)
+- `Release.App.Certificate` (enum)
+- `Release.App.Check` (struct)
+- `Release.App.Check.Facts` (struct)
+- `Release.App.Claims` (struct)
+- `Release.App.Claims.Claim` (struct)
+- `Release.App.Claims.Proof` (struct)
+- `Release.App.Claims.Unreadable` (struct)
+- `Release.App.Direct` (struct)
+- `Release.App.Direct.Run` (struct)
+- `Release.App.Direct.Sandbox` (enum)
+- `Release.App.Direct.Site` (struct)
+- `Release.App.Distribution` (enum)
+- `Release.App.Failure` (struct)
+- `Release.App.Feed` (struct)
+- `Release.App.Feed.Interface` (protocol)
+- `Release.App.Feed.Item` (struct)
+- `Release.App.Gate` (struct)
+- `Release.App.Info` (struct)
+- `Release.App.Machine` (struct)
+- `Release.App.Notarization` (struct)
+- `Release.App.Notarization.Interface` (protocol)
+- `Release.App.Project` (struct)
+- `Release.App.Project.Interface` (protocol)
+- `Release.App.Published` (struct)
+- `Release.App.Publisher` (struct)
+- `Release.App.Requirements` (struct)
+- `Release.App.Rule` (enum)
+- `Release.App.Screen` (struct)
+- `Release.App.Screen.Interface` (protocol)
+- `Release.App.Signing` (struct)
+- `Release.App.Signing.Identity` (struct)
+- `Release.App.Signing.Interface` (protocol)
+- `Release.App.Signing.Keeping` (enum)
+- `Release.App.Signing.Signature` (struct)
+- `Release.App.Stage` (enum)
+- `Release.App.Store` (struct)
+- `Release.App.Store.Platform` (enum)
+- `Release.App.Store.Run` (struct)
+- `Release.App.Unlicensed` (enum)
+- `Release.App.Upload` (struct)
+- `Release.App.Upload.Interface` (protocol)
 
-where `Release.Server.server` is the server's own `Release.Server` and `Release.Server.Host.Clever.production` its application, declared in that library, which needs this package's `Release Server` and `Release Clever` products. The executable takes the `Release Command` product, and the manifest names this package with the `Command` trait. The release package keeps no `Package.resolved` in git. A release is
+### Release_Clever
 
-```sh
-lockf -k /tmp/swift-release.lock sh -c 'p=<server>-release; swift build --package-path $p || swift package update --package-path $p; swift run --package-path $p'
-```
+- `Release.Server.Host.Clever` (struct)
+- `Release.Server.Host.Clever.Alias` (typealias)
+- `Release.Server.Host.Clever.ID` (typealias)
 
-The command updates itself in two places. When its build is sound, `Release.Server.Command.main` updates the package as described above. When the build is not sound, because a dependency of the command was broken at the pins of the local pin file, the executable cannot run to update anything: the `swift build` fails, `swift package update` then resolves the command's own dependencies afresh, and `swift run` builds on the newest heads. Once the broken package is repaired, the same command runs again with no step by hand.
+### Release_Command
+
+- `Release.Server.Command` (struct)
+
+### Release_Server
+
+- `Release.Server` (struct)
+- `Release.Server.Answer` (struct)
+- `Release.Server.Builder` (struct)
+- `Release.Server.Builder.Interface` (protocol)
+- `Release.Server.Cause` (struct)
+- `Release.Server.Check` (struct)
+- `Release.Server.Check.Migrations` (enum)
+- `Release.Server.Check.Request` (struct)
+- `Release.Server.Checkout` (struct)
+- `Release.Server.Commit` (struct)
+- `Release.Server.Container` (struct)
+- `Release.Server.Container.State` (enum)
+- `Release.Server.Dependency` (struct)
+- `Release.Server.Deployment` (struct)
+- `Release.Server.Deployment.ID` (typealias)
+- `Release.Server.Deployment.State` (enum)
+- `Release.Server.Engine` (struct)
+- `Release.Server.Engine.Interface` (protocol)
+- `Release.Server.Engine.Name` (struct)
+- `Release.Server.Engine.Name.Error` (enum)
+- `Release.Server.Failure` (enum)
+- `Release.Server.Handover` (struct)
+- `Release.Server.Host` (struct)
+- `Release.Server.Host.Interface` (protocol)
+- `Release.Server.Machine` (struct)
+- `Release.Server.Mode` (enum)
+- `Release.Server.Outcome` (struct)
+- `Release.Server.Outcome.Pins` (enum)
+- `Release.Server.Pin` (struct)
+- `Release.Server.Question` (struct)
+- `Release.Server.Question.Route` (enum)
+- `Release.Server.Queue` (struct)
+- `Release.Server.Queue.Interface` (protocol)
+- `Release.Server.Record` (enum)
+- `Release.Server.Registry` (struct)
+- `Release.Server.Registry.Interface` (protocol)
+- `Release.Server.Source` (struct)
+- `Release.Server.Source.Interface` (protocol)
+- `Release.Server.Ticket` (struct)
+- `Release.Server.Ticket.Phase` (enum)
+- `Release.Server.Toolchain` (struct)
+- `Release.Server.Waits` (enum)
+- `Release.Server.Web` (struct)
+- `Release.Server.Web.Interface` (protocol)
+
+## Operations
+
+### `Release.App.Archive`
+
+- `build(_:)`
+- `export(_:as:to:)`
+
+### `Release.App.Cask`
+
+- `ready()`
+- `render(_:)`
+- `publish(_:as:)`
+
+### `Release.App.Feed`
+
+- `ready()`
+- `builds(in:except:)`
+- `previous(in:except:)`
+- `offer(_:in:)`
+- `signature(update:)`
+- `sign(feed:)`
+- `upgrade(installed:offered:)`
+
+### `Release.App.Notarization`
+
+- `ready()`
+- `notarize(_:)`
+- `staple(_:)`
+
+### `Release.App.Project`
+
+- `settings(of:in:)`
+- `products(of:in:)`
+
+### `Release.App.Screen`
+
+- `locked()`
+
+### `Release.App.Signing`
+
+- `identities(team:)`
+- `sign(_:as:keeping:)`
+- `read(_:)`
+- `assess(_:)`
+
+### `Release.App.Upload`
+
+- `ready()`
+- `send(_:for:)`
+
+### `Release.Server.Builder`
+
+- `resolve(only:)`
+- `fresh(_:within:)`
+- `build()`
+
+### `Release.Server.Engine`
+
+- `network(_:)`
+- `start(_:)`
+- `execute(_:in:)`
+- `address(of:port:)`
+- `state(of:)`
+- `log(of:lines:)`
+- `remove(_:network:)`
+
+### `Release.Server.Host`
+
+- `running()`
+- `deploy(_:)`
+- `deployments()`
+
+### `Release.Server.Queue`
+
+- `take()`
+- `others(than:)`
+- `move(_:from:to:)`
+- `end(_:whole:)`
+- `stopped(_:)`
+- `give(back:)`
+
+### `Release.Server.Registry`
+
+- `kept(tree:)`
+- `build(_:tree:)`
+- `push(_:)`
+- `prune(keeping:)`
+- `settle(previous:healthy:)`
+- `healthy()`
+
+### `Release.Server.Source`
+
+- `prepare()`
+- `commit(_:)`
+- `head(of:)`
+- `resolved(at:)`
+- `record(_:over:)`
+
+### `Release.Server.Web`
+
+- `ask(_:)`
