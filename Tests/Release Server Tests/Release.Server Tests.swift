@@ -20,6 +20,9 @@
             var untested: String?
             var tested: [[Environment.Name: String]] = []
             var committed = "c1"
+            var commits: [String] = []
+            var pinned: [Git.Object.ID: String] = [:]
+            var manifests: [Git.Object.ID: String] = [:]
             var built = 0
             var kept: OCI.Distribution.Reference?
             var unpushed: String?
@@ -32,6 +35,7 @@
             var health: [Int] = [200]
             var asked: [IETF.RFC.`3986`.URI] = []
             var record: Release.Server.Record = .recorded
+            var recording: [Release.Server.Record] = []
             var records: [Git.Object.ID] = []
             var pruned: [Cardinal] = []
             var settled: [String] = []
@@ -107,18 +111,25 @@
                     },
                     commit: { _ in
                         self.note("commit")
-                        return .init(id: World.id(self.read(\.committed)), tree: World.id("f1"))
+                        let commit = self.state.withLock { state in state.commits.isEmpty ? state.committed : state.commits.removeFirst() }
+                        return .init(id: World.id(commit), tree: World.id("f1"))
+                    },
+                    place: { input in
+                        self.note("place \(Release.Server.abbreviated(input.commit)) on \(Release.Server.abbreviated(input.head))")
                     },
                     head: { input throws(Release.Server.Cause) in
                         guard let head = self.read({ $0.heads["\(input.repository)"] }) else { throw .init("fatal: repository not found") }
                         return head
                     },
-                    resolved: { _ in self.read(\.before) },
+                    resolved: { input in self.read { $0.pinned[input.commit] ?? $0.before } },
+                    manifest: { input in self.read { $0.manifests[input.commit] } },
                     record: { input in
                         self.note("record")
                         return self.state.withLock { state in
                             state.records.append(input.commit)
-                            return state.record
+                            let answer = state.recording.isEmpty ? state.record : state.recording.removeFirst()
+                            if case .moved(let newer) = answer { state.head = newer }
+                            return answer
                         }
                     }
                 ),
@@ -634,6 +645,64 @@
             #expect(world.read(\.records).isEmpty)
         }
 
+        static let broken = "/clone/.build/checkouts/coordination/Sources/A.swift:1:1: error: no type named 'Number'"
+
+        @Test
+        func `an own package that does not build stops the release, which names the order that leaves it out`() async throws {
+            let world = World { $0.unbuilts = [Self.broken] }
+            let failure = await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine)
+            }
+            #expect(failure?.reason.contains(Self.broken) == true)
+            #expect(failure?.reason.hasSuffix("give the order: without coordination") == true)
+            #expect(world.read(\.events) == ["prepare", "resolve coordination,census", "commit", "build"])
+            #expect(world.read(\.records).isEmpty)
+        }
+
+        @Test
+        func `an own package that does not resolve is named the same way`() async throws {
+            let world = World { $0.unresolveds = ["error: Trait 'Time' enabled by package 'coordination' (coordination) is not declared by package 'json' (json)."] }
+            let failure = await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine)
+            }
+            #expect(failure?.reason.hasSuffix("give the order: without coordination") == true)
+        }
+
+        @Test
+        func `a release without a package moves the others, and says what is not in it`() async throws {
+            let world = World()
+            let outcome = try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine, .without(["coordination"]))
+            #expect(world.read(\.events) == ["prepare", "resolve census", "commit", "build", "image", "push", "deploy", "record"])
+            #expect(outcome.held == ["coordination"])
+            #expect(world.logged.contains("the newest coordination is not in this release"))
+        }
+
+        @Test
+        func `a package that breaks while it is left out also names the own packages listed before it`() async throws {
+            let world = World { $0.unbuilts = [Self.broken] }
+            let failure = await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(own: ["job", "coordination", "census"]).run(world.machine, .without(["coordination"]))
+            }
+            #expect(failure?.reason.hasSuffix("give the order: without job coordination") == true)
+        }
+
+        @Test
+        func `a release without a package that is not the server's own stops before anything resolves`() async throws {
+            let world = World()
+            await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(own: ["coordination"]).run(world.machine, .without(["json"]))
+            }
+            #expect(world.read(\.events) == ["prepare"])
+        }
+
+        @Test
+        func `only an error blames a package, by its folder or as the one that asks`() {
+            #expect(Release.Server.blames("coordination", in: Self.broken))
+            #expect(!Release.Server.blames("coordination", in: "/clone/.build/checkouts/coordination/Sources/A.swift:1:1: warning: unused"))
+            #expect(!Release.Server.blames("json", in: "error: Trait 'Time' enabled by package 'coordination' (coordination) is not declared by package 'json' (json)."))
+            #expect(!Release.Server.blames("job", in: "/clone/.build/checkouts/job-board/Sources/A.swift:1:1: error: no member"))
+        }
+
         @Test
         func `a release whose own packages do not resolve stops, and moves no other package`() async throws {
             let world = World { $0.unresolveds = ["error: Trait 'Time' is not declared by package 'json'"] }
@@ -667,6 +736,62 @@
             #expect(world.read(\.records) == [World.id("c1")])
             #expect(world.read(\.handovers).isEmpty)
             #expect(world.read(\.given) == [2])
+        }
+
+        @Test
+        func `an update whose main moved, but not its pins, builds the newer main with them and records them there`() async throws {
+            let world = World {
+                $0.recording = [.moved(World.id("e3")), .recorded]
+                $0.commits = ["c1", "c2"]
+            }
+            #expect(try await Release.Server.example.update(world.machine) == .recorded)
+            #expect(
+                world.read(\.events) == [
+                    "prepare", "resolve", "commit", "build", "test", "record",
+                    "prepare", "place \(World.short("c1")) on \(World.short("e3"))", "commit", "build", "record",
+                ]
+            )
+            #expect(world.read(\.records) == [World.id("c1"), World.id("c2")])
+            #expect(world.logged.contains("the tests ran on \(World.short("c1")) and not again"))
+        }
+
+        @Test
+        func `an update whose main moved with its manifest runs the tests again before it records`() async throws {
+            let world = World {
+                $0.recording = [.moved(World.id("e3")), .recorded]
+                $0.manifests = [World.id("e3"): "another manifest"]
+            }
+            #expect(try await Release.Server.example.update(world.machine) == .recorded)
+            #expect(world.read(\.events).suffix(3) == ["build", "test", "record"])
+            #expect(world.read(\.tested).count == 2)
+        }
+
+        @Test
+        func `an update whose main moved with its pins records nothing more`() async throws {
+            let world = World {
+                $0.record = .moved(World.id("e3"))
+                $0.pinned = [World.id("e3"): World.resolved(["json": "a9"])]
+            }
+            #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
+            #expect(world.read(\.records) == [World.id("c1")])
+            #expect(world.logged.contains("main's own pins changed in \(World.short("e3"))"))
+        }
+
+        @Test
+        func `an update that does not build on the newer main records nothing there`() async throws {
+            let world = World {
+                $0.record = .moved(World.id("e3"))
+                $0.unbuilts = [nil, "error: no member"]
+            }
+            #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
+            #expect(world.read(\.records) == [World.id("c1")])
+        }
+
+        @Test
+        func `an update whose main keeps moving stops trying`() async throws {
+            let world = World { $0.record = .moved(World.id("e3")) }
+            #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
+            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records)
         }
 
         @Test
@@ -831,7 +956,15 @@
         }
 
         @Test
-        func `a release whose main moved since the fetch deploys and says that it did not record`() async throws {
+        func `a release whose main moved, but not its pins, records them there without another build`() async throws {
+            let world = World { $0.recording = [.moved(World.id("e3")), .recorded] }
+            let outcome = try await Release.Server.example.run(world.machine)
+            #expect(outcome.pins == .recorded)
+            #expect(world.read(\.built) == 1)
+        }
+
+        @Test
+        func `a release whose main keeps moving deploys and says that it did not record`() async throws {
             let world = World { $0.record = .moved(World.id("e3")) }
             let outcome = try await Release.Server.example.run(world.machine)
             #expect(outcome.pins == .unrecorded)

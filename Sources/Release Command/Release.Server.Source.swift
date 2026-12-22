@@ -7,6 +7,8 @@
         static func git(_ server: Release.Server, clone root: Path::Path, client: Git.Client = Git.Client()) -> Self {
             let resolved: Path::Path = server.folder.map { $0 / ("Package.resolved" as Path::Path) } ?? "Package.resolved"
             let tracked: Git.Path = "\(resolved.string)"
+            let manifest: Path::Path = server.folder.map { $0 / ("Package.swift" as Path::Path) } ?? "Package.swift"
+            let declared: Git.Path = "\(manifest.string)"
             let remote = "\(server.repository)"
             return Self(
                 prepare: { _ throws(Release.Server.Cause) in
@@ -30,6 +32,18 @@
                         throw Self.cause(error)
                     }
                 },
+                place: { input throws(Release.Server.Cause) in
+                    let bytes: [UInt8]?
+                    do throws(Git.Client.Error) {
+                        try client.discard(at: root)
+                        try client.checkout(detached: input.head, at: root)
+                        bytes = try client.contents(of: tracked, at: input.commit, in: root)
+                    } catch {
+                        throw Self.cause(error)
+                    }
+                    guard let bytes else { throw .init("\(input.commit) holds no \(tracked)") }
+                    try Release.Server.Command.write(Swift.String(decoding: bytes, as: UTF8.self), root / resolved)
+                },
                 head: { input throws(Release.Server.Cause) in
                     let main = try Self.main()
                     do throws(Git.Client.Error) {
@@ -41,6 +55,13 @@
                 resolved: { input in
                     do {
                         return try client.contents(of: tracked, at: input.commit, in: root).map { Swift.String(decoding: $0, as: UTF8.self) }
+                    } catch {
+                        return nil
+                    }
+                },
+                manifest: { input in
+                    do {
+                        return try client.contents(of: declared, at: input.commit, in: root).map { Swift.String(decoding: $0, as: UTF8.self) }
                     } catch {
                         return nil
                     }

@@ -83,14 +83,19 @@
                 end(1, "error: the release command does not know its own program", log)
             }
             func build() -> Release.Program.Output { program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)"], in: package) }
-            var built = build()
-            if !built.succeeded {
-                log("the release command did not build with only rule-codes/release moved, so every package it uses moves:\n\(Release.Server.Builder.tail(built))")
-                _ = renew([])
-                built = build()
-            }
+            let built = Self.built(
+                build,
+                renew: { _ = renew([]) },
+                restore: {
+                    guard let text else { return }
+                    do throws(Release.Server.Cause) { try write(text, resolved) } catch { log("the pins of the release command were not put back:\n\(error.text)") }
+                },
+                say: { log($0) }
+            )
             guard built.succeeded else {
-                end(1, "error: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))", log)
+                if built.signaled { end(1, "error: a signal ended the build of the release command", log) }
+                log(took("own update, which failed,"))
+                return
             }
             let shown = Release.trimmed(program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)", "--show-bin-path"], in: package).output)
             guard let bin = Path::Path(checking: shown) else {
@@ -104,6 +109,25 @@
                 streams: .inherited
             )
             Process.Exit.normal(Self.code(ran.status))
+        }
+
+        package static func built(
+            _ build: () -> Release.Program.Output,
+            renew: () -> Void,
+            restore: () -> Void,
+            say: (Swift.String) -> Void
+        ) -> Release.Program.Output {
+            var built = build()
+            if !built.succeeded, !built.signaled {
+                say("the release command did not build with only rule-codes/release moved, so every package it uses moves:\n\(Release.Server.Builder.tail(built))")
+                renew()
+                built = build()
+            }
+            guard !built.succeeded else { return built }
+            restore()
+            say("WARNING: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))")
+            if !built.signaled { say("it goes on as it was built before, without what is new in rule-codes/release") }
+            return built
         }
 
         static func code(_ status: Process.Status) -> Int32 {

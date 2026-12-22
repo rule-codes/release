@@ -32,6 +32,8 @@
             #expect(Release.Server.Command.order(["founder"]) == .release(.founder(newest: [])))
             #expect(Release.Server.Command.order(["founder", "identity", "census"]) == .release(.founder(newest: ["identity", "census"])))
             #expect(Release.Server.Command.order(["founder", "--help"]) == nil)
+            #expect(Release.Server.Command.order(["without", "coordination"]) == .release(.without(["coordination"])))
+            #expect(Release.Server.Command.order(["without"]) == nil)
             #expect(Release.Server.Command.order(["update"]) == .update)
             #expect(Release.Server.Command.order(["update", "census"]) == nil)
             #expect(Release.Server.Command.order(["rollback", "now"]) == nil)
@@ -286,6 +288,57 @@
         }
 
         @Test
+        func `pins made on an older main are put on the newer one, which keeps its own changes`() throws {
+            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let folder = try #require(Path::Path(checking: Release.trimmed(program.run(["mktemp", "-d"]).output)))
+            defer { _ = program.run(["rm", "-r", folder.string]) }
+            func shell(_ script: Swift.String) throws {
+                let ran = program.run(["sh", "-ec", script], in: folder)
+                try #require(ran.succeeded, "\(ran.error)")
+            }
+            try shell(
+                """
+                git init -q -b main work; cd work
+                git config user.name t; git config user.email t@example.com
+                echo old > Package.resolved; echo one > Package.swift
+                git add -f .; git commit -qm one; git clone -q --bare . ../origin.git
+                """
+            )
+            let clone = folder / ("clone" as Path::Path)
+            let source = Release.Server.Source.git(
+                Release.Server(
+                    product: "product",
+                    repository: try IETF.RFC.`3986`.URI("file://\(folder)/origin.git"),
+                    image: try OCI.Distribution.Reference("ghcr.io/owner/product"),
+                    health: try IETF.RFC.`3986`.URI("https://product.example/health"),
+                    toolchain: try .static644,
+                    platform: try OCI.Image.Platform("linux/amd64")
+                ),
+                clone: clone
+            )
+            let first = try source.prepare()
+            try shell("cd clone; git config user.name t; git config user.email t@example.com; echo new > Package.resolved")
+            let tested = try source.commit("pins")
+            try shell("cd work; echo two > Package.swift; git commit -qam two; git push -q ../origin.git main")
+            guard case .moved(let newer) = source.record(tested.id, over: first.head) else {
+                Issue.record("main moved, and the record does not say so")
+                return
+            }
+            let second = try source.prepare()
+            #expect(second.head == newer)
+            #expect(source.resolved(at: newer) == source.resolved(at: first.head))
+            #expect(source.manifest(at: newer) != source.manifest(at: first.head))
+            try source.place(tested.id, on: newer)
+            let carried = try source.commit("pins")
+            guard case .recorded = source.record(carried.id, over: newer) else {
+                Issue.record("the pins were not recorded on the newer main")
+                return
+            }
+            #expect(source.resolved(at: carried.id) == "new\n")
+            #expect(source.manifest(at: carried.id) == "two\n")
+        }
+
+        @Test
         func `a network fault is told from a fault of the packages`() {
             #expect(Release.Server.Builder.network(Self.output(1, "fatal: unable to access 'https://github.com/rule-codes/x/': Could not resolve host: github.com")))
             #expect(Release.Server.Builder.network(Self.output(128, "error: RPC failed; curl 56 Recv failure: Connection reset by peer")))
@@ -342,6 +395,25 @@
             let image = try OCI.Distribution.Reference("ghcr.io/owner/product@sha256:" + Swift.String(repeating: "ab", count: 32))
             let dockerfile = application.dockerfile(image)
             #expect(Release.Server.Host.Clever.image(in: dockerfile) == image)
+        }
+
+        @Test
+        func `a release command that does not build after its update gets its pins back and says that it goes on`() {
+            var events: [Swift.String] = []
+            var said = ""
+            let broken = Release.Program.Output(status: .exited(code: 1), output: "", error: "error: no member")
+            let built = Release.Server.Command.built(
+                {
+                    events.append("build")
+                    return broken
+                },
+                renew: { events.append("renew") },
+                restore: { events.append("restore") },
+                say: { said += $0 }
+            )
+            #expect(!built.succeeded)
+            #expect(events == ["build", "renew", "build", "restore"])
+            #expect(said.contains("it goes on as it was built before"))
         }
 
         @Test

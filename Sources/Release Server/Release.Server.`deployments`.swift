@@ -93,7 +93,7 @@
             guard !wrong.isEmpty else { return }
             let said = wrong.joined(separator: "\n")
             guard let previous, previous != image else {
-                _ = record(commit, over: head, saying: "the pins of what may still run", machine)
+                _ = await record(commit, over: head, by: .own(own), saying: "the pins of what may still run", machine)
                 throw .unanswered("\(said)\nno other healthy image is known, so \(image) stays deployed, and main records its pins")
             }
             machine.log("\(said)\nputting back \(previous), which ran before; the database is not restored")
@@ -104,7 +104,7 @@
                 guard still.isEmpty else { throw .unanswered(still.joined(separator: "\n")) }
             } catch {
                 try Self.current(ticket, machine)
-                _ = record(commit, over: head, saying: "the pins of what may still run", machine)
+                _ = await record(commit, over: head, by: .own(own), saying: "the pins of what may still run", machine)
                 throw .unanswered("\(said)\nputting back \(previous) failed, so \(image) may still run, and main records its pins:\n\(error.reason)")
             }
             throw .unanswered("\(said)\nthe image before, \(previous), runs again and answers; main does not record the pins of \(image)")

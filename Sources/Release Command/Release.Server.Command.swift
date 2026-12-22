@@ -50,7 +50,7 @@
             }
             let program = Release.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
             let log = Self.log(for: release, home: home)
-            if order == .release(.normal) || order == .release(.dry) || order == .update, let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
+            if order?.renews == true, let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
                 update(package: package, swift: swift(release.toolchain.version, home: home), home: home, program: program, log: log)
             }
             let machine: Release.Server.Machine
@@ -59,7 +59,10 @@
             }
             do throws(Release.Server.Failure) {
                 switch order {
-                case .release(let mode): _ = try await release.run(machine, mode)
+                case .release(let mode):
+                    let held = try await release.run(machine, mode).held
+                    if !held.isEmpty { Self.end(0, "released WITHOUT the newest \(Release.Server.names(held)), as ordered", log) }
+
                 case .rollback: _ = try await release.rollback(machine)
 
                 case .update:
@@ -98,6 +101,9 @@
 
             case "founder" where !arguments.dropFirst().contains(where: { $0.hasPrefix("-") }):
                 return .release(.founder(newest: arguments.dropFirst().map { .init($0) }))
+
+            case "without" where arguments.count > 1 && !arguments.dropFirst().contains(where: { $0.hasPrefix("-") }):
+                return .release(.without(arguments.dropFirst().map { .init($0) }))
 
             case "dry-run" where arguments.count == 1: return .release(.dry)
             case "rollback" where arguments.count == 1: return .rollback
@@ -222,8 +228,14 @@
                     packages, and no other, over the pins main holds, builds the static Linux binary and its image, runs the image beside a throwaway database \
                     that the image before it migrated, asks it the server's own requests, pushes it and hands it to the \
                     Clever Cloud application. An image made before from the same commit and pins is not built again. When \
-                    the live server does not answer as expected, the image before runs again. When the build fails, it stops. It runs no tests: CI and the \
-                    session that pushes do. Before all this it builds itself again when main of rule-codes/release moved.
+                    the live server does not answer as expected, the image before runs again. When the build fails, it stops, and \
+                    names the product's own packages that broke it. It runs no tests: CI and the \
+                    session that pushes do. Before all this it builds itself again when main of rule-codes/release moved, \
+                    and goes on as it was when that does not build.
+
+                    `without <package ...>` is a release that keeps the product's own packages it names at what main \
+                    holds and takes the newest of the others. A release that stopped on such a package prints this order. \
+                    Its last lines say what is not in it.
 
                     `founder [package ...]` is for Coen. An agent uses it for a release only when Coen asked for that \
                     release that way. It builds main's head on the pins main holds, or with the newest of the packages \
@@ -233,8 +245,9 @@
                     migration that the running server has not run, it says so and goes on: going back does not undo one.
 
                     `update` moves every package to its latest, builds the static Linux binary, runs the server's tests beside \
-                    a throwaway database and only then records the pins on main, where the next release takes them. It \
-                    deploys nothing. Run it once on a day the server is released, and when a release stops because a \
+                    a throwaway database and only then records the pins on main, where the next release takes them. When \
+                    main moved meanwhile and its pins did not, it builds the newer main with these pins and records them \
+                    there; it runs the tests again only when Package.swift changed. It deploys nothing. Run it once on a day the server is released, and when a release stops because a \
                     package that is not the server's own is too old.
 
                     A server that names a publication has the released image print its files after a healthy release, and \

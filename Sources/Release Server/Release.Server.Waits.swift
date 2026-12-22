@@ -21,5 +21,7 @@
         public static let answers: Cardinal = 5
 
         public static let pushes: Cardinal = 3
+
+        public static let records: Cardinal = 3
     }
 #endif

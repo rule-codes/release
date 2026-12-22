@@ -114,9 +114,6 @@
 
 #if Server
     extension Release.Server {
-        /// The one step that moves every package: it builds, runs the server's tests and only then records the pins on
-        /// `main`; it deploys nothing. Nothing runs it on a schedule: run it once on a day the server is released, and
-        /// when a release stops because a package that is not the server's own is too old.
         public func update(_ machine: Machine) async throws(Failure) -> Outcome.Pins {
             let ticket = Self.ticket(machine)
             defer { if let ticket { machine.queue.give(back: ticket) } }
@@ -152,7 +149,9 @@
             try Self.current(ticket, machine)
             try await test(moved, machine)
             try Self.current(ticket, machine)
-            return record(commit, over: checkout.head, saying: "every package at its latest, built and tested; nothing was deployed", machine)
+            let recorded = await record(commit, over: checkout.head, by: .all, saying: "every package at its latest, built and tested; nothing was deployed", machine)
+            if recorded == .unrecorded { try Self.current(ticket, machine) }
+            return recorded
         }
 
         func test(_ moved: [Swift.String], _ machine: Machine) async throws(Failure) {

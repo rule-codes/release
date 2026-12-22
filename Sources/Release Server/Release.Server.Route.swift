@@ -14,6 +14,8 @@
             return []
         }
 
+        var message: Swift.String { only.isEmpty ? Release.Server.resolution : Release.Server.owned }
+
         var released: Swift.String {
             switch self {
             case .pinned: "the pins of the last release, not resolved again"

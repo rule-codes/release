@@ -6,4 +6,13 @@
             case update
         }
     }
+
+    extension Release.Server.Command.Order {
+        var renews: Swift.Bool {
+            switch self {
+            case .release(.founder), .rollback: false
+            case .release, .update: true
+            }
+        }
+    }
 #endif
