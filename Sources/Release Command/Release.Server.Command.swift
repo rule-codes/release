@@ -51,7 +51,7 @@
             let program = Release.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
             let log = Self.log(for: release, home: home)
             if order == .release(.normal) || order == .release(.dry), let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
-                update(package: package, home: home, program: program, log: log)
+                update(package: package, swift: swift(release.toolchain.version, home: home), home: home, program: program, log: log)
             }
             let machine: Release.Server.Machine
             do throws(Release.Server.Cause) { machine = try Self.machine(for: release, on: application, home: home, program: program, log: log) } catch {

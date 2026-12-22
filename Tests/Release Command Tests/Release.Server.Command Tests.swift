@@ -173,6 +173,17 @@
         }
 
         @Test
+        func `the resources of the targets are copied under both names a build gives them, and nothing else`() throws {
+            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let folder = Release.trimmed(program.run(["mktemp", "-d"]).output)
+            defer { _ = program.run(["rm", "-r", folder]) }
+            #expect(program.run(["mkdir", "-p", "\(folder)/bin/a.resources", "\(folder)/bin/b.bundle/texts", "\(folder)/bin/c.build", "\(folder)/to"]).succeeded)
+            let copied = program.run(Release.Server.Builder.copying(from: try .init(validating: "\(folder)/bin"), to: try .init(validating: "\(folder)/to")))
+            #expect(copied.succeeded)
+            #expect(program.run(["ls", "\(folder)/to"]).output == "a.resources\nb.bundle\n")
+        }
+
+        @Test
         func `an update that meets network faults waits and tries again three times, and removes nothing`() {
             let result = Self.updating([Self.output(1, "error: Failed to connect to github.com port 443 after 75002 ms")])
             #expect(result.runs.count == 4)

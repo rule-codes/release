@@ -15,7 +15,7 @@
             log: @escaping @Sendable (Swift.String) -> Void = { _ in },
             writing: File.System.Writing = .system
         ) -> Self {
-            let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", Self.steady]
+            let fixed = Self.environment(home: home)
             let toolchain = server.toolchain
             let release = Self.release(toolchain)
             let caching = ["--cache-path", cache.string]
@@ -83,16 +83,22 @@
                     let resources = image / Release.Server.resources
                     let made = program.run(fixed + ["mkdir", "-p", resources.string], in: package)
                     guard made.succeeded else { throw made.cause }
-                    let copied = program.run(
-                        fixed + ["find", bin.string, "-maxdepth", "1", "-name", "*.resources", "-exec", "cp", "-R", "{}", resources.string + "/", ";"],
-                        in: package
-                    )
+                    let copied = program.run(fixed + Self.copying(from: bin, to: resources), in: package)
                     guard copied.succeeded else { throw copied.cause }
                 }
             )
         }
 
-        package static let steady = "SWIFT_DETERMINISTIC_HASHING=1"
+        package static func environment(home: Path::Path) -> [Swift.String] {
+            ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SWIFT_DETERMINISTIC_HASHING=1"]
+        }
+
+        package static func copying(from bin: Path::Path, to resources: Path::Path) -> [Swift.String] {
+            [
+                "find", bin.string, "-maxdepth", "1", "(", "-name", "*.resources", "-o", "-name", "*.bundle", ")",
+                "-exec", "cp", "-R", "{}", resources.string + "/", ";",
+            ]
+        }
 
         package static let waits = [30, 60, 120]
 
