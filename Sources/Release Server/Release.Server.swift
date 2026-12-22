@@ -110,6 +110,9 @@
 
 #if Server
     extension Release.Server {
+        /// The one step that moves every package: it builds, runs the server's tests and only then records the pins on
+        /// `main`; it deploys nothing. Nothing runs it on a schedule: run it once on a day the server is released, and
+        /// when a release stops because a package that is not the server's own is too old.
         public func update(_ machine: Machine) async throws(Failure) -> Outcome.Pins {
             let ticket = Self.ticket(machine)
             defer { if let ticket { machine.queue.give(back: ticket) } }

@@ -89,10 +89,11 @@
             let rows = listed.split(separator: "\n").map { $0.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true).map(Swift.String.init) }.filter { $0.count == 3 }
             func program(_ id: Swift.String) -> Substring? { rows.first { $0[0] == id }?[2].split(separator: "/").last }
             guard let runs = program(process), runs == program(own) else { return [] }
+            let beneath = Swift.Dictionary(grouping: rows, by: { $0[1] })
             var found: [Swift.String] = []
             var next = [process]
             while let parent = next.popLast() {
-                let children = rows.filter { $0[1] == parent }.map { $0[0] }
+                let children = (beneath[parent] ?? []).map { $0[0] }
                 found += children
                 next += children
             }
