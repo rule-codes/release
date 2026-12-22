@@ -40,7 +40,7 @@ It ends an older release that is still resolving, building or checking, and wait
 
 It hands the last healthy image that does not run now to the host, at once, also while a release runs: that release is ended. It waits only while another one is handing an image over, which takes seconds. It does not restore the database.
 
-Start founder mode and a rollback as the program itself, as above, and without the machine's release lock: `swift run` first builds, and the lock waits for the release that runs.
+Neither updates the command first, so each runs as it was last built: a normal release or a `dry-run` brings it up to date. Start founder mode and a rollback as the program itself, as above, and without the machine's release lock: `swift run` first builds, and the lock waits for the release that runs.
 
 ## The host and the command
 
