@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Toolchain: Sendable, Equatable {
+        public struct Toolchain: Sendable, Hashable {
             public let version: Version.Semantic
 
             public let sdk: Package.SDK.ID

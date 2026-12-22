@@ -2,7 +2,7 @@
     public import Kernel
 
     extension Release.Server {
-        public struct Ticket: Sendable, Equatable {
+        public struct Ticket: Sendable, Hashable {
             public let number: Cardinal
 
             public let process: Kernel.Process.ID?

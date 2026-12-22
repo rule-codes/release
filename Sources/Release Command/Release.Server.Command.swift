@@ -15,7 +15,7 @@
     import Time
 
     extension Release.Server {
-        public struct Command: Sendable, Equatable {
+        public struct Command: Sendable, Hashable {
             public init() {}
         }
     }
@@ -49,9 +49,10 @@
                 Process.Exit.normal(1)
             }
             let program = Process.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
-            let log = Self.log(for: release, home: home)
+            let log = Self.log(for: release, home: home, continuing: Environment.read(Log.continued))
             if order?.renews == true, let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
-                update(package: package, swift: swift(release.toolchain.version, home: home), home: home, program: program, log: log)
+                let code = update(package: package, swift: swift(release.toolchain.version, home: home), home: home, program: program, log: log)
+                if let code { Process.Exit.normal(code) }
             }
             let machine: Release.Server.Machine
             do throws(Release.Server.Cause) { machine = try Self.machine(for: release, on: application, home: home, program: program, log: log) } catch {
@@ -79,13 +80,17 @@
         }
 
         static func end(_ code: Int32, _ words: Swift.String?, _ log: Log) -> Never {
-            if let words { log(words) }
-            print(log.named)
-            Process.Exit.normal(code)
+            Process.Exit.normal(closed(code, words, log))
         }
 
-        static func log(for server: Release.Server, home: Path::Path) -> Log {
-            if let continued = Environment.read(Log.continued).flatMap({ Path::Path(checking: $0) }) {
+        static func closed(_ code: Int32, _ words: Swift.String?, _ log: Log) -> Int32 {
+            if let words { log(words) }
+            print(log.named)
+            return code
+        }
+
+        static func log(for server: Release.Server, home: Path::Path, continuing before: Swift.String?) -> Log {
+            if let continued = before.flatMap({ Path::Path(checking: $0) }) {
                 return .opened(continued, continuing: true)
             }
             let folder = home / ("Library/Logs/release" as Path::Path)

@@ -1,6 +1,6 @@
 #if App
     extension Release.App.Direct {
-        public struct Site: Sendable, Equatable {
+        public struct Site: Sendable, Hashable {
             public let url: IETF.RFC.`3986`.URI
 
             public let downloads: Path::Path

@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public enum Mode: Sendable, Equatable {
+        public enum Mode: Sendable, Hashable {
             case normal
 
             case dry

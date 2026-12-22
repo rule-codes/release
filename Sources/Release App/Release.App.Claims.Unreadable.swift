@@ -1,6 +1,6 @@
 #if App
     extension Release.App.Claims {
-        public struct Unreadable: Swift.Error, Sendable, Equatable, CustomStringConvertible {
+        public struct Unreadable: Swift.Error, Sendable, Hashable, CustomStringConvertible {
             public let description: Swift.String
 
             public init(_ description: Swift.String) {

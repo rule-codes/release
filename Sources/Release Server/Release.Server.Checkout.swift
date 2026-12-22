@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Checkout: Sendable, Equatable {
+        public struct Checkout: Sendable, Hashable {
             public let head: Git.Object.ID
 
             public let discarded: [Path::Path]

@@ -1,0 +1,116 @@
+#if Command
+    import Environment
+    import File_System
+    import File_System_Interface
+    import Git
+    import Process
+    import Synchronization
+    import Testing
+    @testable import Release_Command
+    @testable import Release_Server
+
+    @Suite
+    struct `Release.Server.Builder Tests` {
+        static let old = Swift.String(repeating: "a1", count: 20)
+        static let new = Swift.String(repeating: "b1", count: 20)
+
+        let tools = Tools()
+        let said = Said()
+
+        final class Said: Sendable {
+            // SAFETY: a Mutex, not an actor: the log is a synchronous closure.
+            let lines = Mutex<[Swift.String]>([])
+        }
+
+        func builder(_ act: @escaping @Sendable (Swift.String) -> Void = { _ in }) throws -> Release.Server.Builder {
+            .swift(
+                try Tools.server(),
+                package: tools.folder,
+                home: "/home/me",
+                swift: "/tools/bin/swift",
+                cache: "/cache",
+                program: tools.program(act),
+                log: { [said] line in said.lines.withLock { $0.append(line) } }
+            )
+        }
+
+        @Test
+        func `an update of some packages starts from the pins main holds, and gives the new ones`() throws {
+            tools.answer("sh -c", Tools.output())
+            tools.answer("git checkout", Tools.output())
+            try tools.write("Package.resolved", Tools.pins(["census": Self.new]))
+            #expect(try builder().resolve(only: ["census"]) == [.init(identity: .init(_unchecked: "census"), revision: try .init(Self.new))])
+            #expect(tools.ran.first == "git checkout -- Package.resolved")
+            #expect(tools.ran.last == "/tools/bin/swift package --cache-path /cache --skip-update update census")
+            tools.answer("git checkout", Tools.output(1, error: "no pins"))
+            #expect(throws: Release.Server.Cause("no pins\nexit status 1")) { try builder().resolve(only: ["census"]) }
+        }
+
+        @Test
+        func `an update waits out a network fault, and one that cannot be resolved starts from nothing`() throws {
+            tools.answer("sh -c", Tools.output(1))
+            tools.answer("/tools/bin/swift package", Tools.output(1, error: "error: Could not resolve host: github.com"))
+            #expect(throws: Release.Server.Cause.self) { try builder().resolve(only: []) }
+            #expect(tools.ran.filter { $0.hasPrefix("sleep") } == ["sleep 30", "sleep 60", "sleep 120"])
+            #expect(said.lines.withLock { $0 }.first?.hasPrefix("the packages were not fetched side by side") == true)
+            tools.answer("/tools/bin/swift package", Tools.output(1, error: "error: unresolvable"))
+            try tools.write("Package.resolved", "stale")
+            #expect(throws: Release.Server.Cause.self) { try builder().resolve(only: []) }
+            #expect(try tools.text("Package.resolved") == nil)
+        }
+
+        @Test
+        func `a build installs its SDK once, and gathers the stripped binary, the backtracer and the resources`() throws {
+            let sdk = try tools.path("sdk")
+            try tools.write("sdk/usr/libexec/swift/linux-static/swift-backtrace-static", "backtracer")
+            try tools.write("bin/product_A.resources/page.html", "page")
+            let bin = try tools.path("bin")
+            tools.answer("/tools/bin/swift sdk configure", Tools.output(0, "sdkRootPath: \(sdk)\nother: x\n"))
+            tools.answer(
+                "/tools/bin/swift build -c release --swift-sdk swift-6.4.4-RELEASE_static-linux-0.1.0 --triple x86_64-swift-linux-musl --cache-path /cache --show",
+                Tools.output(0, "\(bin)\n")
+            )
+            try builder().build()
+            #expect(tools.ran[1].hasPrefix("/tools/bin/swift sdk install https://download.swift.org/"))
+            #expect(tools.ran[2].hasSuffix("--product product --force-resolved-versions"))
+            #expect(tools.ran.contains("/tools/bin/llvm-objcopy --strip-debug \(bin)/product \(tools.folder)/.build/image/product"))
+            #expect(try tools.text(".build/image/swift-backtrace-static") == "backtracer")
+            #expect(try tools.text(".build/image/resources/product_A.resources/page.html") == "page")
+
+            tools.answer("/tools/bin/swift sdk list", Tools.output(0, "swift-6.4.4-RELEASE_static-linux-0.1.0\n"))
+            tools.state.withLock { $0.ran = [] }
+            try builder().build()
+            #expect(!tools.ran.contains { $0.contains("sdk install") })
+        }
+
+        @Test
+        func `a build that cannot go on says what was missing`() throws {
+            let builder = try builder()
+            tools.answer("/tools/bin/swift build", Tools.output(0, "/bin\n"))
+            func cause() -> Swift.String? {
+                do throws(Release.Server.Cause) { try builder.build() } catch { return error.text }
+                return nil
+            }
+            #expect(cause()?.hasPrefix("the SDK swift-6.4.4-RELEASE_static-linux-0.1.0 names no root") == true)
+            tools.answer("/tools/bin/swift sdk configure", Tools.output(0, "sdkRootPath: /no/such/sdk\n"))
+            #expect(cause()?.hasPrefix("the image's build context") == true)
+            tools.answer("/tools/bin/swift build", Tools.output())
+            #expect(cause() == "swift build names no folder of its products:\n")
+            tools.answer("/tools/bin/swift build", Tools.output(1, error: "/s/A.swift:1:1: error: no member"))
+            #expect(cause()?.hasSuffix("error: no member") == true)
+            tools.answer("/tools/bin/swift sdk install", Tools.output(1, error: "no such bundle"))
+            #expect(cause() == "no such bundle\nexit status 1")
+        }
+
+        @Test
+        func `the server's tests get their environment in one order, on the pins as they are`() throws {
+            try builder().test(environment: [.init("POSTGRES_PORT"): "1", .init("POSTGRES_HOST"): "h"])
+            #expect(tools.ran == ["/tools/bin/swift test --cache-path /cache --force-resolved-versions"])
+            #expect(
+                try Release.Server.Builder.testing("/swift", caching: [], environment: [.init("B"): "2", .init("A"): "1"]) == ["A=1", "B=2", "/swift", "test", "--force-resolved-versions"]
+            )
+            tools.answer("/tools/bin/swift test", Tools.output(1, error: "error: a test failed"))
+            #expect(throws: Release.Server.Cause.self) { try builder().test(environment: [:]) }
+        }
+    }
+#endif

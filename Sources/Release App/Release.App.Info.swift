@@ -2,7 +2,7 @@
     public import Plist
 
     extension Release.App {
-        public struct Info: Sendable {
+        public struct Info: Sendable, Hashable {
             public let plist: Plist
 
             public init(plist: Plist) {

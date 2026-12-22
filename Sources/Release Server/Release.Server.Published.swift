@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public enum Published: Sendable, Equatable {
+        public enum Published: Sendable, Hashable {
             case committed(Git.Object.ID)
 
             case unchanged

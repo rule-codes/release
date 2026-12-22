@@ -40,8 +40,8 @@
             }
         }
 
-        static func update(package: Path::Path, swift: Path::Path, home: Path::Path, program: Process.Program, log: Log) {
-            guard Environment.read(updated) == nil else { return }
+        static func update(package: Path::Path, swift: Path::Path, home: Path::Path, program: Process.Program, log: Log) -> Int32? {
+            guard Environment.read(updated) == nil else { return nil }
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now
             func took(_ phase: Swift.String = "own update") -> Swift.String {
@@ -50,10 +50,10 @@
             let resolved = package / ("Package.resolved" as Path::Path)
             let text = read(resolved)
             let before = revision(in: text)
-            if current(built: before, head: head(of: text)) {
-                log("the release command is built from main's head of rule-codes/release, \(before.map(Release.Server.abbreviated) ?? ""); it does not update itself")
+            if let before, current(built: before, head: head(of: text)) {
+                log("the release command is built from main's head of rule-codes/release, \(Release.Server.abbreviated(before)); it does not update itself")
                 log(took())
-                return
+                return nil
             }
             let tools = Release.Server.Builder.environment(home: home)
             let caching = ["--cache-path", (home / Self.cache).string]
@@ -71,16 +71,16 @@
             guard updating.succeeded else {
                 log("the release command could not update itself; it runs as it was built:\n\(updating.said)")
                 log(took())
-                return
+                return nil
             }
             let after = revision(in: read(resolved))
             guard let after, after != before else {
                 log(took())
-                return
+                return nil
             }
             log("rule-codes/release moved from \(before.map(Release.Server.abbreviated) ?? "nothing") to \(Release.Server.abbreviated(after)); the release command builds itself again")
             guard let executable = CommandLine.arguments.first.flatMap({ Path::Path(checking: $0) }), let product = executable.lastComponent else {
-                end(1, "error: the release command does not know its own program", log)
+                return closed(1, "error: the release command does not know its own program", log)
             }
             func build() -> Process.Output { program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)"], in: package) }
             let built = Self.built(
@@ -93,13 +93,13 @@
                 say: { log($0) }
             )
             guard built.succeeded else {
-                if built.signaled { end(1, "error: a signal ended the build of the release command", log) }
+                if built.signaled { return closed(1, "error: a signal ended the build of the release command", log) }
                 log(took("own update, which failed,"))
-                return
+                return nil
             }
             let shown = Swift.String(program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)", "--show-bin-path"], in: package).output.trimming(where: \.isWhitespace))
             guard let bin = Path::Path(checking: shown) else {
-                end(1, "error: swift build names no folder of the rebuilt release command:\n\(shown)", log)
+                return closed(1, "error: swift build names no folder of the rebuilt release command:\n\(shown)", log)
             }
             log(took("own update and build"))
             let continued = log.file.map { ["\(Log.continued)=\($0)"] } ?? []
@@ -108,7 +108,7 @@
                 in: package,
                 streams: .inherit
             )
-            Process.Exit.normal(Self.code(ran.status))
+            return Self.code(ran.status)
         }
 
         package static func built(

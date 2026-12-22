@@ -1,6 +1,6 @@
 #if App
     extension Release.App.Signing {
-        public struct Signature: Sendable, Equatable {
+        public struct Signature: Sendable, Hashable {
             public let authority: Swift.String?
 
             public let team: Swift.String?

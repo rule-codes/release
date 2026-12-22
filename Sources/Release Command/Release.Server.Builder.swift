@@ -13,7 +13,7 @@
             swift: Path::Path,
             cache: Path::Path,
             program: Process.Program,
-            log: @escaping @Sendable (Swift.String) -> Void = { _ in },
+            log: @escaping @Sendable (Swift.String) -> Void,
             writing: File.System.Writing = .system
         ) -> Self {
             let fixed = Self.environment(home: home)

@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Container: Sendable, Equatable {
+        public struct Container: Sendable, Hashable {
             public let name: Engine.Name
             public let image: OCI.Distribution.Reference
             public let network: Engine.Name

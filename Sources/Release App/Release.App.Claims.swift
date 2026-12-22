@@ -1,6 +1,6 @@
 #if App
     extension Release.App {
-        public struct Claims: Sendable, Equatable {
+        public struct Claims: Sendable, Hashable {
             public let list: [Claim]
 
             public init(list: [Claim]) {

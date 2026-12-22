@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Commit: Sendable, Equatable {
+        public struct Commit: Sendable, Hashable {
             public let id: Git.Object.ID
             public let tree: Git.Object.ID
 

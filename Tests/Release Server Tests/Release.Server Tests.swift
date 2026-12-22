@@ -41,6 +41,8 @@
             var pruned: [Cardinal] = []
             var settled: [String] = []
             var healthy: [OCI.Distribution.Reference] = [World.image("dd")]
+            var running: OCI.Distribution.Reference? = World.image("dd")
+            var unlisted = 0
             var others: [Release.Server.Ticket] = []
             var given: [Cardinal] = []
             var phase = Release.Server.Ticket.Phase.building
@@ -202,7 +204,7 @@
                     }
                 },
                 host: .init(
-                    running: { _ in World.image("dd") },
+                    running: { _ in self.read(\.running) },
                     deploy: { input throws(Release.Server.Cause) in
                         self.note("deploy")
                         if let failure = self.read(\.refused) { throw .init(failure) }
@@ -214,8 +216,13 @@
                             return .init(commit: commit, said: starts ? "" : "push said nothing")
                         }
                     },
-                    deployments: { _ in
-                        self.state.withLock { state in
+                    deployments: { _ throws(Release.Server.Cause) in
+                        let unlisted = self.state.withLock { state in
+                            state.unlisted -= 1
+                            return state.unlisted >= 0
+                        }
+                        if unlisted { throw .init("not logged in") }
+                        return self.state.withLock { state in
                             if let last = state.deployments.last, last.state == .working {
                                 let next = state.states.count > 1 ? state.states.removeFirst() : state.states[0]
                                 state.deployments[state.deployments.endIndex - 1] = .init(id: last.id, commit: last.commit, state: next)

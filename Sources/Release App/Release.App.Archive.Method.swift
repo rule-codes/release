@@ -1,6 +1,6 @@
 #if App
     extension Release.App.Archive {
-        public enum Method: Sendable, Equatable {
+        public enum Method: Sendable, Hashable {
             case developerID
 
             case appStore(team: Swift.String)

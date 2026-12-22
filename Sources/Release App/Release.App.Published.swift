@@ -1,6 +1,6 @@
 #if App
     extension Release.App {
-        public struct Published: Sendable, Equatable {
+        public struct Published: Sendable, Hashable {
             public let version: Version.Tools
 
             public let build: Swift.String

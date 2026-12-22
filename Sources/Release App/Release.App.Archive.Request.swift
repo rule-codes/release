@@ -1,6 +1,6 @@
 #if App
     extension Release.App.Archive {
-        public struct Request: Sendable, Equatable {
+        public struct Request: Sendable, Hashable {
             public let workspace: Path::Path
 
             public let scheme: Swift.String

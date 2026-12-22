@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server.Check {
-        public enum Migrations: Sendable, Equatable {
+        public enum Migrations: Sendable, Hashable {
             case added([Swift.String])
 
             case unknown(Swift.String)

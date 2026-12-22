@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server.Publication {
-        public struct File: Sendable, Equatable {
+        public struct File: Sendable, Hashable {
             public let path: Git.Path
 
             public let arguments: [Swift.String]

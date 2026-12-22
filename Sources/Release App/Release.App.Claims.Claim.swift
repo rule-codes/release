@@ -1,6 +1,6 @@
 #if App
     extension Release.App.Claims {
-        public struct Claim: Sendable, Equatable {
+        public struct Claim: Sendable, Hashable {
             public let id: Swift.String
 
             public let says: Swift.String

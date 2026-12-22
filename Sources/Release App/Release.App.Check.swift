@@ -2,7 +2,7 @@
     import IETF_RFC_4648
 
     extension Release.App {
-        public struct Check: Sendable, Equatable {
+        public struct Check: Sendable, Hashable {
             public let rule: Rule
 
             public let failure: Swift.String?

@@ -1,6 +1,6 @@
 #if App
     extension Release.App {
-        public struct Gate: Sendable, Equatable {
+        public struct Gate: Sendable, Hashable {
             public let name: Swift.String
 
             public let failure: Swift.String?

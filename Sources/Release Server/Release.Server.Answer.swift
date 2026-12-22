@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Answer: Sendable, Equatable {
+        public struct Answer: Sendable, Hashable {
             public let status: IETF.RFC.`9110`.Status?
             public let headers: IETF.RFC.`9110`.Message.Headers
 

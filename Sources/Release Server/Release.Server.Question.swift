@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Question: Sendable, Equatable {
+        public struct Question: Sendable, Hashable {
             public let method: IETF.RFC.`9110`.Method
 
             public let address: IETF.RFC.`3986`.URI

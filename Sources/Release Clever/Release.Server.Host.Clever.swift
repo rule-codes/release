@@ -4,7 +4,7 @@
     public import Release_Server
 
     extension Release.Server.Host {
-        public struct Clever: Sendable, Equatable {
+        public struct Clever: Sendable, Hashable {
             public let id: ID
 
             public let name: Alias

@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Dependency: Sendable, Equatable {
+        public struct Dependency: Sendable, Hashable {
             public let repository: IETF.RFC.`3986`.URI
 
             public let live: IETF.RFC.`3986`.URI

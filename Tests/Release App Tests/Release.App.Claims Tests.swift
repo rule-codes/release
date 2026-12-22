@@ -100,5 +100,17 @@
         func `no test run at all proves nothing`() throws {
             #expect(try Release.App.Claims(toml: Self.toml).failures(events: "").count == 3)
         }
+
+        @Test
+        func `a test in a suite of a suite is named by the inner one`() throws {
+            let events = """
+                {"kind":"test","payload":{"id":"M.Outer","kind":"suite","displayName":"Outer"}}
+                {"kind":"test","payload":{"id":"M.Outer/Inner","kind":"suite","displayName":"Inner"}}
+                {"kind":"test","payload":{"id":"M.Outer/Inner/x()","kind":"function","displayName":"holds"}}
+                {"kind":"event","payload":{"kind":"testEnded","testID":"M.Outer/Inner/x()","messages":[{"symbol":"pass"}]}}
+                """
+            let claims = Release.App.Claims(list: [.init(id: "c", says: "Holds", tests: ["Inner/holds"]), .init(id: "d", says: "Holds", tests: ["Outer/holds"])])
+            #expect(claims.failures(events: events) == ["d: Outer/holds: no such test"])
+        }
     }
 #endif

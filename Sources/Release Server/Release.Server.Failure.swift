@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public enum Failure: Swift.Error, Sendable, Equatable {
+        public enum Failure: Swift.Error, Sendable, Hashable {
             case unfetched(Swift.String)
 
             case stopped(Swift.String)
@@ -65,7 +65,8 @@
         }
 
         public var step: Swift.String {
-            reason.split(separator: "\n").first.map { $0.hasSuffix(":") ? Swift.String($0.dropLast()) : Swift.String($0) } ?? reason
+            let line = reason.prefix { $0 != "\n" }
+            return Swift.String(line.hasSuffix(":") ? line.dropLast() : line)
         }
     }
 #endif

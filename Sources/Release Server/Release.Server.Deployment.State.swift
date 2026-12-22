@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server.Deployment {
-        public enum State: Sendable, Equatable {
+        public enum State: Sendable, Hashable {
             case working
 
             case running

@@ -45,18 +45,22 @@
 
         var commands: [[Swift.String]] { state.withLock { $0.commands } }
 
+        var running: Process.Running {
+            Process.Running { input in
+                let arguments = Array(input.configuration.arguments.dropFirst())
+                return self.state.withLock { state in
+                    state.commands.append(arguments)
+                    let line = arguments.joined(separator: " ")
+                    let failed = state.failing.contains { line.hasPrefix($0) }
+                    let output = state.answers.first { line.hasPrefix($0.key) }?.value ?? ""
+                    return Process.Output(status: .exited(code: failed ? 1 : 0), stdout: Array(output.utf8), stderr: [])
+                }
+            }
+        }
+
         var machine: Release.App.Machine {
             .init(
-                running: Process.Running { input in
-                    let arguments = Array(input.configuration.arguments.dropFirst())
-                    return self.state.withLock { state in
-                        state.commands.append(arguments)
-                        let line = arguments.joined(separator: " ")
-                        let failed = state.failing.contains { line.hasPrefix($0) }
-                        let output = state.answers.first { line.hasPrefix($0.key) }?.value ?? ""
-                        return Process.Output(status: .exited(code: failed ? 1 : 0), stdout: Array(output.utf8), stderr: [])
-                    }
-                },
+                running: running,
                 path: ["/usr/bin"],
                 reading: .system,
                 writing: .system,

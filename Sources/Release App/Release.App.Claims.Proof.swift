@@ -2,7 +2,7 @@
     public import Cardinal
 
     extension Release.App.Claims {
-        public struct Proof: Sendable, Equatable {
+        public struct Proof: Sendable, Hashable {
             public let succeeded: Swift.Bool
 
             public let said: Swift.String

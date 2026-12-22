@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Publication: Sendable, Equatable {
+        public struct Publication: Sendable, Hashable {
             public let repository: IETF.RFC.`3986`.URI
 
             public let branch: Git.Branch

@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Check: Sendable, Equatable {
+        public struct Check: Sendable, Hashable {
             public let database: ISO.`9075`.Identifier
 
             public let variable: Environment.Name

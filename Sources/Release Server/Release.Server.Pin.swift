@@ -3,7 +3,7 @@
     import Package_Manager_Model
 
     extension Release.Server {
-        public struct Pin: Sendable, Equatable {
+        public struct Pin: Sendable, Hashable {
             public let identity: Package.Resolution.Reference.Identity
 
             public let revision: Git.Object.ID

@@ -1,6 +1,6 @@
 #if App
     extension Release.App.Cask {
-        public struct Entry: Sendable, Equatable {
+        public struct Entry: Sendable, Hashable {
             public let build: Release.App.Build
 
             public let direct: Release.App.Direct

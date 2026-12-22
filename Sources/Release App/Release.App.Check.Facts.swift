@@ -2,7 +2,7 @@
     import IETF_RFC_4648
 
     extension Release.App.Check {
-        public struct Facts: Sendable {
+        public struct Facts: Sendable, Hashable {
             public let info: Release.App.Info?
 
             public let settings: [Swift.String: Swift.String]?

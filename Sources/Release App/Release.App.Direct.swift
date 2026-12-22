@@ -1,6 +1,6 @@
 #if App
     extension Release.App {
-        public struct Direct: Sendable, Equatable {
+        public struct Direct: Sendable, Hashable {
             public let sandbox: Sandbox
 
             public let keychain: Swift.String

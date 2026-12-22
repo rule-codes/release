@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Outcome: Sendable, Equatable {
+        public struct Outcome: Sendable, Hashable {
             public let commit: Git.Object.ID
 
             public let image: OCI.Distribution.Reference

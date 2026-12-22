@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Handover: Sendable, Equatable {
+        public struct Handover: Sendable, Hashable {
             public let commit: Git.Object.ID
             public let said: Swift.String
 

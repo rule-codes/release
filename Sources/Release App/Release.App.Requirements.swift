@@ -1,6 +1,6 @@
 #if App
     extension Release.App {
-        public struct Requirements: Sendable, Equatable {
+        public struct Requirements: Sendable, Hashable {
             public let minimum: Swift.String
 
             public let architectures: [Swift.String]

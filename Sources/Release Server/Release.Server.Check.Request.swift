@@ -3,7 +3,7 @@
     internal import IANA_Media_Types
 
     extension Release.Server.Check {
-        public struct Request: Sendable, Equatable {
+        public struct Request: Sendable, Hashable {
             public let method: IETF.RFC.`9110`.Method
 
             public let path: IETF.RFC.`3986`.URI.Path

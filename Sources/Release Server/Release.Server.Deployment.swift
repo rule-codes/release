@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public struct Deployment: Sendable, Equatable {
+        public struct Deployment: Sendable, Hashable {
             public let id: ID
             public let commit: Git.Object.ID
             public let state: State
