@@ -15,7 +15,7 @@
             log: @escaping @Sendable (Swift.String) -> Void = { _ in },
             writing: File.System.Writing = .system
         ) -> Self {
-            let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+            let fixed = ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", Self.steady]
             let toolchain = server.toolchain
             let release = Self.release(toolchain)
             let caching = ["--cache-path", cache.string]
@@ -91,6 +91,8 @@
                 }
             )
         }
+
+        package static let steady = "SWIFT_DETERMINISTIC_HASHING=1"
 
         package static let waits = [30, 60, 120]
 

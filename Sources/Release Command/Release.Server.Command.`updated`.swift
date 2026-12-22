@@ -61,7 +61,7 @@
                     only: only,
                     caching: caching,
                     fetch: { program.run(Release.Server.Builder.fetching($0), in: package).succeeded },
-                    run: { program.run(["swift"] + $0, in: package) },
+                    run: { program.run(["env", Release.Server.Builder.steady, "swift"] + $0, in: package) },
                     remove: { _ in },
                     say: { log($0) }
                 )
@@ -81,7 +81,7 @@
             guard let executable = CommandLine.arguments.first.flatMap({ Path::Path(checking: $0) }), let product = executable.lastComponent else {
                 end(1, "error: the release command does not know its own program", log)
             }
-            func build() -> Release.Program.Output { program.run(["swift", "build"] + caching + ["--product", "\(product)"], in: package) }
+            func build() -> Release.Program.Output { program.run(["env", Release.Server.Builder.steady, "swift", "build"] + caching + ["--product", "\(product)"], in: package) }
             var built = build()
             if !built.succeeded {
                 log("the release command did not build with only rule-codes/release moved, so every package it uses moves:\n\(Release.Server.Builder.tail(built))")
@@ -91,7 +91,7 @@
             guard built.succeeded else {
                 end(1, "error: the release command did not build on the new rule-codes/release:\n\(Release.Server.Builder.tail(built))", log)
             }
-            let shown = Release.trimmed(program.run(["swift", "build"] + caching + ["--product", "\(product)", "--show-bin-path"], in: package).output)
+            let shown = Release.trimmed(program.run(["env", Release.Server.Builder.steady, "swift", "build"] + caching + ["--product", "\(product)", "--show-bin-path"], in: package).output)
             guard let bin = Path::Path(checking: shown) else {
                 end(1, "error: swift build names no folder of the rebuilt release command:\n\(shown)", log)
             }
