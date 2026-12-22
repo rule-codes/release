@@ -221,6 +221,7 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 - `network(_:)`
 - `start(_:)`
 - `execute(_:in:)`
+- `run(_:_:in:platform:)`
 - `address(of:port:)`
 - `state(of:)`
 - `log(of:lines:)`
@@ -231,6 +232,10 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 - `running()`
 - `deploy(_:)`
 - `deployments()`
+
+### `Release.Server.Publisher`
+
+- `publish(_:subject:to:)`
 
 ### `Release.Server.Queue`
 
