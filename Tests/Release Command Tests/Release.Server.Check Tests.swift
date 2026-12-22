@@ -124,8 +124,10 @@
         @Test(.timeLimit(.minutes(5)))
         func `a real image that answers as expected passes, and nothing of the check is left`() async throws {
             let platform = try platform()
-            let migrations = try await check().run(Self.image, after: Self.image, platform: platform, name: "passes", machine)
-            #expect(migrations == .unknown("the new image's database names no migration"))
+            await #expect(throws: Never.self) {
+                let migrations = try await check().run(Self.image, after: Self.image, platform: platform, name: "passes", machine)
+                #expect(migrations == .unknown("the new image's database names no migration"))
+            }
             #expect(left("passes").isEmpty)
         }
 
