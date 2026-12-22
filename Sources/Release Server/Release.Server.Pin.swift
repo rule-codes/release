@@ -19,9 +19,7 @@
         public static func pins(in resolved: Swift.String) -> [Self] {
             let file: Package.Resolved
             do { file = try Package.Resolved(parsing: resolved) } catch { return [] }
-            return file.pins.compactMap { pin in
-                Git.Object.ID(rawValue: pin.state.revision).map { Self(identity: pin.identity, revision: $0) }
-            }
+            return file.pins.map { Self(identity: $0.identity, revision: $0.state.revision) }
         }
 
         public static func moved(from before: [Self], to after: [Self]) -> [Swift.String] {
