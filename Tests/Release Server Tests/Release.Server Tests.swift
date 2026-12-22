@@ -17,7 +17,9 @@
             var unbuilt: String?
             var unbuilts: [String?] = []
             var unresolveds: [String?] = []
-            var fresh = false
+            var untested: String?
+            var tested: [[Environment.Name: String]] = []
+            var committed = "c1"
             var built = 0
             var kept: OCI.Distribution.Reference?
             var unpushed: String?
@@ -102,7 +104,7 @@
                     },
                     commit: { _ in
                         self.note("commit")
-                        return .init(id: World.id("c1"), tree: World.id("f1"))
+                        return .init(id: World.id(self.read(\.committed)), tree: World.id("f1"))
                     },
                     head: { input throws(Release.Server.Cause) in
                         guard let head = self.read({ $0.heads["\(input.repository)"] }) else { throw .init("fatal: repository not found") }
@@ -128,12 +130,16 @@
                             return state.resolutions[index]
                         }
                     },
-                    fresh: { _ in self.read(\.fresh) },
                     build: { _ throws(Release.Server.Cause) in
                         self.note("build")
                         let failure = self.state.withLock { state in state.unbuilts.isEmpty ? state.unbuilt : state.unbuilts.removeFirst() }
                         if let failure { throw .init(failure) }
                         self.state.withLock { $0.built += 1 }
+                    },
+                    test: { input throws(Release.Server.Cause) in
+                        self.note("test")
+                        self.state.withLock { $0.tested.append(input.environment) }
+                        if let failure = self.read(\.untested) { throw .init(failure) }
                     }
                 ),
                 registry: .init(
@@ -321,7 +327,7 @@
             let world = World()
             let outcome = try await Release.Server.example.run(world.machine)
             #expect(outcome == .init(commit: World.id("c1"), image: World.image(c1), previous: World.image("dd"), pins: .recorded))
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build", "image", "push", "deploy", "record"])
+            #expect(world.read(\.events) == ["prepare", "commit", "build", "image", "push", "deploy", "record"])
             #expect(world.read(\.records) == [World.id("c1")])
             #expect(world.read(\.pruned) == [Release.Server.kept])
             #expect(world.read(\.settled) == ["\(World.image("dd")) -> \(World.image(c1))"])
@@ -374,7 +380,7 @@
         }
 
         @Test
-        func `founder mode builds main's head on its own pins, and checks no image, tries no other pins and says so`() async throws {
+        func `founder mode builds main's head on its own pins, and checks no image and says so`() async throws {
             let world = World { $0.migrations = ["a: 1", "a: 1"] }
             let server = try Release.Server.example.with(check: .example)
             _ = try await server.run(world.machine, .founder(newest: []))
@@ -452,11 +458,11 @@
             #expect(world.read(\.pauses).first == Release.Server.Waits.turn)
         }
 
-        @Test(arguments: ["prepare", "resolve", "build", "image", "push"])
+        @Test(arguments: ["prepare", "resolve coordination", "build", "image", "push"])
         func `a release that was ended deploys and records nothing, and says why`(_ step: String) async throws {
             let world = World { $0.ending = step }
             await #expect(throws: Release.Server.Failure.replaced("a rollback or a founder release that was started after it")) {
-                try await Release.Server.example.run(world.machine)
+                try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
             }
             #expect(!world.read(\.events).contains("deploy"))
             #expect(world.read(\.records).isEmpty)
@@ -521,7 +527,7 @@
         func `a dry run stops before the push, deploys and records nothing, and says so`() async throws {
             let world = World()
             let failure = await #expect(throws: Release.Server.Failure.self) { try await Release.Server.example.run(world.machine, .dry) }
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build", "image"])
+            #expect(world.read(\.events) == ["prepare", "commit", "build", "image"])
             #expect(failure?.step.hasPrefix("stopped before the push") == true)
         }
 
@@ -536,39 +542,103 @@
         }
 
         @Test
-        func `a server that names its own packages takes only their newest when every package was updated within a day`() async throws {
-            let world = World { $0.fresh = true }
+        func `a release moves only the server's own packages`() async throws {
+            let world = World()
             _ = try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine)
             #expect(world.read(\.events).prefix(4) == ["prepare", "resolve coordination,census", "commit", "build"])
         }
 
         @Test
-        func `a server that names its own packages updates every package once a day, and keeps the last pins when that does not build`() async throws {
+        func `a release whose build fails stops, and moves no other package`() async throws {
             let world = World { $0.unbuilts = ["error: a lower package broke"] }
-            _ = try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
-            #expect(world.read(\.events).prefix(6) == ["prepare", "resolve", "commit", "build", "resolve coordination", "commit"])
-            #expect(world.logged.contains("so the release tries the newest coordination over the pins of the last release"))
+            await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
+            }
+            #expect(world.read(\.events) == ["prepare", "resolve coordination", "commit", "build"])
+            #expect(world.read(\.records).isEmpty)
         }
 
         @Test
-        func `own packages whose pins do not resolve fall to updating every package`() async throws {
-            let world = World {
-                $0.fresh = true
-                $0.unresolveds = ["error: Trait 'Time' is not declared by package 'json'"]
+        func `a release whose own packages do not resolve stops, and moves no other package`() async throws {
+            let world = World { $0.unresolveds = ["error: Trait 'Time' is not declared by package 'json'"] }
+            await #expect(throws: Release.Server.Failure.unresolved("error: Trait 'Time' is not declared by package 'json'")) {
+                try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
             }
-            _ = try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
-            #expect(world.read(\.events).prefix(4) == ["prepare", "resolve coordination", "resolve", "commit"])
-            #expect(world.logged.contains("so the release tries every package at its latest"))
+            #expect(world.read(\.events) == ["prepare", "resolve coordination"])
         }
 
         @Test
-        func `own packages that need a newer lower package fall to updating every package`() async throws {
-            let world = World {
-                $0.fresh = true
-                $0.unbuilts = ["error: no member"]
-            }
+        func `a release of a server with no package of its own builds the pins main holds`() async throws {
+            let world = World()
+            _ = try await Release.Server.example.run(world.machine)
+            #expect(!world.read(\.events).contains("resolve"))
+            #expect(world.logged.contains("not resolved again"))
+        }
+
+        @Test
+        func `a first release, with no pins on main, takes every package at its latest`() async throws {
+            let world = World { $0.before = nil }
             _ = try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
-            #expect(world.read(\.events).prefix(6) == ["prepare", "resolve coordination", "commit", "build", "resolve", "commit"])
+            #expect(world.read(\.events).prefix(3) == ["prepare", "resolve", "commit"])
+        }
+
+        @Test
+        func `an update moves every package, builds, tests, records the pins and deploys nothing`() async throws {
+            let world = World()
+            let pins = try await Release.Server.example.with(own: ["coordination"]).update(world.machine)
+            #expect(pins == .recorded)
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build", "test", "record"])
+            #expect(world.read(\.records) == [World.id("c1")])
+            #expect(world.read(\.handovers).isEmpty)
+            #expect(world.read(\.given) == [2])
+        }
+
+        @Test
+        func `an update whose tests fail records no pins and names the pins that moved`() async throws {
+            let world = World {
+                $0.resolutions = [[World.pin("json", "b2")]]
+                $0.untested = "error: a law broke"
+            }
+            await #expect(
+                throws: Release.Server.Failure.untested("The pins that moved since the last release:\njson: \(World.short("a1")) → \(World.short("b2"))\nerror: a law broke")
+            ) {
+                try await Release.Server.example.update(world.machine)
+            }
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build", "test"])
+            #expect(world.read(\.records).isEmpty)
+        }
+
+        @Test
+        func `an update whose build fails runs no test and records no pins`() async throws {
+            let world = World { $0.unbuilt = "error: no member" }
+            await #expect(throws: Release.Server.Failure.self) { try await Release.Server.example.update(world.machine) }
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build"])
+            #expect(world.read(\.records).isEmpty)
+        }
+
+        @Test
+        func `an update that moves nothing builds and records nothing`() async throws {
+            let world = World { $0.committed = "e1" }
+            #expect(try await Release.Server.example.update(world.machine) == .recorded)
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit"])
+        }
+
+        @Test
+        func `an update runs the tests beside a throwaway database and removes it`() async throws {
+            let world = World { $0.untested = "error: a law broke" }
+            let server = try Release.Server.example.with(check: .example)
+            await #expect(throws: Release.Server.Failure.self) { try await server.update(world.machine) }
+            #expect(
+                world.read(\.tested).first?.map { "\($0.key)=\($0.value)" }.sorted() == [
+                    "POSTGRES_DB=\(try Release.Server.Check.example.database.name)",
+                    "POSTGRES_HOST=127.0.0.1",
+                    "POSTGRES_PORT=49000",
+                    "POSTGRES_USER=postgres",
+                ]
+            )
+            let events = world.read(\.events)
+            #expect(events.contains { $0.hasPrefix("start check-product-database") })
+            #expect(events.last?.hasPrefix("remove") == true)
         }
 
         @Test
@@ -624,7 +694,7 @@
                 $0.resolutions = [[World.pin("json", "f42ecd5aaaa"), World.pin("http-router", "b1")]]
                 $0.unbuilt = "error: no member rename"
             }
-            let server = try Release.Server.example
+            let server = try Release.Server.example.with(own: ["json", "http-router"])
             await #expect(
                 throws: Release.Server.Failure.unbuilt(
                     "The pins that moved since the last release:\njson: \(World.short("a1")) → f42ecd5\nhttp-router: new → \(World.short("b1"))\nerror: no member rename"
@@ -673,15 +743,6 @@
                 }
             }
             #expect(world.read(\.events).filter { $0 == "push" }.count == 1)
-        }
-
-        @Test
-        func `pins that are present are not resolved again within a day of the last full update`() async throws {
-            let world = World { $0.fresh = true }
-            let outcome = try await Release.Server.example.run(world.machine)
-            #expect(outcome.image == World.image(c1))
-            #expect(!world.read(\.events).contains("resolve"))
-            #expect(world.logged.contains("not resolved again"))
         }
 
         @Test

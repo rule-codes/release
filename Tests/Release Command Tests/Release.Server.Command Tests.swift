@@ -31,6 +31,8 @@
             #expect(Release.Server.Command.order(["founder"]) == .release(.founder(newest: [])))
             #expect(Release.Server.Command.order(["founder", "identity", "census"]) == .release(.founder(newest: ["identity", "census"])))
             #expect(Release.Server.Command.order(["founder", "--help"]) == nil)
+            #expect(Release.Server.Command.order(["update"]) == .update)
+            #expect(Release.Server.Command.order(["update", "census"]) == nil)
             #expect(Release.Server.Command.order(["rollback", "now"]) == nil)
         }
 

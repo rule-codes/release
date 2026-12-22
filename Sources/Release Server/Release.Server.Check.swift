@@ -103,7 +103,7 @@
             }
         }
 
-        private func serve(_ names: Names, _ machine: Release.Server.Machine) async -> Swift.String? {
+        func serve(_ names: Names, _ machine: Release.Server.Machine) async -> Swift.String? {
             let engine = machine.engine
             do throws(Release.Server.Cause) {
                 try engine.network(names.network)

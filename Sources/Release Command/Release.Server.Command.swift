@@ -50,7 +50,7 @@
             }
             let program = Release.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
             let log = Self.log(for: release, home: home)
-            if order == .release(.normal) || order == .release(.dry), let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
+            if order == .release(.normal) || order == .release(.dry) || order == .update, let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
                 update(package: package, swift: swift(release.toolchain.version, home: home), home: home, program: program, log: log)
             }
             let machine: Release.Server.Machine
@@ -58,7 +58,15 @@
                 Self.end(1, "error: " + error.text, log)
             }
             do throws(Release.Server.Failure) {
-                if case .release(let mode) = order { _ = try await release.run(machine, mode) } else { _ = try await release.rollback(machine) }
+                switch order {
+                case .release(let mode): _ = try await release.run(machine, mode)
+                case .rollback: _ = try await release.rollback(machine)
+
+                case .update:
+                    if try await release.update(machine) == .unrecorded { Self.end(1, "error: the tested pins were not recorded on main", log) }
+
+                case nil: break
+                }
                 Self.end(0, nil, log)
             } catch {
                 if case .replaced = error { Self.end(0, "not released: " + error.reason, log) }
@@ -93,6 +101,7 @@
 
             case "dry-run" where arguments.count == 1: return .release(.dry)
             case "rollback" where arguments.count == 1: return .rollback
+            case "update" where arguments.count == 1: return .update
             default: return nil
             }
         }
@@ -207,19 +216,23 @@
                 abstract: "Release this server: the latest main, built, checked, deployed and healthy.",
                 discussion: """
                     Without an argument it makes the release clone exactly main, takes the newest of the product's own \
-                    packages over the pins of the last release (every package once a day, or when that does not resolve \
-                    or compile), builds the static Linux binary and its image, runs the image beside a throwaway database \
+                    packages, and no other, over the pins main holds, builds the static Linux binary and its image, runs the image beside a throwaway database \
                     that the image before it migrated, asks it the server's own requests, pushes it and hands it to the \
                     Clever Cloud application. An image made before from the same commit and pins is not built again. When \
-                    the live server does not answer as expected, the image before runs again. It runs no tests: CI and the \
+                    the live server does not answer as expected, the image before runs again. When the build fails, it stops. It runs no tests: CI and the \
                     session that pushes do. Before all this it builds itself again when main of rule-codes/release moved.
 
                     `founder [package ...]` is for Coen. An agent uses it for a release only when Coen asked for that \
                     release that way. It builds main's head on the pins main holds, or with the newest of the packages \
                     given, deploys it, checks its health, and goes back to the image before by itself when the live server \
-                    does not answer. It does not update this command, does not check the image, tries no other pins, ends \
+                    does not answer. It does not update this command, does not check the image, ends \
                     an older release that is not deploying yet, and says what it skipped. When the commit holds a \
                     migration that the running server has not run, it says so and goes on: going back does not undo one.
+
+                    `update` moves every package to its latest, builds the static Linux binary, runs the server's tests beside \
+                    a throwaway database and only then records the pins on main, where the next release takes them. It \
+                    deploys nothing. Run it once on a day the server is released, and when a release stops because a \
+                    package that is not the server's own is too old.
 
                     `rollback` hands the last healthy image that does not run now to the application, at once: it ends a \
                     release that runs, and waits only while one hands its image over. It does not restore the database.

@@ -1,4 +1,5 @@
 #if Command
+    import Environment
     import File_System
     import File_System_Interface
     import Kernel_File
@@ -48,11 +49,6 @@
                     } catch {}
                     return Release.Server.Pin.pins(in: text)
                 },
-                fresh: { input in
-                    let since = "--since=\(input.span.components.seconds / 3600).hours"
-                    let found = program.run(fixed + ["git", "log", "-1", since, "--fixed-strings", "--grep=\(input.subject)", "--format=%h"], in: package)
-                    return found.succeeded && !Release.trimmed(found.output).isEmpty
-                },
                 build: { _ throws(Release.Server.Cause) in
                     if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring("\(toolchain.sdk)")) {
                         let installed = run(["sdk", "install", "\(toolchain.bundle)", "--checksum", toolchain.checksum.hex])
@@ -85,12 +81,21 @@
                     guard made.succeeded else { throw made.cause }
                     let copied = program.run(fixed + Self.copying(from: bin, to: resources), in: package)
                     guard copied.succeeded else { throw copied.cause }
+                },
+                test: { input throws(Release.Server.Cause) in
+                    let tested = program.run(fixed + Self.testing(swift, caching: caching, environment: input.environment), in: package)
+                    guard tested.succeeded else { throw .init(Self.tail(tested)) }
                 }
             )
         }
 
         package static func environment(home: Path::Path) -> [Swift.String] {
             ["env", "-i", "HOME=\(home)", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SWIFT_DETERMINISTIC_HASHING=1"]
+        }
+
+        package static func testing(_ swift: Path::Path, caching: [Swift.String], environment: [Environment.Name: Swift.String]) -> [Swift.String] {
+            environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+                + [swift.string, "test"] + caching + ["--force-resolved-versions"]
         }
 
         package static func copying(from bin: Path::Path, to resources: Path::Path) -> [Swift.String] {

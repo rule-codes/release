@@ -61,8 +61,6 @@
         public static let resolution = "Resolve every dependency to its latest for the release"
 
         public static let owned = "Resolve the product's own packages to their latest for the release"
-
-        public static let day: Swift.Duration = .seconds(24 * 60 * 60)
     }
 #endif
 
@@ -106,6 +104,79 @@
                 guard handing else { return }
                 await machine.pause(Waits.turn)
             }
+        }
+    }
+#endif
+
+#if Server
+    extension Release.Server {
+        public func update(_ machine: Machine) async throws(Failure) -> Outcome.Pins {
+            let ticket = Self.ticket(machine)
+            defer { if let ticket { machine.queue.give(back: ticket) } }
+            do throws(Failure) {
+                if let ticket { try await turn(ticket, .normal, machine) }
+                return try await updated(ticket, machine)
+            } catch {
+                try Self.current(ticket, machine)
+                throw error
+            }
+        }
+
+        func updated(_ ticket: Cardinal?, _ machine: Machine) async throws(Failure) -> Outcome.Pins {
+            let checkout: Checkout
+            do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
+            for path in checkout.discarded { machine.log("discarded a local change in the clone: \(path)") }
+            let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
+
+            let pins: [Pin]
+            let commit: Commit
+            do throws(Cause) {
+                pins = try machine.builder.resolve(only: [])
+                commit = try machine.source.commit(Self.resolution)
+            } catch { throw .unresolved(error.text) }
+            guard commit.id != checkout.head else {
+                machine.log("every package is already at its latest; there is nothing to record")
+                return .recorded
+            }
+            let moved = Pin.moved(from: before, to: pins)
+            machine.log("updating every package to its latest:\n" + moved.joined(separator: "\n"))
+            try Self.current(ticket, machine)
+            do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(Self.since(moved) + error.text) }
+            try Self.current(ticket, machine)
+            try await test(moved, machine)
+            try Self.current(ticket, machine)
+            return record(commit, over: checkout.head, saying: "every package at its latest, built and tested; nothing was deployed", machine)
+        }
+
+        func test(_ moved: [Swift.String], _ machine: Machine) async throws(Failure) {
+            guard let check else {
+                machine.log("WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped")
+                return try test(with: [:], moved, machine)
+            }
+            let names: Check.Names
+            do throws(Engine.Name.Error) { names = try Check.Names(product.underlying) } catch { throw .untested("the database's names are not ones Docker takes: \(error)") }
+            machine.engine.remove(names.containers, network: names.network)
+            defer { machine.engine.remove(names.containers, network: names.network) }
+            if let failure = await check.serve(names, machine) { throw .untested(failure) }
+            guard let port = machine.engine.address(of: names.database, port: Check.published)?.port else {
+                throw .untested("the throwaway database publishes no port")
+            }
+            let environment: [Environment.Name: Swift.String]
+            do throws(Environment.Name.Error) {
+                environment = [
+                    try Environment.Name("POSTGRES_HOST"): "127.0.0.1",
+                    try Environment.Name("POSTGRES_PORT"): "\(port.value)",
+                    try Environment.Name("POSTGRES_USER"): "postgres",
+                    try Environment.Name("POSTGRES_DB"): check.database.name,
+                ]
+            } catch {
+                throw .untested("the database's own values are not valid: \(error)")
+            }
+            try test(with: environment, moved, machine)
+        }
+
+        private func test(with environment: [Environment.Name: Swift.String], _ moved: [Swift.String], _ machine: Machine) throws(Failure) {
+            do throws(Cause) { try machine.builder.test(environment: environment) } catch { throw .untested(Self.since(moved) + error.text) }
         }
     }
 #endif

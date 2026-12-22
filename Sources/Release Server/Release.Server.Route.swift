@@ -18,7 +18,7 @@
             switch self {
             case .pinned: "the pins of the last release, not resolved again"
             case .own(let identities): "the newest " + Release.Server.names(identities) + " over the pins of the last release"
-            case .all: "every package at its latest"
+            case .all: "every package at its latest, because main holds no pins yet"
             }
         }
     }
