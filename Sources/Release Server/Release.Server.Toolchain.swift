@@ -7,7 +7,7 @@
 
             public let bundle: IETF.RFC.`3986`.URI
 
-            public let checksum: NIST.FIPS.`180`.`4`.Digest
+            public let checksum: NIST.FIPS.`180-4`.Digest
 
             public let triple: LLVM.Triple
 
@@ -15,7 +15,7 @@
                 version: Version.Semantic,
                 sdk: Package.SDK.ID,
                 bundle: IETF.RFC.`3986`.URI,
-                checksum: NIST.FIPS.`180`.`4`.Digest,
+                checksum: NIST.FIPS.`180-4`.Digest,
                 triple: LLVM.Triple
             ) {
                 self.version = version
@@ -29,7 +29,7 @@
     extension Release.Server.Toolchain {
         public static var static644: Self {
             get throws(Release.Server.Cause) {
-                guard let checksum = NIST.FIPS.`180`.`4`.Digest(hex: "3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c") else {
+                guard let checksum = NIST.FIPS.`180-4`.Digest(hex: "3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c") else {
                     throw Release.Server.Cause("the SDK's checksum is no SHA-256 digest")
                 }
                 do {
