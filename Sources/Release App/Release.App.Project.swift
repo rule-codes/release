@@ -24,9 +24,9 @@
             var settings: [Swift.String: Swift.String] = [:]
             for line in text.split(separator: "\n") {
                 guard !line.hasPrefix("//"), let equals = line.firstIndex(of: "=") else { continue }
-                let key = Release.trimmed(Swift.String(line[..<equals]))
+                let key = Swift.String(line[..<equals].trimming(where: \.isWhitespace))
                 guard !key.isEmpty, !key.contains("["), !key.contains(" ") else { continue }
-                settings[key] = Release.trimmed(Swift.String(line[line.index(after: equals)...]))
+                settings[key] = Swift.String(line[line.index(after: equals)...].trimming(where: \.isWhitespace))
             }
             return settings
         }

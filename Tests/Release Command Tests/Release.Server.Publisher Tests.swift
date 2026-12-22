@@ -9,7 +9,7 @@
     @Suite
     struct `Release.Server.Publisher Tests` {
         static let token = "invented-token"
-        static let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+        static let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
 
         struct Repositories {
             let folder: Path::Path
@@ -18,7 +18,7 @@
             var bare: Path::Path { folder / ("remote/texts" as Path::Path) }
 
             init() throws {
-                let folder = try #require(Path::Path(checking: Release.trimmed(program.run(["mktemp", "-d"]).output)))
+                let folder = try #require(Path::Path(checking: Swift.String(program.run(["mktemp", "-d"]).output.trimming(where: \.isWhitespace))))
                 self.folder = folder
                 publication = .init(
                     repository: try IETF.RFC.`3986`.URI("file://\(folder)/remote/texts"),

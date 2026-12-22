@@ -40,7 +40,7 @@
             }
         }
 
-        static func update(package: Path::Path, swift: Path::Path, home: Path::Path, program: Release.Program, log: Log) {
+        static func update(package: Path::Path, swift: Path::Path, home: Path::Path, program: Process.Program, log: Log) {
             guard Environment.read(updated) == nil else { return }
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now
@@ -57,7 +57,7 @@
             }
             let tools = Release.Server.Builder.environment(home: home)
             let caching = ["--cache-path", (home / Self.cache).string]
-            func renew(_ only: [Swift.String]) -> Release.Program.Output {
+            func renew(_ only: [Swift.String]) -> Process.Output {
                 Release.Server.Builder.update(
                     only: only,
                     caching: caching,
@@ -82,7 +82,7 @@
             guard let executable = CommandLine.arguments.first.flatMap({ Path::Path(checking: $0) }), let product = executable.lastComponent else {
                 end(1, "error: the release command does not know its own program", log)
             }
-            func build() -> Release.Program.Output { program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)"], in: package) }
+            func build() -> Process.Output { program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)"], in: package) }
             let built = Self.built(
                 build,
                 renew: { _ = renew([]) },
@@ -97,7 +97,7 @@
                 log(took("own update, which failed,"))
                 return
             }
-            let shown = Release.trimmed(program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)", "--show-bin-path"], in: package).output)
+            let shown = Swift.String(program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)", "--show-bin-path"], in: package).output.trimming(where: \.isWhitespace))
             guard let bin = Path::Path(checking: shown) else {
                 end(1, "error: swift build names no folder of the rebuilt release command:\n\(shown)", log)
             }
@@ -106,17 +106,17 @@
             let ran = program.run(
                 ["\(updated)=1"] + continued + [Self.rebuilt(executable, in: bin).string] + CommandLine.arguments.dropFirst(),
                 in: package,
-                streams: .inherited
+                streams: .inherit
             )
             Process.Exit.normal(Self.code(ran.status))
         }
 
         package static func built(
-            _ build: () -> Release.Program.Output,
+            _ build: () -> Process.Output,
             renew: () -> Void,
             restore: () -> Void,
             say: (Swift.String) -> Void
-        ) -> Release.Program.Output {
+        ) -> Process.Output {
             var built = build()
             if !built.succeeded, !built.signaled {
                 say("the release command did not build with only rule-codes/release moved, so every package it uses moves:\n\(Release.Server.Builder.tail(built))")

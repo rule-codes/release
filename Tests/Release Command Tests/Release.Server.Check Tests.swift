@@ -61,7 +61,7 @@
             """#
 
         static var image: OCI.Distribution.Reference { get throws { try .init("release-check-fixture:test") } }
-        let program = Release.Program(running: .spawn, path: Release.Server.Command.path(existing: Environment.read("PATH"), home: "/home"))
+        let program = Process.Program(running: .spawn, path: Release.Server.Command.path(existing: Environment.read("PATH"), home: "/home"))
         var machine: Release.Server.Machine {
             get throws {
                 try Release.Server.Command.machine(

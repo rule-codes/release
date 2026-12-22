@@ -139,7 +139,7 @@
             switch stage {
             case .preparing:
                 let released = machine.text(appcast)?.contains("<item>") ?? false
-                let written = !Release.trimmed(notes ?? "").isEmpty
+                let written = !(notes ?? "").allSatisfy(\.isWhitespace)
                 gates.append(
                     .init(name: "release notes", failure: released && !written ? "a release after the first needs notes, which updaters read" : nil)
                 )
@@ -249,7 +249,7 @@
         public func add(command bundle: Path::Path) throws(Release.App.Failure) {
             machine.log("adding the command \(direct.command)")
             try machine.execute(["swift", "build", "-c", "release", "--product", direct.command], in: repository)
-            let products = Release.trimmed(try machine.execute(["swift", "build", "-c", "release", "--show-bin-path"], in: repository))
+            let products = Swift.String(try machine.execute(["swift", "build", "-c", "release", "--show-bin-path"], in: repository).trimming(where: \.isWhitespace))
             guard let identity = signing.identities(team: app.team).first(where: { $0.name == signing.read(bundle)?.authority }) else {
                 throw .init("the exported app has no signing identity")
             }
@@ -315,7 +315,7 @@
             let source = feed.upgrade(installed: previous.build, offered: [build.number] + feed.builds(in: offered, except: build.version))
             try machine.write(source, to: tests / ("Upgrade Path Tests.swift" as Path::Path))
             let result = machine.run(["swift", "test", "--filter", "Upgrade Path Tests"], in: code)
-            guard result.succeeded else { throw .init("\(app.name) \(previous.version) would not be offered build \(build.number):\n\(result.tail())") }
+            guard result.succeeded else { throw .init("\(app.name) \(previous.version) would not be offered build \(build.number):\n\(result.tail)") }
         }
 
         func buildSite() throws(Release.App.Failure) {

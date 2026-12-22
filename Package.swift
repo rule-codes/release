@@ -71,6 +71,7 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/oci-image", branch: "main"),
         .package(url: "https://github.com/rule-codes/package", branch: "main"),
         .package(url: "https://github.com/rule-codes/package-manager", branch: "main"),
+        .package(url: "https://github.com/rule-codes/standard-library-extensions", branch: "main"),
         .package(url: "https://github.com/rule-codes/tagged", branch: "main"),
         .package(url: "https://github.com/rule-codes/version", branch: "main"),
         .package(url: "https://github.com/rule-codes/licensing", branch: "main"),
@@ -81,12 +82,7 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "Release",
-            dependencies: [
-                .product(name: "Path", package: "path"),
-                .product(name: "Process", package: "process"),
-                .product(name: "Process Interface", package: "process"),
-            ]
+            name: "Release"
         ),
         .target(
             name: "Release Server",
@@ -111,6 +107,9 @@ let package = Package(
                 .product(name: "Package Manager", package: "package-manager"),
                 .product(name: "Package Manager Model", package: "package-manager"),
                 .product(name: "Path", package: "path"),
+                .product(name: "Process", package: "process"),
+                .product(name: "Process Interface", package: "process"),
+                .product(name: "Standard Library Extensions", package: "standard-library-extensions"),
                 .product(name: "Tagged", package: "tagged"),
                 .product(name: "Version", package: "version"),
             ]
@@ -184,6 +183,7 @@ let package = Package(
                 .product(name: "Plist", package: "plist", condition: .when(traits: ["App"])),
                 .product(name: "Process", package: "process", condition: .when(traits: ["App"])),
                 .product(name: "Process Interface", package: "process", condition: .when(traits: ["App"])),
+                .product(name: "Standard Library Extensions", package: "standard-library-extensions", condition: .when(traits: ["App"])),
                 .product(name: "Time", package: "time", condition: .when(traits: ["App"])),
                 .product(name: "Version", package: "version", condition: .when(traits: ["App"])),
             ]

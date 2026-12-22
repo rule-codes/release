@@ -123,7 +123,7 @@
                 asks += .one
             }
             guard answer.status?.code == request.status.code else {
-                let body = Release.trimmed(answer.body.isEmpty ? answer.failure : answer.body)
+                let body = Swift.String((answer.body.isEmpty ? answer.failure : answer.body).trimming(where: \.isWhitespace))
                 return "\(question.address) (\(request.name)) answers \(answer.code), not \(request.status.code), after \(asks) asks" + (body.isEmpty ? "" : ": \(body.prefix(200))")
             }
             machine.log("\(question.address) (\(request.name)) answers \(answer.code)")

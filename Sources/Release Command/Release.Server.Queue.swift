@@ -8,7 +8,7 @@
     extension Release.Server.Queue {
         static func files(
             _ folder: Path::Path,
-            program: Release.Program,
+            program: Process.Program,
             reading: File.System.Reading = .system,
             writing: File.System.Writing = .system
         ) -> Self {
@@ -42,7 +42,7 @@
                         do {
                             holder = Swift.String(decoding: try reading.bytes(at: path).map(\.bitPattern), as: UTF8.self)
                         } catch {}
-                        let id = Int32(Release.trimmed(holder)).map { Kernel.Process.ID($0) }
+                        let id = Int32(Swift.String(holder.trimming(where: \.isWhitespace))).map { Kernel.Process.ID($0) }
                         if let id, !Kernel.Process.Kill.exists(id) {
                             do { try writing.delete(at: path, contents: .kept) } catch {}
                             return nil

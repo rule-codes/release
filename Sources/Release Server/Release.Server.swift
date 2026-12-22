@@ -191,7 +191,7 @@
             do throws(Cause) {
                 var texts: [Git.Path: Swift.String] = [:]
                 for file in publication.files { texts[file.path] = try printed(file.arguments, by: image, machine) }
-                let subject = Release.trimmed(try printed(publication.subject, by: image, machine))
+                let subject = Swift.String(try printed(publication.subject, by: image, machine).trimming(where: \.isWhitespace))
                 guard !subject.contains(where: \.isNewline) else { throw .init("the subject is more than one line:\n\(subject)") }
                 switch try machine.publisher.publish(texts, subject: subject, to: publication) {
                 case .committed(let commit): machine.log("published \(texts.count) files to \(repository) as \(Self.abbreviated(commit)): \(subject)")
@@ -208,7 +208,7 @@
 
         private func printed(_ arguments: [Swift.String], by image: OCI.Distribution.Reference, _ machine: Machine) throws(Cause) -> Swift.String {
             let text = try machine.engine.run(product, arguments, in: image, platform: platform)
-            guard !Release.trimmed(text).isEmpty else { throw .init("\(product.underlying) \(arguments.joined(separator: " ")) printed nothing") }
+            guard !text.allSatisfy(\.isWhitespace) else { throw .init("\(product.underlying) \(arguments.joined(separator: " ")) printed nothing") }
             return text
         }
     }

@@ -2,14 +2,14 @@
     package import Release_Server
 
     extension Release.Server.Registry {
-        package static func docker(_ server: Release.Server, package: Path::Path, program: Release.Program) -> Self {
+        package static func docker(_ server: Release.Server, package: Path::Path, program: Process.Program) -> Self {
             Self(
                 kept: { input in
                     let listed = program.run([
                         "docker", "images", "--filter", "label=\(Release.Server.Docker.label)=\(input.tree)", "--format", "{{.Repository}}:{{.Tag}}", "\(server.image)",
                     ])
                     return listed.output.split(separator: "\n").lazy
-                        .map { Release.trimmed(Swift.String($0)) }
+                        .map { Swift.String($0.trimming(where: \.isWhitespace)) }
                         .compactMap(OCI.Distribution.Reference.init(rawValue:))
                         .first
                 },
@@ -27,7 +27,7 @@
                     let pushed = program.run(["docker", "push", "--quiet", "\(input.tag)"])
                     guard pushed.succeeded else { throw pushed.cause }
                     let inspected = program.run(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", "\(input.tag)"])
-                    let named = OCI.Distribution.Reference(rawValue: Release.trimmed(inspected.output))
+                    let named = OCI.Distribution.Reference(rawValue: Swift.String(inspected.output.trimming(where: \.isWhitespace)))
                     guard let named, named.digest != nil else { throw .init("Docker names no digest for \(input.tag) after its push:\n\(inspected.said)") }
                     return named
                 },
@@ -50,7 +50,7 @@
                         let listed = program.run(["docker", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", name])
                         guard listed.succeeded else { return nil }
                         return listed.output.split(separator: "\n").lazy
-                            .map { Release.trimmed(Swift.String($0)) }
+                            .map { Swift.String($0.trimming(where: \.isWhitespace)) }
                             .compactMap(OCI.Distribution.Reference.init(rawValue:))
                             .first { $0.digest != nil }
                     }

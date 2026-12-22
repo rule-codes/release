@@ -15,7 +15,7 @@
             var table: Table?
             var list: [Swift.String]?
             for (index, raw) in toml.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-                let line = Release.trimmed(Swift.String(raw))
+                let line = Swift.String(raw.trimming(where: \.isWhitespace))
                 let refused = Unreadable("claims.toml line \(index + 1) is not understood: \(line)")
                 if line.isEmpty || line.hasPrefix("#") { continue }
                 if var open = list {
@@ -36,8 +36,8 @@
                     continue
                 }
                 guard table != nil, let equals = line.firstIndex(of: "=") else { throw refused }
-                let key = Release.trimmed(Swift.String(line[..<equals]))
-                let value = Release.trimmed(Swift.String(line[line.index(after: equals)...]))
+                let key = Swift.String(line[..<equals].trimming(where: \.isWhitespace))
+                let value = Swift.String(line[line.index(after: equals)...].trimming(where: \.isWhitespace))
                 switch key {
                 case "id":
                     guard let string = Self.string(value), table?.id == nil else { throw refused }

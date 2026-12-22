@@ -58,7 +58,7 @@
         package static func clever(
             _ application: Clever,
             folder: Path::Path,
-            program: Release.Program,
+            program: Process.Program,
             write: @escaping @Sendable (_ text: Swift.String, _ path: Path::Path) throws(Release.Server.Cause) -> Void,
             read: @escaping @Sendable (_ path: Path::Path) -> Swift.String?
         ) -> Self {
@@ -86,7 +86,7 @@
                         let committed = program.run(git + ["commit", "--quiet", "--message", "Deploy \(input.image)"])
                         guard committed.succeeded else { throw committed.cause }
                     }
-                    let head = Release.trimmed(program.run(git + ["rev-parse", "HEAD"]).output)
+                    let head = Swift.String(program.run(git + ["rev-parse", "HEAD"]).output.trimming(where: \.isWhitespace))
                     guard let commit = Git.Object.ID(rawValue: head) else { throw .init("the deploy repository \(folder) has no commit") }
                     let deployed = program.run(
                         ["clever", "deploy", "--force", "--quiet", "--exit-on", "deploy-start", "--same-commit-policy", "rebuild"],

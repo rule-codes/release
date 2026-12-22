@@ -130,7 +130,7 @@
 
         static func cause(_ error: Git.Client.Error) -> Release.Server.Cause {
             guard case .command(let arguments, let termination, let stdout, let stderr) = error else { return .init("\(error)") }
-            let output = Release.Program.Output(status: termination, output: Swift.String(decoding: stdout, as: UTF8.self), error: Swift.String(decoding: stderr, as: UTF8.self))
+            let output = Process.Output(status: termination, stdout: stdout, stderr: stderr)
             return .init("git \(arguments.joined(separator: " ")):\n\(output.cause.text)")
         }
     }

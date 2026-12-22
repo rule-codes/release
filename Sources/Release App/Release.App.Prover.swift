@@ -36,16 +36,16 @@
             do throws(Release.App.Claims.Unreadable) {
                 guard let text else { throw .init("\(app.claims) could not be read") }
                 let claims = try Release.App.Claims(toml: text)
-                guard !Release.trimmed(events).isEmpty else { throw .init("swift test reported no tests: \(run.exit) \(run.error)") }
+                guard !events.allSatisfy(\.isWhitespace) else { throw .init("swift test reported no tests: \(run.exit) \(run.error)") }
                 return .init(
                     succeeded: run.succeeded,
-                    said: run.tail(),
+                    said: run.tail,
                     proven: Cardinal(UInt(claims.list.count)),
                     failures: claims.failures(events: events),
                     limits: claims.list.compactMap { claim in claim.limit.map { "\(claim.id): \($0)" } }
                 )
             } catch {
-                return .init(succeeded: run.succeeded, said: run.tail(), proven: .zero, failures: [error.description], limits: [])
+                return .init(succeeded: run.succeeded, said: run.tail, proven: .zero, failures: [error.description], limits: [])
             }
         }
     }

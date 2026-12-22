@@ -13,7 +13,10 @@
     @_exported public import Package
     @_exported public import Package_Manager_Model
     @_exported public import Path
+    @_exported public import Process
+    @_exported public import Process_Interface
     @_exported public import Release
+    @_exported public import Standard_Library_Extensions
     @_exported public import Tagged
     @_exported public import Version
 #endif

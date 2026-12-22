@@ -88,7 +88,7 @@
         func `the host's deployments are read by the application's id, from no folder`() throws {
             // SAFETY: a Mutex, not an actor: it guards only short appends and reads of this record, none across an await; no atomic holds a collection.
             let seen = Mutex<[Process.Spawn.Configuration]>([])
-            let program = Release.Program(
+            let program = Process.Program(
                 running: .init { input throws(Process.Error) in
                     seen.withLock { $0.append(input.configuration) }
                     return Process.Output(status: .exited(code: 0), stdout: Swift.Array("[]".utf8), stderr: [])
@@ -112,7 +112,7 @@
         func `an image prints in a container of its own, by its program alone, without a network`() throws {
             // SAFETY: a Mutex, not an actor: it guards only short appends and reads of this record, none across an await; no atomic holds a collection.
             let seen = Mutex<[[Swift.String]]>([])
-            let program = Release.Program(
+            let program = Process.Program(
                 running: .init { input throws(Process.Error) in
                     seen.withLock { $0.append(input.configuration.arguments) }
                     return Process.Output(status: .exited(code: 0), stdout: Swift.Array("# Terms\n".utf8), stderr: Swift.Array("a warning".utf8))
@@ -153,15 +153,15 @@
             #expect(!Release.Server.Command.current(built: nil, head: a))
         }
 
-        static func output(_ code: Int32, _ error: Swift.String = "") -> Release.Program.Output {
-            .init(status: .exited(code: code), output: "", error: error)
+        static func output(_ code: Int32, _ error: Swift.String = "") -> Process.Output {
+            .init(status: .exited(code: code), stdout: [], stderr: Swift.Array(error.utf8))
         }
 
         static func updating(
-            _ outputs: [Release.Program.Output],
+            _ outputs: [Process.Output],
             only: [Swift.String] = [],
             fetched: Swift.Bool = false
-        ) -> (output: Release.Program.Output, runs: [[Swift.String]], removed: [Swift.String], waited: [Int]) {
+        ) -> (output: Process.Output, runs: [[Swift.String]], removed: [Swift.String], waited: [Int]) {
             var left = outputs
             var runs: [[Swift.String]] = []
             var removed: [Swift.String] = []
@@ -195,7 +195,7 @@
 
         @Test(arguments: [true, false])
         func `an update that a signal ends is not tried again`(_ fetched: Swift.Bool) {
-            let ended = Release.Program.Output(status: .signaled(signal: 15), output: "", error: "")
+            let ended = Process.Output(status: .signaled(signal: 15))
             let result = Self.updating([ended, Self.output(0)], fetched: fetched)
             #expect(result.runs.count == 1)
             #expect(result.removed.isEmpty)
@@ -203,8 +203,8 @@
 
         @Test
         func `the resources of the targets are copied under both names a build gives them, and nothing else`() throws {
-            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
-            let folder = Release.trimmed(program.run(["mktemp", "-d"]).output)
+            let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let folder = Swift.String(program.run(["mktemp", "-d"]).output.trimming(where: \.isWhitespace))
             defer { _ = program.run(["rm", "-r", folder]) }
             #expect(program.run(["mkdir", "-p", "\(folder)/bin/a.resources", "\(folder)/bin/b.bundle/texts", "\(folder)/bin/c.build", "\(folder)/to"]).succeeded)
             let copied = program.run(Release.Server.Builder.copying(from: try .init(validating: "\(folder)/bin"), to: try .init(validating: "\(folder)/to")))
@@ -278,9 +278,9 @@
 
         @Test
         func `of two who move one ticket from the same phase, one does`() throws {
-            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
             let made = program.run(["mktemp", "-d"])
-            let folder = try #require(Path::Path(checking: Release.trimmed(made.output)))
+            let folder = try #require(Path::Path(checking: Swift.String(made.output.trimming(where: \.isWhitespace))))
             defer { _ = program.run(["rm", "-r", folder.string]) }
             let queue = Release.Server.Queue.files(folder, program: program)
             let ticket = try #require(queue.take())
@@ -298,8 +298,8 @@
 
         @Test
         func `pins made on an older main are put on the newer one, which keeps its own changes`() throws {
-            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
-            let folder = try #require(Path::Path(checking: Release.trimmed(program.run(["mktemp", "-d"]).output)))
+            let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let folder = try #require(Path::Path(checking: Swift.String(program.run(["mktemp", "-d"]).output.trimming(where: \.isWhitespace))))
             defer { _ = program.run(["rm", "-r", folder.string]) }
             func shell(_ script: Swift.String) throws {
                 let ran = program.run(["sh", "-ec", script], in: folder)
@@ -349,8 +349,8 @@
 
         @Test
         func `a clone of another repository is replaced by a fresh one, and a clone of this one is kept`() throws {
-            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
-            let folder = try #require(Path::Path(checking: Release.trimmed(program.run(["mktemp", "-d"]).output)))
+            let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let folder = try #require(Path::Path(checking: Swift.String(program.run(["mktemp", "-d"]).output.trimming(where: \.isWhitespace))))
             defer { _ = program.run(["rm", "-rf", folder.string]) }
             let made = program.run(
                 [
@@ -404,7 +404,7 @@
 
         @Test
         func `a program runs in a folder with the search path and its output is kept`() {
-            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
             let ran = program.run(["sh", "-c", "pwd; echo \"$PATH\"; echo said >&2; exit 3"], in: "/tmp")
             #expect(ran.status == .exited(code: 3))
             #expect(ran.output.contains("/tmp"))
@@ -444,7 +444,7 @@
         func `a release command that does not build after its update gets its pins back and says that it goes on`() {
             var events: [Swift.String] = []
             var said = ""
-            let broken = Release.Program.Output(status: .exited(code: 1), output: "", error: "error: no member")
+            let broken = Process.Output(status: .exited(code: 1), stderr: Swift.Array("error: no member".utf8))
             let built = Release.Server.Command.built(
                 {
                     events.append("build")

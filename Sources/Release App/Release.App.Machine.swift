@@ -6,7 +6,7 @@
 
     extension Release.App {
         public struct Machine: Sendable {
-            let program: Release.Program
+            let program: Process.Program
 
             public let reading: File.System.Reading
 
@@ -50,14 +50,14 @@
     }
 
     extension Release.App.Machine {
-        func run(_ arguments: [Swift.String], in directory: Path::Path? = nil) -> Release.Program.Output {
+        func run(_ arguments: [Swift.String], in directory: Path::Path? = nil) -> Process.Output {
             program.run(arguments, in: directory)
         }
 
         @discardableResult
         func execute(_ arguments: [Swift.String], in directory: Path::Path? = nil) throws(Release.App.Failure) -> Swift.String {
             let result = program.run(arguments, in: directory)
-            guard result.succeeded else { throw .init("\(arguments.joined(separator: " ")) ended with \(result.exit)\n\(result.tail())") }
+            guard result.succeeded else { throw .init("\(arguments.joined(separator: " ")) ended with \(result.exit)\n\(result.tail)") }
             return result.output
         }
 

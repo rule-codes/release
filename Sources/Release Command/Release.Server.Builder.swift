@@ -12,7 +12,7 @@
             home: Path::Path,
             swift: Path::Path,
             cache: Path::Path,
-            program: Release.Program,
+            program: Process.Program,
             log: @escaping @Sendable (Swift.String) -> Void = { _ in },
             writing: File.System.Writing = .system
         ) -> Self {
@@ -20,7 +20,7 @@
             let toolchain = server.toolchain
             let release = Self.release(toolchain)
             let caching = ["--cache-path", cache.string]
-            @Sendable func run(_ arguments: [Swift.String]) -> Release.Program.Output { program.run(fixed + [swift.string] + arguments, in: package) }
+            @Sendable func run(_ arguments: [Swift.String]) -> Process.Output { program.run(fixed + [swift.string] + arguments, in: package) }
             @Sendable func remove(_ relative: Path::Path) {
                 do {
                     try writing.delete(at: package / relative, contents: .deleted)
@@ -56,7 +56,7 @@
                     }
                     let built = run(release + caching + ["--product", server.product.underlying, "--force-resolved-versions"])
                     guard built.succeeded else { throw .init(Self.tail(built)) }
-                    let shown = Release.trimmed(run(release + caching + ["--show-bin-path"]).output)
+                    let shown = Swift.String(run(release + caching + ["--show-bin-path"]).output.trimming(where: \.isWhitespace))
                     guard let bin = Path::Path(checking: shown) else { throw .init("swift build names no folder of its products:\n\(shown)") }
                     let configured = run(["sdk", "configure", "--show-configuration", "\(toolchain.sdk)", "\(toolchain.triple)"])
                     guard let root = Self.root(configured.output) else { throw .init("the SDK \(toolchain.sdk) names no root:\n\(configured.said)") }
@@ -121,11 +121,11 @@
             only: [Swift.String],
             caching: [Swift.String],
             fetch: ([Swift.String]) -> Swift.Bool,
-            run: ([Swift.String]) -> Release.Program.Output,
+            run: ([Swift.String]) -> Process.Output,
             remove: (Path::Path) -> Void,
             wait: (Swift.Int) -> Void = { _ in },
             say: (Swift.String) -> Void = { _ in }
-        ) -> Release.Program.Output {
+        ) -> Process.Output {
             if fetch(only) {
                 let output = run(["package"] + caching + ["--skip-update", "update"] + only)
                 if output.succeeded || output.signaled { return output }
@@ -146,7 +146,7 @@
             return run(arguments)
         }
 
-        package static func network(_ output: Release.Program.Output) -> Swift.Bool {
+        package static func network(_ output: Process.Output) -> Swift.Bool {
             let said = (output.error + "\n" + output.output).lowercased()
             return Self.faults.contains { said.contains($0) }
         }
@@ -160,7 +160,7 @@
         static func root(_ configuration: Swift.String) -> Path::Path? {
             let prefix = "sdkRootPath: "
             return configuration.split(separator: "\n").first { $0.hasPrefix(prefix) }
-                .flatMap { Path::Path(checking: Release.trimmed(Swift.String($0.dropFirst(prefix.count)))) }
+                .flatMap { Path::Path(checking: Swift.String($0.dropFirst(prefix.count).trimming(where: \.isWhitespace))) }
         }
 
         static func objcopy(beside swift: Path::Path) -> Path::Path {
@@ -172,13 +172,13 @@
             ["build", "-c", "release", "--swift-sdk", "\(toolchain.sdk)", "--triple", "\(toolchain.triple)"]
         }
 
-        package static func tail(_ output: Release.Program.Output) -> Swift.String {
+        package static func tail(_ output: Process.Output) -> Swift.String {
             let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n")).map { plain($0) }
             var seen: Swift.Set<Swift.String> = []
             let errors = lines.filter { ($0.contains("error:") || $0.contains(" recorded an issue ")) && !Self.echoes.contains($0) && seen.insert($0).inserted }
             let named = errors.filter { !$0.contains("failed with a nonzero exit code") }
             let last = lines.suffix(20).filter { !seen.contains($0) && !Self.echoes.contains($0) }
-            let status = output.killed ? "\(output.exit): the process was killed, most often because it ran out of memory" : output.exit
+            let status = output.status == .signaled(signal: 9) ? "\(output.exit): the process was killed, most often because it ran out of memory" : output.exit
             return (last + [status] + (named.isEmpty ? errors : named).prefix(40)).joined(separator: "\n")
         }
 

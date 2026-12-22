@@ -141,7 +141,7 @@
         }
 
         private func log(of container: Release.Server.Engine.Name, _ machine: Release.Server.Machine) -> Swift.String {
-            let lines = Release.trimmed(machine.engine.log(of: container, lines: Self.lines))
+            let lines = Swift.String(machine.engine.log(of: container, lines: Self.lines).trimming(where: \.isWhitespace))
             return lines.isEmpty ? "the server wrote nothing" : "the server's last lines:\n\(lines)"
         }
 

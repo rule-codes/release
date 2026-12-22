@@ -31,7 +31,7 @@
                 func texts(_ pattern: Regex<Substring>) -> [Swift.String] {
                     found.filter { $0.lowercased().wholeMatch(of: pattern) != nil }.compactMap { file in
                         Path::Path(checking: "\(checkout.string)/\(file)").flatMap(machine.text).map {
-                            Release.trimmed($0.replacing("\r\n", with: "\n"))
+                            Swift.String($0.replacing("\r\n", with: "\n").trimming(where: \.isWhitespace))
                         }
                     }
                 }

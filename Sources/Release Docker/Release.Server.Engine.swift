@@ -2,7 +2,7 @@
     package import Release_Server
 
     extension Release.Server.Engine {
-        package static func docker(_ program: Release.Program) -> Self {
+        package static func docker(_ program: Process.Program) -> Self {
             Self(
                 network: { input throws(Release.Server.Cause) in
                     let made = program.run(["docker", "network", "create", "\(input.name)"])
@@ -35,13 +35,13 @@
                     guard published.succeeded else { return nil }
                     guard let line = published.output.split(separator: "\n").first else { return nil }
                     do {
-                        return try IETF.RFC.`3986`.URI.Authority(Release.trimmed(Swift.String(line)))
+                        return try IETF.RFC.`3986`.URI.Authority(Swift.String(line.trimming(where: \.isWhitespace)))
                     } catch {
                         return nil
                     }
                 },
                 state: { input in
-                    let running = Release.trimmed(program.run(["docker", "inspect", "--format", "{{.State.Running}}", "\(input.container)"]).output)
+                    let running = Swift.String(program.run(["docker", "inspect", "--format", "{{.State.Running}}", "\(input.container)"]).output.trimming(where: \.isWhitespace))
                     return running == "true" ? .running : .stopped
                 },
                 log: { input in
