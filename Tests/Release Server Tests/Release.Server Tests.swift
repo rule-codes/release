@@ -47,6 +47,9 @@
             var events: [String] = []
             var heads: [String: Git.Object.ID] = [:]
             var live: [String: Release.Server.Answer] = [:]
+            var printed: [String: String] = ["legal terms.md": "# Terms\n", "legal version": "Version of 1 May 2026\n"]
+            var publications: [(texts: [Git.Path: String], subject: String)] = []
+            var published: Result<Release.Server.Published, Release.Server.Cause> = .success(.committed(World.id("a1")))
         }
 
         // SAFETY: a Mutex, not an actor: these fields change together in one step with no await inside; no atomic holds them.
@@ -165,6 +168,10 @@
                         guard input.arguments.first == "psql" else { return "" }
                         return self.state.withLock { state in state.migrations.isEmpty ? "" : state.migrations.removeFirst() }
                     },
+                    run: { input throws(Release.Server.Cause) in
+                        guard let text = self.read({ $0.printed[input.arguments.joined(separator: " ")] }) else { throw .init("no such argument") }
+                        return text
+                    },
                     address: { _ in
                         do { return try IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") } catch { return nil }
                     },
@@ -205,6 +212,11 @@
                         }
                     }
                 ),
+                publisher: .init { input throws(Release.Server.Cause) in
+                    self.note("publish")
+                    self.state.withLock { $0.publications.append((input.texts, input.subject)) }
+                    return try self.read(\.published).get()
+                },
                 queue: .init(
                     take: { _ in 2 },
                     others: { _ in self.read(\.others) },
@@ -278,6 +290,26 @@
             Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, live: live)
         }
 
+        static var published: Release.Server {
+            get throws {
+                let example = try example
+                return Release.Server(
+                    product: example.product,
+                    repository: example.repository,
+                    image: example.image,
+                    health: example.health,
+                    toolchain: example.toolchain,
+                    platform: example.platform,
+                    publication: .init(
+                        repository: try IETF.RFC.`3986`.URI("https://github.com/owner/texts"),
+                        files: [.init(path: "terms.md", arguments: ["legal", "terms.md"])],
+                        subject: ["legal", "version"],
+                        token: .init(service: "texts-release", account: "texts")
+                    )
+                )
+            }
+        }
+
         static var probed: Release.Server {
             get throws {
                 try example.with(live: [
@@ -333,6 +365,50 @@
             #expect(world.read(\.settled) == ["\(World.image("dd")) -> \(World.image(c1))"])
             #expect(world.read(\.given) == [2])
             #expect(world.read(\.asked) == [World.uri("https://product.example/health")])
+        }
+
+        @Test
+        func `a healthy release publishes what the released image prints, and one that names nothing publishes nothing`() async throws {
+            let world = World()
+            _ = try await Release.Server.published.run(world.machine)
+            #expect(world.read(\.events).suffix(3) == ["deploy", "record", "publish"])
+            #expect(world.read { $0.publications.map(\.texts) } == [["terms.md": "# Terms\n"]])
+            #expect(world.read { $0.publications.map(\.subject) } == ["Version of 1 May 2026"])
+            #expect(world.logged.contains("published 1 files to https://github.com/owner/texts as a100000: Version of 1 May 2026"))
+            let silent = World()
+            _ = try await Release.Server.example.run(silent.machine)
+            #expect(silent.read { $0.publications.isEmpty })
+        }
+
+        @Test
+        func `a publication that fails is logged and the release stands`() async throws {
+            let worlds = [
+                World { $0.published = .failure(.init("the push was refused")) },
+                World { $0.printed["legal terms.md"] = nil },
+                World { $0.printed["legal terms.md"] = "\n" },
+            ]
+            for world in worlds {
+                let outcome = try await Release.Server.published.run(world.machine)
+                #expect(outcome.pins == .recorded)
+                #expect(world.logged.contains("the files were not published to https://github.com/owner/texts; the release stands:"))
+                #expect(world.read(\.handovers) == [World.image(c1)])
+            }
+        }
+
+        @Test
+        func `a missing token is one line, and the release goes on`() async throws {
+            let world = World { $0.published = .success(.tokenless) }
+            let outcome = try await Release.Server.published.run(world.machine)
+            #expect(outcome.pins == .recorded)
+            #expect(world.read(\.log).last == "nothing was published to https://github.com/owner/texts: the login keychain holds no item of service texts-release, account texts")
+        }
+
+        @Test
+        func `a release that is not healthy publishes nothing`() async throws {
+            let world = World { $0.health = Array(repeating: 503, count: 20) + [200] }
+            let server = try Release.Server.published
+            await #expect(throws: Release.Server.Failure.self) { try await server.run(world.machine) }
+            #expect(world.read { $0.publications.isEmpty })
         }
 
         @Test

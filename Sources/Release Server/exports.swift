@@ -6,6 +6,7 @@
     @_exported public import IETF_RFC_3986
     @_exported public import IETF_RFC_9110
     @_exported public import ISO_9075
+    @_exported public import Keychain
     @_exported public import LLVM_Triple
     @_exported public import OCI_Distribution
     @_exported public import OCI_Image

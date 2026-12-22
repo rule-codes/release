@@ -55,6 +55,7 @@
                             return ""
                         }
                     },
+                    run: { _ in "" },
                     address: { _ in
                         guard self.read(\.published) else { return nil }
                         do { return try IETF.RFC.`3986`.URI.Authority("127.0.0.1:49000") } catch { return nil }
@@ -77,6 +78,7 @@
                     }
                 },
                 host: base.host,
+                publisher: base.publisher,
                 queue: base.queue,
                 pause: base.pause,
                 log: { line in self.state.withLock { $0.log.append(line) } }

@@ -5,6 +5,7 @@
     import Process_Interface
     import Release_Clever
     @testable import Release_Command
+    import Release_Docker
     import Synchronization
     import Testing
     @testable import Release_Server
@@ -101,6 +102,28 @@
             let configuration = try #require(seen.withLock { $0.first })
             #expect(configuration.directory == nil)
             #expect(configuration.arguments.suffix(5) == ["activity", "--app", "app_1", "--format", "json"])
+        }
+
+        @Test
+        func `an image prints in a container of its own, by its program alone, without a network`() throws {
+            // SAFETY: a Mutex, not an actor: it guards only short appends and reads of this record, none across an await; no atomic holds a collection.
+            let seen = Mutex<[[Swift.String]]>([])
+            let program = Release.Program(
+                running: .init { input throws(Process.Error) in
+                    seen.withLock { $0.append(input.configuration.arguments) }
+                    return Process.Output(status: .exited(code: 0), stdout: Swift.Array("# Terms\n".utf8), stderr: Swift.Array("a warning".utf8))
+                },
+                path: ["/usr/bin"]
+            )
+            let image = try OCI.Distribution.Reference("ghcr.io/owner/product:new")
+            let text = try Release.Server.Engine.docker(program).run("product", ["legal", "terms.md"], in: image, platform: .init("linux/amd64"))
+            #expect(text == "# Terms\n")
+            let arguments = try #require(seen.withLock { $0.first })
+            #expect(
+                arguments.dropFirst() == [
+                    "docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64", "--entrypoint", "product", "ghcr.io/owner/product:new", "legal", "terms.md",
+                ]
+            )
         }
 
         @Test

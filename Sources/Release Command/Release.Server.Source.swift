@@ -12,17 +12,7 @@
                 prepare: { _ throws(Release.Server.Cause) in
                     let main = try Self.main()
                     do throws(Git.Client.Error) {
-                        var cloned = false
-                        do { cloned = try client.repository(at: root) } catch {}
-                        if !cloned {
-                            try client.clone(remote, to: root)
-                        }
-                        try client.fetch("origin", ref: main.branch, into: main.tracking, at: root)
-                        let discarded = try client.status(at: root).compactMap { Path::Path(checking: Swift.String(decoding: $0.path, as: UTF8.self)) }
-                        try client.discard(at: root)
-                        let head = try client.head(main.tracking, at: root)
-                        try client.checkout(detached: head, at: root)
-                        return .init(head: head, discarded: discarded)
+                        return try Self.exact(remote, main, at: root, client)
                     } catch {
                         throw Self.cause(error)
                     }
@@ -75,14 +65,39 @@
             )
         }
 
-        static func main() throws(Release.Server.Cause) -> (branch: Git.Ref.Name, tracking: Git.Ref.Name) {
+        static func exact(
+            _ remote: Swift.String,
+            _ refs: (branch: Git.Ref.Name, tracking: Git.Ref.Name),
+            at root: Path::Path,
+            _ client: Git.Client
+        ) throws(Git.Client.Error) -> Release.Server.Checkout {
+            var cloned = false
+            do { cloned = try client.repository(at: root) } catch {}
+            if !cloned {
+                try client.clone(remote, to: root)
+            }
+            try client.fetch("origin", ref: refs.branch, into: refs.tracking, at: root)
+            let discarded = try client.status(at: root).compactMap { Path::Path(checking: Swift.String(decoding: $0.path, as: UTF8.self)) }
+            try client.discard(at: root)
+            let head = try client.head(refs.tracking, at: root)
+            try client.checkout(detached: head, at: root)
+            return .init(head: head, discarded: discarded)
+        }
+
+        static func main() throws(Release.Server.Cause) -> (branch: Git.Ref.Name, tracking: Git.Ref.Name) { try refs("main") }
+
+        static func refs(_ branch: Git.Branch) throws(Release.Server.Cause) -> (branch: Git.Ref.Name, tracking: Git.Ref.Name) {
             do throws(Git.Ref.Name.Error) {
-                return (try .branch("main"), try .remote("origin", branch: "main"))
+                return (try .branch(branch), try .remote("origin", branch: branch))
             } catch {
-                throw .init("the ref names of main: \(error)")
+                throw .init("the ref names of \(branch): \(error)")
             }
         }
 
-        static func cause(_ error: Git.Client.Error) -> Release.Server.Cause { .init("\(error)") }
+        static func cause(_ error: Git.Client.Error) -> Release.Server.Cause {
+            guard case .command(let arguments, let termination, let stdout, let stderr) = error else { return .init("\(error)") }
+            let output = Release.Program.Output(status: termination, output: Swift.String(decoding: stdout, as: UTF8.self), error: Swift.String(decoding: stderr, as: UTF8.self))
+            return .init("git \(arguments.joined(separator: " ")):\n\(output.cause.text)")
+        }
     }
 #endif

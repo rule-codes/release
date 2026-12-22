@@ -109,6 +109,7 @@
             machine.registry.prune(keeping: Self.kept)
             machine.log("time: the release took \(Self.seconds(machine.elapsed() - began)) s")
             machine.log("released \(commit.id) as \(image); before it: \(running.map { "\($0)" } ?? "nothing")")
+            publish(from: image, machine)
             return Outcome(commit: commit.id, image: image, previous: running, pins: recorded)
         }
 

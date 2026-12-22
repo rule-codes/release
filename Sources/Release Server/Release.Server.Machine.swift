@@ -7,6 +7,7 @@
             public let engine: Engine
             public let web: Web
             public let host: Host
+            public let publisher: Publisher
             public let queue: Queue
             public let pause: @Sendable (Swift.Duration) async -> Void
             public let log: @Sendable (Swift.String) -> Void
@@ -19,6 +20,7 @@
                 engine: Engine,
                 web: Web,
                 host: Host,
+                publisher: Publisher,
                 queue: Queue,
                 pause: @escaping @Sendable (Swift.Duration) async -> Void,
                 log: @escaping @Sendable (Swift.String) -> Void,
@@ -30,6 +32,7 @@
                 self.engine = engine
                 self.web = web
                 self.host = host
+                self.publisher = publisher
                 self.queue = queue
                 self.pause = pause
                 self.log = log

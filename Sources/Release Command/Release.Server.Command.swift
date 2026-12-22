@@ -108,6 +108,8 @@
 
         static let cache: Path::Path = "Library/Caches/rule-codes-release"
 
+        static let publications: Path::Path = "Library/Caches/rule-codes-release-publications"
+
         public static func parse(_ arguments: [Swift.String]) throws(Command::Command.Error) -> Self {
             try Command::Command.parse(Self.self, from: arguments, initial: Self())
         }
@@ -152,7 +154,8 @@
                 registry: .docker(server, package: package, program: program),
                 engine: .docker(program),
                 web: .network,
-                host: .clever(application, folder: deploy, program: program, write: write, read: read),
+                host: .clever(application, folder: deploy, program: program, write: { text, path throws(Release.Server.Cause) in try write(text, path) }, read: read),
+                publisher: .git(in: home / Self.publications, token: Release.Server.Publisher.keychain),
                 queue: .files(releases, program: program),
                 pause: { duration in
                     do { try await clock.sleep(for: duration) } catch {}
@@ -162,9 +165,9 @@
             )
         }
 
-        static func write(_ text: Swift.String, _ path: Path::Path) throws(Release.Server.Cause) {
+        static func write(_ text: Swift.String, _ path: Path::Path, _ writing: File.System.Writing = .system) throws(Release.Server.Cause) {
             do {
-                try File.System.Writing.system.write(
+                try writing.write(
                     Swift.Array(text.utf8).map(Byte.init(bitPattern:)),
                     to: path,
                     intermediates: .created,
@@ -233,6 +236,10 @@
                     a throwaway database and only then records the pins on main, where the next release takes them. It \
                     deploys nothing. Run it once on a day the server is released, and when a release stops because a \
                     package that is not the server's own is too old.
+
+                    A server that names a publication has the released image print its files after a healthy release, and \
+                    commits and pushes those that changed to a second repository, with the token the login keychain \
+                    keeps for it. When that fails, the log says so and the release stands.
 
                     `rollback` hands the last healthy image that does not run now to the application, at once: it ends a \
                     release that runs, and waits only while one hands its image over. It does not restore the database.

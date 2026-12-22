@@ -11,6 +11,13 @@
 
                 func execute(_ arguments: [Swift.String], in container: Release.Server.Engine.Name) throws(Release.Server.Cause) -> Swift.String
 
+                func run(
+                    _ program: Package.Product.Name,
+                    _ arguments: [Swift.String],
+                    in image: OCI.Distribution.Reference,
+                    platform: OCI.Image.Platform
+                ) throws(Release.Server.Cause) -> Swift.String
+
                 func address(of container: Release.Server.Engine.Name, port: IETF.RFC.`3986`.URI.Port) -> IETF.RFC.`3986`.URI.Authority?
 
                 func state(of container: Release.Server.Engine.Name) -> Release.Server.Container.State

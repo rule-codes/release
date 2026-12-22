@@ -22,6 +22,14 @@
                     guard done.succeeded else { throw done.cause }
                     return done.output
                 },
+                run: { input throws(Release.Server.Cause) in
+                    let ran = program.run(
+                        ["docker", "run", "--rm", "--network", "none", "--platform", "\(input.platform)", "--entrypoint", input.program.underlying, "\(input.image)"]
+                            + input.arguments
+                    )
+                    guard ran.succeeded else { throw ran.cause }
+                    return ran.output
+                },
                 address: { input in
                     let published = program.run(["docker", "port", "\(input.container)", "\(input.port.value)/tcp"])
                     guard published.succeeded else { return nil }
