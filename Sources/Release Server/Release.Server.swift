@@ -129,7 +129,7 @@
         func updated(_ ticket: Cardinal?, _ machine: Machine) async throws(Failure) -> Outcome.Pins {
             let checkout: Checkout
             do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
-            for path in checkout.discarded { machine.log("discarded a local change in the clone: \(path)") }
+            for line in checkout.lines { machine.log(line) }
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
 
             let pins: [Pin]

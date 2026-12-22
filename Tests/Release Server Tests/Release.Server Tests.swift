@@ -11,6 +11,7 @@
             var stuck = false
             var leaves = false
             var discarded: [Path::Path] = []
+            var replaced: Swift.String?
             var before: String? = World.resolved(["json": "a1"])
             var resolutions: [[Release.Server.Pin]] = [[World.pin("json", "a1")]]
             var resolved = 0
@@ -107,7 +108,7 @@
                 source: .init(
                     prepare: { _ in
                         self.note("prepare")
-                        return self.read { .init(head: $0.head, discarded: $0.discarded) }
+                        return self.read { .init(head: $0.head, discarded: $0.discarded, replaced: $0.replaced) }
                     },
                     commit: { _ in
                         self.note("commit")
@@ -904,6 +905,13 @@
                 try await server.run(world.machine)
             }
             #expect(!world.read(\.events).contains("push"))
+        }
+
+        @Test
+        func `a clone of another repository that was replaced is named in the log`() async throws {
+            let world = World { $0.replaced = "https://example.com/old" }
+            _ = try await Release.Server.example.run(world.machine)
+            #expect(world.logged.contains("the clone was of https://example.com/old"))
         }
 
         @Test

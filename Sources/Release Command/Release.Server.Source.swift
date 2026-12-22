@@ -1,4 +1,6 @@
 #if Command
+    import File_System
+    import File_System_Interface
     import Git
     import Kernel_File
     import Path
@@ -90,10 +92,21 @@
             _ remote: Swift.String,
             _ refs: (branch: Git.Ref.Name, tracking: Git.Ref.Name),
             at root: Path::Path,
-            _ client: Git.Client
+            _ client: Git.Client,
+            writing: File.System.Writing = .system
         ) throws(Git.Client.Error) -> Release.Server.Checkout {
             var cloned = false
             do { cloned = try client.repository(at: root) } catch {}
+            var replaced: Swift.String?
+            if cloned {
+                var origin = ""
+                do { origin = try client.remote("origin", at: root) } catch {}
+                if origin != remote {
+                    do { try writing.delete(at: root, contents: .deleted) } catch {}
+                    replaced = origin.isEmpty ? "no repository" : origin
+                    cloned = false
+                }
+            }
             if !cloned {
                 try client.clone(remote, to: root)
             }
@@ -102,7 +115,7 @@
             try client.discard(at: root)
             let head = try client.head(refs.tracking, at: root)
             try client.checkout(detached: head, at: root)
-            return .init(head: head, discarded: discarded)
+            return .init(head: head, discarded: discarded, replaced: replaced)
         }
 
         static func main() throws(Release.Server.Cause) -> (branch: Git.Ref.Name, tracking: Git.Ref.Name) { try refs("main") }

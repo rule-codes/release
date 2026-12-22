@@ -1,5 +1,7 @@
 #if Command
     import Environment
+    import File_System
+    import File_System_Interface
     import Git
     import Process
     import Process_Interface
@@ -343,6 +345,40 @@
             }
             #expect(source.resolved(at: carried.id) == "new\n")
             #expect(source.manifest(at: carried.id) == "two\n")
+        }
+
+        @Test
+        func `a clone of another repository is replaced by a fresh one, and a clone of this one is kept`() throws {
+            let program = Release.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let folder = try #require(Path::Path(checking: Release.trimmed(program.run(["mktemp", "-d"]).output)))
+            defer { _ = program.run(["rm", "-rf", folder.string]) }
+            let made = program.run(
+                [
+                    "sh", "-ec",
+                    """
+                    for name in old new; do
+                      git init -q -b main $name; cd $name
+                      git config user.name t; git config user.email t@example.com
+                      echo $name > Package.swift; git add .; git commit -qm $name; cd ..
+                    done
+                    git clone -q "file://\(folder)/old" clone; touch clone/.git/kept
+                    """,
+                ],
+                in: folder
+            )
+            try #require(made.succeeded, "\(made.error)")
+            let clone = folder / ("clone" as Path::Path)
+            let marker = clone / (".git/kept" as Path::Path)
+            let refs = try Release.Server.Source.main()
+            func exact(_ name: Swift.String) throws -> Release.Server.Checkout {
+                try Release.Server.Source.exact("file://\(folder)/\(name)", refs, at: clone, Git.Client())
+            }
+            #expect(try exact("old").replaced == nil)
+            #expect(File.System.Reading.system.exists(at: marker))
+            #expect(try exact("new").replaced == "file://\(folder)/old")
+            #expect(!File.System.Reading.system.exists(at: marker))
+            #expect(Release.Server.Command.read(clone / ("Package.swift" as Path::Path)) == "new\n")
+            #expect(try exact("new").replaced == nil)
         }
 
         @Test

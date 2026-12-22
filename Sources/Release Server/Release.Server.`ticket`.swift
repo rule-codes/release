@@ -67,7 +67,7 @@
 
             let checkout: Checkout
             do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
-            for path in checkout.discarded { machine.log("discarded a local change in the clone: \(path)") }
+            for line in checkout.lines { machine.log(line) }
             took("the fetch")
             if !mode.founder { try await ready(machine) }
 
