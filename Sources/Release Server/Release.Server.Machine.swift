@@ -9,6 +9,7 @@
             public let host: Host
             public let publisher: Publisher
             public let queue: Queue
+            public let secret: @Sendable (Keychain.Item) throws(Release.Server.Cause) -> Swift.String?
             public let pause: @Sendable (Swift.Duration) async -> Void
             public let log: @Sendable (Swift.String) -> Void
             public let elapsed: @Sendable () -> Swift.Duration
@@ -22,6 +23,7 @@
                 host: Host,
                 publisher: Publisher,
                 queue: Queue,
+                secret: @escaping @Sendable (Keychain.Item) throws(Release.Server.Cause) -> Swift.String? = { _ in nil },
                 pause: @escaping @Sendable (Swift.Duration) async -> Void,
                 log: @escaping @Sendable (Swift.String) -> Void,
                 elapsed: @escaping @Sendable () -> Swift.Duration = { .zero }
@@ -34,6 +36,7 @@
                 self.host = host
                 self.publisher = publisher
                 self.queue = queue
+                self.secret = secret
                 self.pause = pause
                 self.log = log
                 self.elapsed = elapsed

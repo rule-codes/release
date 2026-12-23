@@ -19,6 +19,8 @@
             var executed: [[String]] = []
             var migrations: [String] = []
             var failing: OCI.Distribution.Reference?
+            var resident: [Int] = []
+            var secret: String?
         }
 
         // SAFETY: a Mutex, not an actor: these fields change together in one step with no await inside; no atomic holds them.
@@ -49,6 +51,8 @@
                     execute: { input throws(Release.Server.Cause) in
                         try self.state.withLock { state throws(Release.Server.Cause) in
                             state.executed.append(input.arguments)
+                            if input.arguments.first == "sh" { return state.resident.isEmpty ? "" : "Name:\tserver\nVmRSS:\t\(state.resident.removeFirst()) kB\nVmRSS:\t4 kB\n" }
+                            if input.arguments.last?.contains("pg_stat_activity") == true { return "0\n" }
                             if input.arguments.first == "psql" { return state.migrations.isEmpty ? "" : state.migrations.removeFirst() }
                             state.created += 1
                             if state.created < state.creations { throw .init("the database system is starting up") }
@@ -73,6 +77,7 @@
                             state.healthy -= 1
                             return state.healthy <= 0 ? .init(status: .ok) : .init(status: nil, failure: "refused")
                         }
+                        if route == "/hooks/census/replay" { return .init(status: .created, body: #"{"state":"green"}"#) }
                         if route == "/sitemap.xml" { return .init(status: .ok, body: state.sitemap) }
                         return .init(status: .init(state.answers[route] ?? 200))
                     }
@@ -80,6 +85,7 @@
                 host: base.host,
                 publisher: base.publisher,
                 queue: base.queue,
+                secret: { _ in self.read(\.secret) },
                 pause: base.pause,
                 log: { line in self.state.withLock { $0.log.append(line) } }
             )
@@ -182,6 +188,62 @@
             await #expect(throws: Release.Server.Failure.unchecked("the image does not answer on port 8080\nthe server's last lines:\nlistening on 8080")) {
                 _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", unpublished.machine(World()))
             }
+        }
+
+        static var replaying: Release.Server.Check {
+            get throws {
+                Release.Server.Check(
+                    database: .init("site"),
+                    variable: try .init("DATABASE_URL"),
+                    requests: [.init(path: ["pages"]), .init(path: ["asks-elsewhere"])],
+                    replay: .init(
+                        census: try .init("https://census.example/hooks/census/replay"),
+                        secret: .init(service: "census reading"),
+                        except: [.init(path: ["asks-elsewhere"])],
+                        passes: 2,
+                        repeats: 3
+                    )
+                )
+            }
+        }
+
+        static var subject: Release.Server.Replay.Subject {
+            get throws { .init(repository: "stack/product", commit: try #require(Git.Object.ID(rawValue: String(repeating: "c", count: 40)))) }
+        }
+
+        @Test
+        func `a replay asks the load pass after pass, cuts it off, and posts the signed memory readings`() async throws {
+            let bench = Bench {
+                $0.resident = [100, 200, 200]
+                $0.secret = "invented"
+            }
+            _ = try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
+            let pages = bench.read(\.asked).filter { "\($0.address.path ?? [])" == "/pages" }
+            #expect(pages.count == 8)
+            #expect(pages.last?.timeout == Release.Server.Replay.cut)
+            #expect(bench.read(\.asked).filter { "\($0.address.path ?? [])" == "/asks-elsewhere" }.count == 1)
+            let posted = try #require(bench.read(\.asked).last)
+            #expect(posted.method == .post)
+            let body = try #require(posted.body)
+            #expect(body.contains(#""repository":"stack/product""#))
+            #expect(body.contains(#""resident":[102400,204800,204800],"running":0"#))
+            #expect(posted.headers.contains { $0.value.text == Release.Server.Replay.signature(of: body, secret: "invented") })
+        }
+
+        @Test
+        func `without the secret a replay posts nothing and the check still passes`() async throws {
+            let bench = Bench { $0.resident = [100, 200, 200] }
+            _ = try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
+            #expect(!bench.read(\.asked).contains { $0.body != nil })
+            #expect(bench.read(\.log).contains { $0.contains("holds no item of service census reading") })
+        }
+
+        @Test
+        func `a replay is signed as GitHub signs a webhook, which the census verifies`() {
+            #expect(
+                Release.Server.Replay.signature(of: "Hello, World!", secret: "It's a Secret to Everybody")
+                    == "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17"
+            )
         }
 
         static var before: OCI.Distribution.Reference { get throws { try .init("image:b1") } }

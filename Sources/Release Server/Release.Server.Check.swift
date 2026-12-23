@@ -15,6 +15,8 @@
 
             public let map: IETF.RFC.`3986`.URI.Path?
 
+            public let replay: Release.Server.Replay?
+
             public init(
                 database: ISO.`9075`.Identifier,
                 variable: Environment.Name,
@@ -22,7 +24,8 @@
                 port: IETF.RFC.`3986`.URI.Port = .init(8080),
                 health: IETF.RFC.`3986`.URI.Path = ["health"],
                 requests: [Request],
-                map: IETF.RFC.`3986`.URI.Path? = nil
+                map: IETF.RFC.`3986`.URI.Path? = nil,
+                replay: Release.Server.Replay? = nil
             ) {
                 self.database = database
                 self.variable = variable
@@ -31,6 +34,7 @@
                 self.health = health
                 self.requests = requests
                 self.map = map
+                self.replay = replay
             }
         }
     }
@@ -66,6 +70,7 @@
             platform: OCI.Image.Platform,
             name: Swift.String,
             asking: Swift.Bool = true,
+            replaying subject: Release.Server.Replay.Subject? = nil,
             _ machine: Release.Server.Machine
         ) async throws(Release.Server.Failure) -> Migrations {
             let names: Names
@@ -88,7 +93,11 @@
             case .failure(let cause): throw .unchecked(cause.text)
             }
             let after = migrations(names, machine)
-            if asking, let failure = await wrong(at: address, names, machine) { throw .unchecked(failure) }
+            if asking {
+                let asked = await wrong(at: address, names, machine)
+                if let failure = asked.failure { throw .unchecked(failure) }
+                if let replay, let subject { await replayed(replay, of: subject, asking: asked.requests, at: address, names, machine) }
+            }
             guard let before else { return .unknown(unread) }
             return .between(before, after)
         }
@@ -182,7 +191,7 @@
             return .success(address)
         }
 
-        private func ask(_ request: Request, at address: IETF.RFC.`3986`.URI.Authority, _ machine: Release.Server.Machine) async -> Release.Server.Answer {
+        func ask(_ request: Request, at address: IETF.RFC.`3986`.URI.Authority, _ machine: Release.Server.Machine) async -> Release.Server.Answer {
             let question: Release.Server.Question
             do throws(IETF.RFC.`3986`.Error) { question = try request.question(at: address) } catch {
                 return .init(status: nil, failure: "\(request.target) under the address the engine published is no address: \(error)")
@@ -190,7 +199,11 @@
             return await machine.web.ask(question)
         }
 
-        private func wrong(at address: IETF.RFC.`3986`.URI.Authority, _ names: Names, _ machine: Release.Server.Machine) async -> Swift.String? {
+        private func wrong(
+            at address: IETF.RFC.`3986`.URI.Authority,
+            _ names: Names,
+            _ machine: Release.Server.Machine
+        ) async -> (requests: [Request], failure: Swift.String?) {
             var wrong: [Swift.String] = []
             var requests = requests
             if let map {
@@ -204,9 +217,9 @@
                 let answer = await ask(request, at: address, machine)
                 if answer.status?.code != request.status.code { wrong.append("\(request.name) answers \(answer.code), not \(request.status.code)") }
             }
-            guard wrong.isEmpty else { return ([log(of: names.server, machine)] + wrong).joined(separator: "\n") }
+            guard wrong.isEmpty else { return (requests, ([log(of: names.server, machine)] + wrong).joined(separator: "\n")) }
             machine.log("check: \(requests.count) requests answer as expected")
-            return nil
+            return (requests, nil)
         }
     }
 #endif

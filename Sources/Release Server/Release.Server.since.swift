@@ -64,7 +64,15 @@
             if let check {
                 let migrations: Check.Migrations
                 do throws(Failure) {
-                    migrations = try await check.run(tag, after: running, platform: platform, name: product.underlying, asking: !mode.founder, machine)
+                    migrations = try await check.run(
+                        tag,
+                        after: running,
+                        platform: platform,
+                        name: product.underlying,
+                        asking: !mode.founder,
+                        replaying: subject(commit),
+                        machine
+                    )
                 } catch {
                     guard mode.founder else { throw error }
                     migrations = .unknown(error.reason)
@@ -99,6 +107,12 @@
             if !mode.held.isEmpty { machine.log("WARNING, as ordered: the newest \(Self.names(mode.held)) is not in this release") }
             publish(from: image, machine)
             return Outcome(commit: commit.id, image: image, previous: running, pins: recorded, held: mode.held)
+        }
+
+        func subject(_ commit: Commit) -> Replay.Subject? {
+            guard let segments = repository.path?.filter({ !$0.isEmpty }), segments.count == 2, let last = segments.last else { return nil }
+            let name = last.hasSuffix(".git") ? Swift.String(last.dropLast(4)) : Swift.String(last)
+            return .init(repository: "\(segments[0])/\(name)", commit: commit.id)
         }
 
         func ready(_ machine: Machine) async throws(Failure) {

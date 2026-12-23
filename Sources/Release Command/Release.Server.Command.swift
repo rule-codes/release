@@ -176,6 +176,7 @@
                 host: chosen.host,
                 publisher: .git(in: home / Self.publications, token: Release.Server.Publisher.keychain),
                 queue: .files(releases, program: program),
+                secret: Release.Server.Publisher.keychain,
                 pause: { duration in
                     do { try await clock.sleep(for: duration) } catch {}
                 },
@@ -262,6 +263,11 @@
                     main moved meanwhile and its pins did not, it builds the newer main with these pins and records them \
                     there; it runs the tests again only when Package.swift changed. It deploys nothing. Run it once on a day the server is released, and when a release stops because a \
                     package that is not the server's own is too old.
+
+                    A server whose check names a replay has the image's own reading requests replayed on it after they answered, \
+                    pass after pass; the server's resident memory and the statements that still run after requests were cut off \
+                    are posted to a census, signed with the secret the login keychain keeps for it. The census judges them; a \
+                    replay never stops a release.
 
                     A server that names a publication has the released image print its files after a healthy release, and \
                     commits and pushes those that changed to a second repository, with the token the login keychain \
