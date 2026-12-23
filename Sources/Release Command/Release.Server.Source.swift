@@ -2,6 +2,7 @@
     import File_System
     import File_System_Interface
     import Git
+    import Git_Client
     import Kernel_File
     import Path
 

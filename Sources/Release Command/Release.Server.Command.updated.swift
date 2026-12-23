@@ -1,6 +1,7 @@
 #if Command
     import Environment
     import Git
+    import Git_Client
     import Kernel_File
     import Package_Manager
     import Package_Manager_Model
