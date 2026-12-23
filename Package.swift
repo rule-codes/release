@@ -171,6 +171,7 @@ let package = Package(
             dependencies: [
                 .target(name: "Release Server"),
                 .product(name: "ISO 9945", package: "iso-9945"),
+                .product(name: "Kernel", package: "kernel"),
             ]
         ),
         .testTarget(
@@ -182,6 +183,12 @@ let package = Package(
                 .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),
                 .product(name: "Git", package: "git"),
+                .product(name: "Byte", package: "byte"),
+                .product(name: "Command", package: "command"),
+                .product(name: "File System", package: "file-system"),
+                .product(name: "File System Interface", package: "file-system"),
+                .product(name: "HTTP", package: "http"),
+                .product(name: "Kernel", package: "kernel"),
             ]
         ),
         .testTarget(
