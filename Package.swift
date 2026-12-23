@@ -61,6 +61,7 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/package-manager", branch: "main"),
         .package(url: "https://github.com/rule-codes/standard-library-extensions", branch: "main"),
         .package(url: "https://github.com/rule-codes/tagged", branch: "main"),
+        .package(url: "https://github.com/rule-codes/toml", branch: "main"),
         .package(url: "https://github.com/rule-codes/version", branch: "main"),
         .package(url: "https://github.com/rule-codes/licensing", branch: "main"),
         .package(url: "https://github.com/rule-codes/plist", branch: "main"),
@@ -158,6 +159,7 @@ let package = Package(
                 .product(name: "Process Interface", package: "process", condition: .when(traits: ["App"])),
                 .product(name: "Standard Library Extensions", package: "standard-library-extensions", condition: .when(traits: ["App"])),
                 .product(name: "Time", package: "time", condition: .when(traits: ["App"])),
+                .product(name: "TOML", package: "toml", condition: .when(traits: ["App"])),
                 .product(name: "Version", package: "version", condition: .when(traits: ["App"])),
             ]
         ),

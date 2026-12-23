@@ -60,11 +60,33 @@
             "[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\n]",
             "[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\n\"a/b\"",
             "[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\"a/b\"]\n[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\"a/b\"]",
-            "[[claim]]\nid = \"x\"\nsays = \"a \\\"quote\\\"\"\ntests = [\"a/b\"]",
+            "[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\"a/b\"]\nlimit = \"\"",
+            "[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\"a/b\", 1]",
+            "claim = [1]",
+            "title = \"x\"\n[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\"a/b\"]",
             "[[claim]]\nid = \"x\"\nsaid = \"y\"\ntests = [\"a/b\"]",
         ])
         func `a claims file that says less or other than it must is refused`(_ toml: Swift.String) {
             #expect(throws: Release.App.Claims.Unreadable.self) { try Release.App.Claims(toml: toml) }
+        }
+
+        @Test
+        func `a claims file may use every form of string and list that TOML has`() throws {
+            let toml = """
+                [[claim]]
+                id = 'x' # literal
+                says = "a \\"quote\\""
+                tests = ["a/b", "c/d"]
+                limit = \"""
+                on macOS\"""
+                """
+            #expect(try Release.App.Claims(toml: toml).list == [.init(id: "x", says: "a \"quote\"", tests: ["a/b", "c/d"], limit: "on macOS")])
+        }
+
+        @Test
+        func `text that is no TOML is refused with its line and column`() {
+            let error = #expect(throws: Release.App.Claims.Unreadable.self) { try Release.App.Claims(toml: "[[claim]]\nid = x") }
+            #expect(error?.description == "claims.toml 2:6: this is not a value")
         }
 
         @Test
