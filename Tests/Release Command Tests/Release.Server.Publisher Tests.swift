@@ -1,5 +1,6 @@
 #if Command
     import Git
+    import Git_Client
     import Process
     import Process_Interface
     import Testing

@@ -3,6 +3,7 @@
     import File_System
     import File_System_Interface
     import Git
+    import Git_Client
     import Process
     import Process_Interface
     @testable import Release_Command
