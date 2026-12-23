@@ -111,8 +111,10 @@
             let script = """
                 set -e
                 if [ $# -eq 0 ]; then set -- $(ls .build/checkouts); fi
-                for name in "$@"; do git -C ".build/checkouts/$name" config remote.origin.url; done \
-                | xargs -P 16 -I{} git -C {} fetch --quiet --prune --no-tags
+                clones=$(for name in "$@"; do
+                    if [ -d ".build/checkouts/$name" ]; then git -C ".build/checkouts/$name" config remote.origin.url; fi
+                done)
+                printf '%s\\n' "$clones" | xargs -P 16 -I{} git -C {} fetch --quiet --prune --no-tags
                 """
             return ["sh", "-c", script, "fetch"] + only
         }

@@ -165,6 +165,33 @@
         }
 
         @Test
+        func `a name without a checkout does not keep the packages after it from being fetched`() throws {
+            let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            let folder = Swift.String(program.run(["mktemp", "-d"]).output.trimming(where: \.isWhitespace))
+            defer { _ = program.run(["rm", "-r", folder]) }
+            let package = try Path::Path(validating: folder)
+            let made = program.run(
+                [
+                    "sh", "-ec",
+                    """
+                    for name in first last; do
+                        git init --quiet "origin/$name"
+                        git -C "origin/$name" -c user.name=invented -c user.email=invented@example.com commit --quiet --allow-empty -m "$name"
+                        git clone --quiet --bare "$PWD/origin/$name" "clones/$name" 2> /dev/null
+                        git clone --quiet "$PWD/clones/$name" ".build/checkouts/$name" 2> /dev/null
+                    done
+                    """,
+                ],
+                in: package
+            )
+            #expect(made.succeeded)
+            #expect(program.run(Release.Server.Builder.fetching(["first", "gone", "last"]), in: package).succeeded)
+            for name in ["first", "last"] {
+                #expect(program.run(["test", "-e", "\(folder)/clones/\(name)/FETCH_HEAD"]).succeeded, "\(name)")
+            }
+        }
+
+        @Test
         func `an update that meets network faults waits and tries again three times, and removes nothing`() {
             let result = Self.updating([Self.output(1, "error: Failed to connect to github.com port 443 after 75002 ms")])
             #expect(result.runs.count == 4)
