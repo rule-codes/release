@@ -40,4 +40,19 @@
             }
         }
     }
+
+    extension Release.Server.Machine {
+        func ticket() -> Cardinal? {
+            let ticket = queue.take()
+            if ticket == nil {
+                log("no ticket could be taken in the release queue; this release does not wait for others")
+            }
+            return ticket
+        }
+
+        func current(_ ticket: Cardinal?) throws(Release.Server.Failure) {
+            guard let ticket, queue.stopped(ticket) else { return }
+            throw .replaced("a rollback or a founder release that was started after it")
+        }
+    }
 #endif

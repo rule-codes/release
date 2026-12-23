@@ -50,7 +50,7 @@
             var looks: Cardinal = 0
             while state == .working, looks < Waits.deployment {
                 await machine.pause(Waits.interval)
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 looks += .one
                 if let now = Self.deployments(machine)?.last(where: { $0.id == deployment.id }) { state = now.state }
             }
@@ -66,7 +66,7 @@
             var asks: Cardinal = 1
             while answer.status?.code != 200, asks < Waits.health {
                 await machine.pause(Waits.interval)
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 answer = await machine.web.ask(Question(address: health))
                 asks += .one
             }
@@ -103,7 +103,7 @@
                 let still = try await self.wrong(ticket, machine)
                 guard still.isEmpty else { throw .unanswered(still.joined(separator: "\n")) }
             } catch {
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 _ = await record(commit, over: head, by: .own(own), saying: "the pins of what may still run", machine)
                 throw .unanswered("\(said)\nputting back \(previous) failed, so \(image) may still run, and main records its pins:\n\(error.reason)")
             }

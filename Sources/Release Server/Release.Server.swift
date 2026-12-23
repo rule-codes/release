@@ -115,13 +115,13 @@
 #if Server
     extension Release.Server {
         public func update(_ machine: Machine) async throws(Failure) -> Outcome.Pins {
-            let ticket = Self.ticket(machine)
+            let ticket = machine.ticket()
             defer { if let ticket { machine.queue.give(back: ticket) } }
             do throws(Failure) {
                 if let ticket { try await turn(ticket, .normal, machine) }
                 return try await updated(ticket, machine)
             } catch {
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 throw error
             }
         }
@@ -144,13 +144,13 @@
             }
             let moved = Pin.moved(from: before, to: pins)
             machine.log("updating every package to its latest:\n" + moved.joined(separator: "\n"))
-            try Self.current(ticket, machine)
+            try machine.current(ticket)
             do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(Self.since(moved) + error.text) }
-            try Self.current(ticket, machine)
+            try machine.current(ticket)
             try await test(moved, machine)
-            try Self.current(ticket, machine)
+            try machine.current(ticket)
             let recorded = await record(commit, over: checkout.head, by: .all, saying: "every package at its latest, built and tested; nothing was deployed", machine)
-            if recorded == .unrecorded { try Self.current(ticket, machine) }
+            if recorded == .unrecorded { try machine.current(ticket) }
             return recorded
         }
 

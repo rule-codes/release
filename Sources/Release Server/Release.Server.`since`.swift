@@ -1,29 +1,21 @@
 #if Server
     extension Release.Server {
         public func run(_ machine: Machine, _ mode: Mode = .normal) async throws(Failure) -> Outcome {
-            let ticket = Self.ticket(machine)
+            let ticket = machine.ticket()
             defer { if let ticket { machine.queue.give(back: ticket) } }
             do throws(Failure) {
                 if let ticket { try await turn(ticket, mode, machine) }
                 return try await release(ticket, mode, machine)
             } catch {
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 throw error
             }
-        }
-
-        static func ticket(_ machine: Machine) -> Cardinal? {
-            let ticket = machine.queue.take()
-            if ticket == nil {
-                machine.log("no ticket could be taken in the release queue; this release does not wait for others")
-            }
-            return ticket
         }
 
         func turn(_ ticket: Cardinal, _ mode: Mode, _ machine: Machine) async throws(Failure) {
             var looks: Cardinal = 0
             while true {
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 let older = machine.queue.others(than: ticket).filter { $0.number < ticket }
                 guard !older.isEmpty else { return }
                 if looks == 0 {
@@ -44,11 +36,6 @@
                 looks += .one
                 await machine.pause(Waits.turn)
             }
-        }
-
-        static func current(_ ticket: Cardinal?, _ machine: Machine) throws(Failure) {
-            guard let ticket, machine.queue.stopped(ticket) else { return }
-            throw .replaced("a rollback or a founder release that was started after it")
         }
 
         func release(_ ticket: Cardinal?, _ mode: Mode, _ machine: Machine) async throws(Failure) -> Outcome {
@@ -91,7 +78,7 @@
             if mode == .dry {
                 throw .stopped("\(tag) was built and checked, and is not pushed, as asked; the commit \(commit.short) is not recorded")
             }
-            try Self.current(ticket, machine)
+            try machine.current(ticket)
             let image = try await push(tag, machine)
             machine.log("image \(image)")
             took("the push")
@@ -133,14 +120,14 @@
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
             try known(mode, before)
             let route = route(keeping: before, mode)
-            try Self.current(ticket, machine)
+            try machine.current(ticket)
             var pins = before
             let commit: Commit
             do throws(Cause) {
                 if route != .pinned { pins = try machine.builder.resolve(only: route.only) }
                 commit = try machine.source.commit(route.message)
             } catch {
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 throw .unresolved(error.text + advice(error.text, mode))
             }
             let moved = Pin.moved(from: before, to: pins)
@@ -158,7 +145,7 @@
                 throw .unpackaged("\(commit.short) is no image tag: \(error)")
             }
             do throws(Cause) { try machine.builder.build() } catch {
-                try Self.current(ticket, machine)
+                try machine.current(ticket)
                 throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode))
             }
             took("the Linux build")
