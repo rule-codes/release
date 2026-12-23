@@ -5,9 +5,7 @@
     import Git
     import Process
     import Process_Interface
-    import Release_Clever
     @testable import Release_Command
-    import Release_Docker
     import Synchronization
     import Testing
     @testable import Release_Server
@@ -80,52 +78,6 @@
             #expect(
                 Release.Server.Builder.release(toolchain) == [
                     "build", "-c", "release", "--swift-sdk", "swift-6.4.4-RELEASE_static-linux-0.1.0", "--triple", "x86_64-swift-linux-musl",
-                ]
-            )
-        }
-
-        @Test
-        func `the host's deployments are read by the application's id, from no folder`() throws {
-            // SAFETY: a Mutex, not an actor: it guards only short appends and reads of this record, none across an await; no atomic holds a collection.
-            let seen = Mutex<[Process.Spawn.Configuration]>([])
-            let program = Process.Program(
-                running: .init { input throws(Process.Error) in
-                    seen.withLock { $0.append(input.configuration) }
-                    return Process.Output(status: .exited(code: 0), stdout: Swift.Array("[]".utf8), stderr: [])
-                },
-                path: ["/usr/bin"]
-            )
-            let host = Release.Server.Host.clever(
-                .init(id: "app_1", name: "a"),
-                folder: "/no/such/folder",
-                program: program,
-                write: { _, _ throws(Release.Server.Cause) in },
-                read: { _ in nil }
-            )
-            #expect(try host.deployments().isEmpty)
-            let configuration = try #require(seen.withLock { $0.first })
-            #expect(configuration.directory == nil)
-            #expect(configuration.arguments.suffix(5) == ["activity", "--app", "app_1", "--format", "json"])
-        }
-
-        @Test
-        func `an image prints in a container of its own, by its program alone, without a network`() throws {
-            // SAFETY: a Mutex, not an actor: it guards only short appends and reads of this record, none across an await; no atomic holds a collection.
-            let seen = Mutex<[[Swift.String]]>([])
-            let program = Process.Program(
-                running: .init { input throws(Process.Error) in
-                    seen.withLock { $0.append(input.configuration.arguments) }
-                    return Process.Output(status: .exited(code: 0), stdout: Swift.Array("# Terms\n".utf8), stderr: Swift.Array("a warning".utf8))
-                },
-                path: ["/usr/bin"]
-            )
-            let image = try OCI.Distribution.Reference("ghcr.io/owner/product:new")
-            let text = try Release.Server.Engine.docker(program).run("product", ["legal", "terms.md"], in: image, platform: .init("linux/amd64"))
-            #expect(text == "# Terms\n")
-            let arguments = try #require(seen.withLock { $0.first })
-            #expect(
-                arguments.dropFirst() == [
-                    "docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64", "--entrypoint", "product", "ghcr.io/owner/product:new", "legal", "terms.md",
                 ]
             )
         }
@@ -410,34 +362,6 @@
             #expect(ran.output.contains("/tmp"))
             #expect(ran.output.contains("/usr/bin:/bin"))
             #expect(ran.cause.text == "said\n" + ran.output.trimmingSuffixWhitespace + "\nexit status 3")
-        }
-
-        @Test
-        func `Clever's activity is read as deployments: OK runs, WIP deploys, any other state stopped it`() throws {
-            let c1 = try Git.Object.ID(Swift.String(repeating: "c1", count: 20))
-            let c2 = try Git.Object.ID(Swift.String(repeating: "c2", count: 20))
-            let c3 = try Git.Object.ID(Swift.String(repeating: "c3", count: 20))
-            let activity = """
-                [{"uuid":"deployment_1","date":1,"state":"OK","action":"DEPLOY","commit":"\(c1)","cause":"Git"},
-                 {"uuid":"deployment_2","date":2,"state":"FAIL","action":"DEPLOY","commit":"\(c2)","cause":"Git"},
-                 {"uuid":"deployment_3","date":3,"state":"WIP","action":"DEPLOY","commit":"\(c3)","cause":"Git"}]
-                """
-            #expect(
-                Release.Server.Host.Clever.deployments(in: activity) == [
-                    .init(id: "deployment_1", commit: c1, state: .running),
-                    .init(id: "deployment_2", commit: c2, state: .failed("FAIL")),
-                    .init(id: "deployment_3", commit: c3, state: .working),
-                ]
-            )
-            #expect(Release.Server.Host.Clever.deployments(in: "Error: not logged in") == nil)
-        }
-
-        @Test
-        func `the deploy repository names the image by its digest`() throws {
-            let application = Release.Server.Host.Clever(id: "app_1", name: "product")
-            let image = try OCI.Distribution.Reference("ghcr.io/owner/product@sha256:" + Swift.String(repeating: "ab", count: 32))
-            let dockerfile = application.dockerfile(image)
-            #expect(Release.Server.Host.Clever.image(in: dockerfile) == image)
         }
 
         @Test

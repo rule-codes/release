@@ -11,8 +11,6 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 - `.package(url: "https://github.com/rule-codes/release", branch: "main")`
 - `.product(name: "Release", package: "release")`
 - `.product(name: "Release Server", package: "release")`
-- `.product(name: "Release Docker", package: "release")`
-- `.product(name: "Release Clever", package: "release")`
 - `.product(name: "Release Command", package: "release")`
 - `.product(name: "Release App", package: "release")`
 - `.product(name: "Release CoreGraphics", package: "release")`
@@ -21,8 +19,6 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 
 - `Release` (library)
 - `Release Server` (library)
-- `Release Docker` (library)
-- `Release Clever` (library)
 - `Release Command` (library)
 - `Release App` (library)
 - `Release CoreGraphics` (library)
@@ -30,8 +26,6 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 ## Traits
 
 - `Server`
-- `Docker`
-- `Clever`
 - `Command`
 - `App`
 
@@ -103,15 +97,11 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 - `Release.App.Upload` (struct)
 - `Release.App.Upload.Interface` (protocol)
 
-### Release_Clever
-
-- `Release.Server.Host.Clever` (struct)
-- `Release.Server.Host.Clever.Alias` (typealias)
-- `Release.Server.Host.Clever.ID` (typealias)
-
 ### Release_Command
 
 - `Release.Server.Command` (struct)
+- `Release.Server.Command.Services` (struct)
+- `Release.Server.Command.Workspace` (struct)
 
 ### Release_Server
 

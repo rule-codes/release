@@ -1,7 +1,6 @@
 #if Command
     import Command
     import Process
-    import Release_Clever
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -15,46 +14,31 @@
         func machine(folder: Path::Path? = nil) throws -> Release.Server.Machine {
             try Release.Server.Command.machine(
                 for: Tools.server(folder: folder),
-                on: .init(id: "app_1", name: "product"),
                 home: tools.folder,
                 program: tools.program(),
-                log: .init(file: tools.path("log"))
+                log: .init(file: tools.path("log")),
+                services: { _ in Tools.services }
             )
         }
 
         @Test
-        func `an image is handed to the host as one commit of its deploy repository`() throws {
-            let machine = try machine()
-            let image = try OCI.Distribution.Reference(Self.image)
-            #expect(machine.host.running() == nil)
-            _ = Tools.shell.run(["mkdir", "-p", "\(tools.folder)/Library/Caches/product.deploy"])
-            let repository = "\(tools.folder)/Library/Caches/product.deploy"
-            #expect(
-                Tools.shell.run(
-                    ["sh", "-ec", "git init -q -b main; git config user.name t; git config user.email t@example.com; git config commit.gpgsign false"],
-                    in: try .init(validating: repository)
-                ).succeeded
+        func `the product's services are made from the release clone, the deploy folder beside it, and the files of the release`() throws {
+            var made: Release.Server.Command.Workspace?
+            _ = try Release.Server.Command.machine(
+                for: Tools.server(folder: "host"),
+                home: tools.folder,
+                program: tools.program(),
+                services: {
+                    made = $0
+                    return Tools.services
+                }
             )
-            tools.answer("clever deploy", Tools.output(0, "deployment started"))
-            let handed = try machine.host.deploy(image)
-            #expect(handed.said.contains("deployment started"))
-            #expect(machine.host.running() == image)
-            #expect(Tools.shell.run(["git", "-C", repository, "log", "--format=%s"]).output == "Deploy \(image)\n")
-            #expect(tools.ran.contains("clever link app_1 --alias product"))
-            tools.answer("clever deploy", Tools.output(1, error: "refused"))
-            let again = try machine.host.deploy(image)
-            #expect(again.commit == handed.commit)
-            #expect(again.said.hasSuffix("exit status 1"))
-        }
-
-        @Test
-        func `a host that is not logged in lists no deployments and links nothing`() throws {
-            let machine = try machine()
-            tools.answer("clever", Tools.output(1, error: "not logged in"))
-            #expect(throws: Release.Server.Cause("not logged in\nexit status 1")) { try machine.host.deployments() }
-            #expect(throws: Release.Server.Cause("not logged in\nexit status 1")) { try machine.host.deploy(.init(Self.image)) }
-            tools.answer("clever activity", Tools.output(0, "Error"))
-            #expect(throws: Release.Server.Cause.self) { try machine.host.deployments() }
+            let workspace = try #require(made)
+            #expect(workspace.package == (try tools.path("Library/Caches/product/host")))
+            #expect(workspace.deploy == (try tools.path("Library/Caches/product.deploy")))
+            let file = try tools.path("written")
+            try workspace.write("text", file)
+            #expect(workspace.read(file) == "text")
         }
 
         @Test

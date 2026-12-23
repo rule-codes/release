@@ -89,6 +89,34 @@
             )
         }
 
+        static var services: Release.Server.Command.Services {
+            .init(
+                host: .init(
+                    running: { _ in nil },
+                    deploy: { _ throws(Release.Server.Cause) in throw .init("this test has no host") },
+                    deployments: { _ throws(Release.Server.Cause) in [] }
+                ),
+                registry: .init(
+                    kept: { _ in nil },
+                    build: { _ throws(Release.Server.Cause) in },
+                    push: { input throws(Release.Server.Cause) in input.tag },
+                    prune: { _ in },
+                    settle: { _ throws(Release.Server.Cause) in },
+                    healthy: { _ in [] }
+                ),
+                engine: .init(
+                    network: { _ throws(Release.Server.Cause) in },
+                    start: { _ throws(Release.Server.Cause) in },
+                    execute: { _ throws(Release.Server.Cause) in "" },
+                    run: { _ throws(Release.Server.Cause) in "" },
+                    address: { _ in nil },
+                    state: { _ in .stopped },
+                    log: { _ in "" },
+                    remove: { _ in }
+                )
+            )
+        }
+
         static let digest = "sha256:" + Swift.String(repeating: "ab", count: 32)
     }
 #endif

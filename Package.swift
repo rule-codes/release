@@ -14,8 +14,6 @@ let package = Package(
     products: [
         .library(name: "Release", targets: ["Release"]),
         .library(name: "Release Server", targets: ["Release Server"]),
-        .library(name: "Release Docker", targets: ["Release Docker"]),
-        .library(name: "Release Clever", targets: ["Release Clever"]),
         .library(name: "Release Command", targets: ["Release Command"]),
         .library(name: "Release App", targets: ["Release App"]),
         .library(name: "Release CoreGraphics", targets: ["Release CoreGraphics"]),
@@ -23,19 +21,9 @@ let package = Package(
     traits: [
         .trait(name: "Server", description: "Release Server: a server's release, over a process and a file system it is handed"),
         .trait(
-            name: "Docker",
-            description: "Release Docker: the registry and the engine answered by Docker on this machine; temporary, until rule-codes/release#7 decides its repository",
-            enabledTraits: ["Server"]
-        ),
-        .trait(
-            name: "Clever",
-            description: "Release Clever: the host answered by a Clever Cloud application; temporary, until rule-codes/release#7 decides its repository",
-            enabledTraits: ["Server"]
-        ),
-        .trait(
             name: "Command",
             description: "Release Command: a release's command line, run from its owner's executable in one call",
-            enabledTraits: ["Server", "Docker", "Clever"]
+            enabledTraits: ["Server"]
         ),
         .trait(
             name: "App",
@@ -115,26 +103,10 @@ let package = Package(
             ]
         ),
         .target(
-            name: "Release Docker",
-            dependencies: [
-                .target(name: "Release Server")
-            ]
-        ),
-        .target(
-            name: "Release Clever",
-            dependencies: [
-                .target(name: "Release Server"),
-                .product(name: "IETF RFC 8259", package: "ietf-rfc-8259"),
-                .product(name: "Kernel File", package: "kernel"),
-            ]
-        ),
-        .target(
             name: "Release Command",
             dependencies: [
                 .target(name: "Release"),
                 .target(name: "Release Server"),
-                .target(name: "Release Docker"),
-                .target(name: "Release Clever"),
                 .product(name: "Cardinal", package: "cardinal", condition: .when(traits: ["Command"])),
                 .product(name: "Command", package: "command", condition: .when(traits: ["Command"])),
                 .product(name: "Environment", package: "environment", condition: .when(traits: ["Command"])),
@@ -205,9 +177,7 @@ let package = Package(
             name: "Release Command Tests",
             dependencies: [
                 .target(name: "Release Server"),
-                .target(name: "Release Docker"),
                 .target(name: "Release Command"),
-                .target(name: "Release Clever"),
                 .product(name: "Environment", package: "environment"),
                 .product(name: "Process", package: "process"),
                 .product(name: "Process Interface", package: "process"),

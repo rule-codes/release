@@ -1,6 +1,5 @@
 #if Command
     public import Command
-    public import Release_Clever
     public import Release_Server
     import Environment
     import File_System
@@ -11,7 +10,6 @@
     import Path
     import Process
     import Process_Interface
-    import Release_Docker
     import Time
 
     extension Release.Server {
@@ -24,8 +22,8 @@
         public static func main(
             arguments: [Swift.String]? = nil,
             _ server: @autoclosure () throws(Release.Server.Cause) -> Release.Server,
-            on application: Release.Server.Host.Clever,
-            source file: Swift.String = #filePath
+            source file: Swift.String = #filePath,
+            services: (Workspace) -> Services
         ) async -> Never {
             let given = arguments ?? Array(CommandLine.arguments.dropFirst())
             let order = Self.order(given)
@@ -55,7 +53,7 @@
                 if let code { Process.Exit.normal(code) }
             }
             let machine: Release.Server.Machine
-            do throws(Release.Server.Cause) { machine = try Self.machine(for: release, on: application, home: home, program: program, log: log) } catch {
+            do throws(Release.Server.Cause) { machine = try Self.machine(for: release, home: home, program: program, log: log, services: services) } catch {
                 Self.end(1, "error: " + error.text, log)
             }
             do throws(Release.Server.Failure) {
@@ -133,10 +131,10 @@
 
         package static func machine(
             for server: Release.Server,
-            on application: Release.Server.Host.Clever,
             home: Path::Path,
             program: Process.Program,
-            log: Log = Log(file: nil)
+            log: Log = Log(file: nil),
+            services: (Workspace) -> Services
         ) throws(Release.Server.Cause) -> Release.Server.Machine {
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now
@@ -151,6 +149,16 @@
             } catch {
                 throw .init("the folders beside the clone \(clone): \(error)")
             }
+            let chosen = services(
+                Workspace(
+                    server: server,
+                    package: package,
+                    deploy: deploy,
+                    program: program,
+                    write: { text, path throws(Release.Server.Cause) in try write(text, path) },
+                    read: { read($0) }
+                )
+            )
             return Release.Server.Machine(
                 source: .git(server, clone: clone),
                 builder: .swift(
@@ -162,10 +170,10 @@
                     program: program,
                     log: { log($0) }
                 ),
-                registry: .docker(server, package: package, program: program),
-                engine: .docker(program),
+                registry: chosen.registry,
+                engine: chosen.engine,
                 web: .network,
-                host: .clever(application, folder: deploy, program: program, write: { text, path throws(Release.Server.Cause) in try write(text, path) }, read: read),
+                host: chosen.host,
                 publisher: .git(in: home / Self.publications, token: Release.Server.Publisher.keychain),
                 queue: .files(releases, program: program),
                 pause: { duration in
