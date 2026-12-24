@@ -21,8 +21,9 @@
 
         @Test
         func `the help names the rollback`() {
-            #expect(Release.Server.Command.help.contains("`rollback`"))
-            #expect(Release.Server.Command.help.contains("only when Coen asked for that release that way"))
+            let help = Release.Server.Command.help.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            #expect(help.contains("`rollback`"))
+            #expect(help.contains("only when Coen asked for that release that way"))
         }
 
         @Test
@@ -73,7 +74,7 @@
                 version: .init(major: 6, minor: 4, patch: 4),
                 sdk: try .init("swift-6.4.4-RELEASE_static-linux-0.1.0"),
                 bundle: try IETF.RFC.`3986`.URI("https://download.swift.org/static-sdk.artifactbundle.tar.gz"),
-                checksum: try #require(NIST.FIPS.`180-4`.Digest(hex: Swift.String(repeating: "00", count: 32))),
+                checksum: try #require(NIST.FIPS.`180`.Digest(hex: Swift.String(repeating: "00", count: 32))),
                 triple: try LLVM.Triple("x86_64-swift-linux-musl")
             )
             #expect(
