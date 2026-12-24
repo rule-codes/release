@@ -88,9 +88,12 @@
             let moved = pins(head)
             try tools.write("Package.resolved", before)
             tools.answer("/tools/bin/swift build", Tools.output(1, error: "error: no member"))
-            tools.answer("/tools/bin/swift package --cache-path /home/me/Library/Caches/rule-codes-release --skip-update update", Tools.output(1, error: "error: unresolvable"))
+            tools.answer(
+                "/tools/bin/swift package --cache-path /home/me/Library/Caches/rule-codes-release --disable-dependency-cache --skip-update update",
+                Tools.output(1, error: "error: unresolvable")
+            )
             tools.answer("/tools/bin/swift package --cache-path /home/me/Library/Caches/rule-codes-release update", Tools.output(1, error: "error: unresolvable"))
-            tools.answer("/tools/bin/swift package --cache-path /home/me/Library/Caches/rule-codes-release --skip-update update release", Tools.output())
+            tools.answer("/tools/bin/swift package --cache-path /home/me/Library/Caches/rule-codes-release --disable-dependency-cache --skip-update update release", Tools.output())
             let code = try update { [tools] line in
                 if line.hasSuffix("update release") { tools.put("Package.resolved", moved) }
             }

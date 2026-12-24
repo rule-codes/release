@@ -41,7 +41,7 @@
             try tools.write("Package.resolved", Tools.pins(["census": Self.new]))
             #expect(try builder().resolve(only: ["census"]) == [.init(identity: .init(_unchecked: "census"), revision: try .init(Self.new))])
             #expect(tools.ran.first == "git checkout -- Package.resolved")
-            #expect(tools.ran.last == "/tools/bin/swift package --cache-path /cache --skip-update update census")
+            #expect(tools.ran.last == "/tools/bin/swift package --cache-path /cache --disable-dependency-cache --skip-update update census")
             tools.answer("git checkout", Tools.output(1, error: "no pins"))
             #expect(throws: Release.Server.Cause("no pins\nexit status 1")) { try builder().resolve(only: ["census"]) }
         }

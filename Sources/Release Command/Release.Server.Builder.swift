@@ -115,6 +115,9 @@
                     if [ -d ".build/checkouts/$name" ]; then git -C ".build/checkouts/$name" config remote.origin.url; fi
                 done)
                 printf '%s\\n' "$clones" | xargs -P 16 -I{} git -C {} fetch --quiet --prune --no-tags
+                used=$(sed -n 's|^[[:space:]]*url = .*/||p' .build/checkouts/*/.git/config)
+                test -n "$used"
+                ls .build/repositories | grep -vxF "$used" | while read -r unused; do rm -rf ".build/repositories/$unused"; done
                 """
             return ["sh", "-c", script, "fetch"] + only
         }
@@ -129,7 +132,7 @@
             say: (Swift.String) -> Void = { _ in }
         ) -> Process.Output {
             if fetch(only) {
-                let output = run(["package"] + caching + ["--skip-update", "update"] + only)
+                let output = run(["package"] + caching + ["--disable-dependency-cache", "--skip-update", "update"] + only)
                 if output.succeeded || output.signaled { return output }
                 say("SwiftPM did not resolve the packages fetched for it, so it fetches them itself:\n\(tail(output))")
             } else {

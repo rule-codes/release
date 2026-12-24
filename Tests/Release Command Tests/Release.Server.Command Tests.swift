@@ -137,7 +137,7 @@
         @Test
         func `packages fetched side by side are resolved without another fetch`() {
             let result = Self.updating([Self.output(0)], only: ["census"], fetched: true)
-            #expect(result.runs == [["package", "--cache-path", "/c", "--skip-update", "update", "census"]])
+            #expect(result.runs == [["package", "--cache-path", "/c", "--disable-dependency-cache", "--skip-update", "update", "census"]])
         }
 
         @Test
@@ -167,7 +167,7 @@
         }
 
         @Test
-        func `a name without a checkout does not keep the packages after it from being fetched`() throws {
+        func `a name without a checkout does not keep the packages after it from being fetched, and a clone no checkout uses is removed`() throws {
             let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
             let folder = Swift.String(program.run(["mktemp", "-d"]).output.trimming(where: \.isWhitespace))
             defer { _ = program.run(["rm", "-r", folder]) }
@@ -179,9 +179,10 @@
                     for name in first last; do
                         git init --quiet "origin/$name"
                         git -C "origin/$name" -c user.name=invented -c user.email=invented@example.com commit --quiet --allow-empty -m "$name"
-                        git clone --quiet --bare "$PWD/origin/$name" "clones/$name" 2> /dev/null
-                        git clone --quiet "$PWD/clones/$name" ".build/checkouts/$name" 2> /dev/null
+                        git clone --quiet --bare "$PWD/origin/$name" ".build/repositories/$name" 2> /dev/null
+                        git clone --quiet "$PWD/.build/repositories/$name" ".build/checkouts/$name" 2> /dev/null
                     done
+                    git clone --quiet --bare "$PWD/origin/first" ".build/repositories/first-unused" 2> /dev/null
                     """,
                 ],
                 in: package
@@ -189,8 +190,9 @@
             #expect(made.succeeded)
             #expect(program.run(Release.Server.Builder.fetching(["first", "gone", "last"]), in: package).succeeded)
             for name in ["first", "last"] {
-                #expect(program.run(["test", "-e", "\(folder)/clones/\(name)/FETCH_HEAD"]).succeeded, "\(name)")
+                #expect(program.run(["test", "-e", "\(folder)/.build/repositories/\(name)/FETCH_HEAD"]).succeeded, "\(name)")
             }
+            #expect(program.run(["ls", "\(folder)/.build/repositories"]).output == "first\nlast\n")
         }
 
         @Test
