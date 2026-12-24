@@ -33,7 +33,7 @@
                 method: question.method,
                 target: .resource(question.address),
                 headers: IETF.RFC.`9110`.Message.Headers(question.headers),
-                content: question.body.map { Swift.Array($0.utf8).map(Byte.init(bitPattern:)) }
+                content: question.body.map { $0.utf8.map(Byte.init(bitPattern:)) }
             )
         }
 

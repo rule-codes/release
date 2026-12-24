@@ -82,7 +82,7 @@
 
         func write(_ text: Swift.String, to path: Path::Path) throws(Release.App.Failure) {
             do {
-                try writing.write(Swift.Array(text.utf8).map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init())
+                try writing.write(text.utf8.map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init())
             } catch {
                 throw .init("could not write \(path): \(error)")
             }

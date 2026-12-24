@@ -36,7 +36,7 @@
         package func callAsFunction(_ line: Swift.String) {
             print(line)
             guard let file else { return }
-            let bytes = Swift.Array((line + "\n").utf8).map(Byte.init(bitPattern:))
+            let bytes = (line + "\n").utf8.map(Byte.init(bitPattern:))
             do throws(File.System.Write.Append.Error) {
                 try File.System.Write.Append.append(bytes.span, to: file)
             } catch {

@@ -188,7 +188,7 @@
         static func write(_ text: Swift.String, _ path: Path::Path, _ writing: File.System.Writing = .system) throws(Release.Server.Cause) {
             do {
                 try writing.write(
-                    Swift.Array(text.utf8).map(Byte.init(bitPattern:)),
+                    text.utf8.map(Byte.init(bitPattern:)),
                     to: path,
                     intermediates: .created,
                     options: .init()

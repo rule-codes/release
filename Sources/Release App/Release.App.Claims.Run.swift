@@ -11,7 +11,7 @@
                 for line in events.split(separator: "\n") {
                     let record: IETF.RFC.`8259`.Value
                     do throws(IETF.RFC.`8259`.Error) {
-                        record = try IETF.RFC.`8259`.Decode.parse(Swift.Array(line.utf8).map(Byte.init(bitPattern:)))
+                        record = try IETF.RFC.`8259`.Decode.parse(line.utf8.map(Byte.init(bitPattern:)))
                     } catch {
                         continue
                     }

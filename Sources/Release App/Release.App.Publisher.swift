@@ -46,7 +46,7 @@
     extension Release.App.Publisher {
         public func forbidden(in bytes: [Byte]) -> [Swift.String] {
             forbidden.filter { text in
-                let needle = Swift.Array(text.utf8).map(Byte.init(bitPattern:))
+                let needle = text.utf8.map(Byte.init(bitPattern:))
                 guard !needle.isEmpty, bytes.count >= needle.count else { return false }
                 return bytes.indices.dropLast(needle.dropFirst().count).contains { start in bytes[start..<(start + needle.count)].elementsEqual(needle) }
             }
