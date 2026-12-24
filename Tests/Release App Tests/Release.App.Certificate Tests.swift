@@ -5,7 +5,7 @@
     @Suite
     struct `Release.App.Certificate Tests` {
         static func instant(_ day: Swift.String) -> Time.Instant {
-            Time.Instant(secondsSinceUnixEpoch: Int64(ISO.`8601`.CalendarDate(extended: day)!.daysSinceUnixEpoch) * 86_400 + 43_200)
+            Time.Instant(secondsSinceUnixEpoch: Int64(ISO.`8601`.`1`.CalendarDate(extended: day)!.daysSinceUnixEpoch) * 86_400 + 43_200)
         }
 
         static let identity = Release.App.Signing.Identity(

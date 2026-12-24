@@ -1,7 +1,7 @@
 #if Server
     extension Release.Server {
         public struct Check: Sendable, Hashable {
-            public let database: ISO.`9075`.Identifier
+            public let database: ISO.`9075`.`2`.Identifier
 
             public let variable: Environment.Name
 
@@ -18,7 +18,7 @@
             public let replay: Release.Server.Replay?
 
             public init(
-                database: ISO.`9075`.Identifier,
+                database: ISO.`9075`.`2`.Identifier,
                 variable: Environment.Name,
                 environment: [Environment.Name: Swift.String] = [:],
                 port: IETF.RFC.`3986`.URI.Port = .init(8080),

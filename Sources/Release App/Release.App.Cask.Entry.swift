@@ -5,11 +5,11 @@
 
             public let direct: Release.App.Direct
 
-            public let sha256: NIST.FIPS.`180-4`.Digest
+            public let sha256: NIST.FIPS.`180`.Digest
 
             public let requirements: Release.App.Requirements
 
-            public init(build: Release.App.Build, direct: Release.App.Direct, sha256: NIST.FIPS.`180-4`.Digest, requirements: Release.App.Requirements) {
+            public init(build: Release.App.Build, direct: Release.App.Direct, sha256: NIST.FIPS.`180`.Digest, requirements: Release.App.Requirements) {
                 self.build = build
                 self.direct = direct
                 self.sha256 = sha256

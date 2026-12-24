@@ -22,7 +22,7 @@
             guard let expiry else { return "its expiry could not be read" }
             guard now + margin < expiry else {
                 var day = "\(expiry.seconds)"
-                do { day = "\(try ISO.`8601`.CalendarDate(expiry, in: .utc))" } catch {}
+                do { day = "\(try ISO.`8601`.`1`.CalendarDate(expiry, in: .utc))" } catch {}
                 return "it expires on \(day); reissue it first"
             }
             return nil

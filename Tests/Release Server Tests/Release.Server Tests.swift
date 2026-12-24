@@ -362,7 +362,7 @@
                     version: .init(major: 6, minor: 4, patch: 2),
                     sdk: try .init("sdk"),
                     bundle: try IETF.RFC.`3986`.URI("https://example.com/sdk.tar.gz"),
-                    checksum: try #require(NIST.FIPS.`180-4`.Digest(hex: String(repeating: "ab", count: 32))),
+                    checksum: try #require(NIST.FIPS.`180`.Digest(hex: String(repeating: "ab", count: 32))),
                     triple: try LLVM.Triple("x86_64-swift-linux-musl")
                 )
             }

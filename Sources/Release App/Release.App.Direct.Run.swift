@@ -1,5 +1,5 @@
 #if App
-    import NIST_FIPS_180_4
+    import NIST_FIPS_180
     import File_System
     import Kernel_File
     extension Release.App.Direct {
@@ -231,7 +231,7 @@
             try feed.sign(feed: appcast)
 
             guard let bytes = machine.bytes(zip) else { throw .init("could not read \(zip)") }
-            let digest = NIST.FIPS.`180-4`.SHA256.digest(bytes)
+            let digest = NIST.FIPS.`180`.SHA256.digest(bytes)
             guard let text = cask.render(.init(build: build, direct: direct, sha256: digest, requirements: requirements)) else {
                 throw .init("the tap has no name for macOS \(minimum)")
             }

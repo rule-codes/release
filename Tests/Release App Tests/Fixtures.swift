@@ -64,7 +64,7 @@
         }
     }
 
-    extension ISO.`8601`.CalendarDate {
+    extension ISO.`8601`.`1`.CalendarDate {
         static func d(_ text: Swift.String) -> Self {
             guard let value = Self(extended: text) else { fatalError("\(text)") }
             return value

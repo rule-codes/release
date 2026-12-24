@@ -129,8 +129,8 @@
             try execute(["git", "commit", "-qm", message], in: directory)
         }
 
-        func today() -> ISO.`8601`.CalendarDate? {
-            do { return try ISO.`8601`.CalendarDate(now(), in: .utc) } catch { return nil }
+        func today() -> ISO.`8601`.`1`.CalendarDate? {
+            do { return try ISO.`8601`.`1`.CalendarDate(now(), in: .utc) } catch { return nil }
         }
 
         func scratch(_ name: Swift.String) throws(Release.App.Failure) -> Path::Path {

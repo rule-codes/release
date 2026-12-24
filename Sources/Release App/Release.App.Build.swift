@@ -5,9 +5,9 @@
 
             public let version: Version.Tools
 
-            public let day: ISO.`8601`.CalendarDate
+            public let day: ISO.`8601`.`1`.CalendarDate
 
-            public let features: ISO.`8601`.CalendarDate
+            public let features: ISO.`8601`.`1`.CalendarDate
 
             public let rebuild: Int
 
@@ -16,8 +16,8 @@
             public init?(
                 app: Release.App,
                 version: Version.Tools,
-                day: ISO.`8601`.CalendarDate,
-                fixes: ISO.`8601`.CalendarDate? = nil,
+                day: ISO.`8601`.`1`.CalendarDate,
+                fixes: ISO.`8601`.`1`.CalendarDate? = nil,
                 released: [Swift.String] = []
             ) {
                 if let fixes, !(fixes < day) { return nil }
@@ -46,11 +46,11 @@
 
         public var archive: Swift.String { "\(app.name)-\(version).zip" }
 
-        public static func features(project: Swift.String) -> ISO.`8601`.CalendarDate? {
+        public static func features(project: Swift.String) -> ISO.`8601`.`1`.CalendarDate? {
             guard let match = project.firstMatch(of: /"CURRENT_PROJECT_VERSION": "([0-9]{8})(\.[0-9]{8})?(\.[1-9][0-9]{0,6})?"/) else {
                 return nil
             }
-            return ISO.`8601`.CalendarDate(basic: match.output.1)
+            return ISO.`8601`.`1`.CalendarDate(basic: match.output.1)
         }
 
         public static func stated(project: Swift.String) -> Swift.String? {
@@ -120,7 +120,7 @@
         ) throws(Release.App.Failure) {
             guard let day = machine.today() else { throw .init("today could not be read from the clock") }
             let project = machine.text(repository / app.settings)
-            var fixes: ISO.`8601`.CalendarDate?
+            var fixes: ISO.`8601`.`1`.CalendarDate?
             if kind == .fix {
                 guard let features = project.flatMap(Self.features) else { throw .init("\(app.settings) states no build to fix") }
                 fixes = features
