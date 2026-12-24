@@ -39,7 +39,7 @@
 
         func name(of id: Swift.String) -> Swift.String {
             let name = functions.first { $0.id == id }?.name ?? ""
-            let suite = suites.keys.filter { id.hasPrefix($0 + "/") }.max { $0.count < $1.count }.flatMap { suites[$0] }
+            let suite = suites.keys.lazy.filter { id.hasPrefix($0 + "/") }.max { $0.count < $1.count }.flatMap { suites[$0] }
             return "\(suite ?? "")/\(name)"
         }
     }

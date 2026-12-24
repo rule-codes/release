@@ -24,7 +24,7 @@
             return Self(
                 take: { _ in
                     for _ in 0..<100 {
-                        let ticket = (tickets().map(\.number).max() ?? .zero) + .one
+                        let ticket = (tickets().lazy.map(\.number).max() ?? .zero) + .one
                         guard let path = file(ticket, .building) else { return nil }
                         do {
                             try writing.write(Swift.Array(process.utf8).map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init(strategy: .noClobber))

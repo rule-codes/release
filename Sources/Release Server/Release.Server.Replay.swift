@@ -38,7 +38,7 @@
         static let cut: Swift.Duration = .milliseconds(5)
 
         static func resident(in text: Swift.String) -> Int64? {
-            text.split(separator: "\n").compactMap { line -> Int64? in
+            text.split(separator: "\n").lazy.compactMap { line -> Int64? in
                 guard line.hasPrefix("VmRSS:") else { return nil }
                 guard let kibibytes = Int64(line.dropFirst("VmRSS:".count).filter(\.isNumber)) else { return nil }
                 return kibibytes * 1024
