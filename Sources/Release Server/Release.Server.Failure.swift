@@ -15,6 +15,8 @@
 
             case untested(Swift.String)
 
+            case unproven([Release.Server.Test], Swift.String)
+
             case unpackaged(Swift.String)
 
             case unchecked(Swift.String)
@@ -45,6 +47,7 @@
             case .unresolved(let said): "the dependencies were not resolved:\n\(said)"
             case .unbuilt(let said): "the Linux build failed; nothing was pushed:\n\(said)"
             case .untested(let said): "the server's tests failed; no pins were recorded:\n\(said)"
+            case .unproven(let tests, let said): "a required test did not pass, so nothing was pushed: \(tests.map(\.filter).joined(separator: ", "))\n\(said)"
             case .unpackaged(let said): "the image was not made; nothing was pushed:\n\(said)"
             case .unchecked(let said): "the image failed its check; nothing was pushed:\n\(said)"
             case .unpushed(let said): "the registry refused the image; nothing was deployed:\n\(said)"

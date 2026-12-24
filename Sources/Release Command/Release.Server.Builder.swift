@@ -85,6 +85,12 @@
                 test: { input throws(Release.Server.Cause) in
                     let tested = program.run(fixed + Self.testing(swift, caching: caching, environment: input.environment), in: package)
                     guard tested.succeeded else { throw .init(Self.tail(tested)) }
+                },
+                require: { input throws(Release.Server.Cause) in
+                    let arguments = Self.testing(swift, caching: caching, environment: input.environment) + ["--filter", input.test.filter]
+                    let tested = program.run(fixed + arguments, in: package)
+                    guard tested.succeeded else { throw .init(Self.tail(tested)) }
+                    if let unmet = Self.unmet(tested) { throw .init(unmet) }
                 }
             )
         }
@@ -96,6 +102,17 @@
         package static func testing(_ swift: Path::Path, caching: [Swift.String], environment: [Environment.Name: Swift.String]) -> [Swift.String] {
             environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
                 + [swift.string, "test"] + caching + ["--force-resolved-versions"]
+        }
+
+        package static func unmet(_ output: Process.Output) -> Swift.String? {
+            let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n")).map { plain($0) }
+            if lines.contains(where: { $0.contains("No matching test cases were run") }) { return "no test matches the name" }
+            let skipped = lines.filter { line in
+                let said = line.drop { $0 != " " }.drop { $0 == " " }
+                return (said.hasPrefix("Test ") || said.hasPrefix("Suite "))
+                    && (said.hasSuffix(" skipped.") || said.hasSuffix(" skipped") || said.contains(" skipped: "))
+            }
+            return skipped.isEmpty ? nil : "it was skipped:\n" + skipped.joined(separator: "\n")
         }
 
         package static func copying(from bin: Path::Path, to resources: Path::Path) -> [Swift.String] {

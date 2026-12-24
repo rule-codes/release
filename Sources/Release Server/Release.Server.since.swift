@@ -59,7 +59,13 @@
             if !mode.founder { try await ready(machine) }
 
             let running = machine.registry.healthy().first ?? machine.host.running()
-            let (commit, tag) = try made(checkout, ticket, mode, running, machine, took)
+            let (commit, tag, moved) = try made(checkout, ticket, mode, running, machine, took)
+
+            if !required.isEmpty {
+                try machine.current(ticket)
+                try await prove(moved, machine)
+                took("the required tests")
+            }
 
             if let check {
                 let migrations: Check.Migrations
@@ -130,7 +136,7 @@
             _ running: OCI.Distribution.Reference?,
             _ machine: Machine,
             _ took: (Swift.String) -> Void
-        ) throws(Failure) -> (commit: Commit, tag: OCI.Distribution.Reference) {
+        ) throws(Failure) -> (commit: Commit, tag: OCI.Distribution.Reference, moved: [Swift.String]) {
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
             try known(mode, before)
             let route = route(keeping: before, mode)
@@ -150,7 +156,7 @@
 
             if let kept = machine.registry.kept(tree: commit.tree) {
                 machine.log("\(kept) was built from this tree \(commit.tree); it is not built again")
-                return (commit, kept)
+                return (commit, kept, moved)
             }
             let tag: OCI.Distribution.Reference
             do throws(OCI.Distribution.Tag.Error) {
@@ -165,7 +171,7 @@
             took("the Linux build")
             do throws(Cause) { try machine.registry.build(tag, tree: commit.tree) } catch { throw .unpackaged(error.text) }
             took("the image")
-            return (commit, tag)
+            return (commit, tag, moved)
         }
 
         static func since(_ moved: [Swift.String]) -> Swift.String {

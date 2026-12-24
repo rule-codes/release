@@ -243,9 +243,14 @@
                     that the image before it migrated, asks it the server's own requests, pushes it and hands it to the \
                     Clever Cloud application. An image made before from the same commit and pins is not built again. When \
                     the live server does not answer as expected, the image before runs again. When the build fails, it stops, and \
-                    names the product's own packages that broke it. It runs no tests: CI and the \
-                    session that pushes do. Before all this it builds itself again when main of rule-codes/release moved, \
+                    names the product's own packages that broke it. It runs only the tests the server requires: the \
+                    others are run by CI and the session that pushes. Before all this it builds itself again when main of rule-codes/release moved, \
                     and goes on as it was when that does not build.
+
+                    A server may require tests, each by a name `swift test --filter` takes. A release runs them on the Mac, \
+                    at the commit and pins it releases, beside the throwaway database when the server names a check, before \
+                    it pushes the image. A required test that fails, is skipped or matches no test stops the release, which \
+                    names it. Founder mode and `dry-run` run them too.
 
                     `without <package ...>` is a release that keeps the product's own packages it names at what main \
                     holds and takes the newest of the others. A release that stopped on such a package prints this order. \

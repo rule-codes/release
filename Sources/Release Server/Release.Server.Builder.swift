@@ -10,6 +10,8 @@
                 func build() throws(Release.Server.Cause)
 
                 func test(environment: [Environment.Name: Swift.String]) throws(Release.Server.Cause)
+
+                func require(_ test: Release.Server.Test, environment: [Environment.Name: Swift.String]) throws(Release.Server.Cause)
             }
         }
     }

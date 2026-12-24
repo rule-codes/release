@@ -112,5 +112,25 @@
             tools.answer("/tools/bin/swift test", Tools.output(1, error: "error: a test failed"))
             #expect(throws: Release.Server.Cause.self) { try builder().test(environment: [:]) }
         }
+
+        @Test
+        func `a required test runs alone, and passes only when a test of its name ran and none was skipped`() throws {
+            let builder = try builder()
+            func cause() -> Swift.String? {
+                do throws(Release.Server.Cause) { try builder.require(.init("Legal Tests"), environment: [:]) } catch { return error.text }
+                return nil
+            }
+            tools.answer("/tools/bin/swift test", Tools.output(0, "✔ Test \"a skipped row is counted\" passed after 0.001 seconds.\n"))
+            #expect(cause() == nil)
+            #expect(tools.ran == ["/tools/bin/swift test --cache-path /cache --force-resolved-versions --filter Legal Tests"])
+            tools.answer("/tools/bin/swift test", Tools.output(0, error: "warning: No matching test cases were run\n"))
+            #expect(cause() == "no test matches the name")
+            tools.answer("/tools/bin/swift test", Tools.output(0, "➜ Test \"terms\" skipped: \"off\"\n✔ Test run with 1 test in 1 suite passed.\n"))
+            #expect(cause() == "it was skipped:\n➜ Test \"terms\" skipped: \"off\"")
+            tools.answer("/tools/bin/swift test", Tools.output(0, "➜ Suite \"Legal\" skipped.\n"))
+            #expect(cause()?.hasPrefix("it was skipped") == true)
+            tools.answer("/tools/bin/swift test", Tools.output(1, error: "error: a test failed"))
+            #expect(cause()?.hasSuffix("error: a test failed") == true)
+        }
     }
 #endif

@@ -19,6 +19,7 @@
             var unbuilts: [String?] = []
             var unresolveds: [String?] = []
             var untested: String?
+            var unproven: String?
             var tested: [[Environment.Name: String]] = []
             var committed = "c1"
             var commits: [String] = []
@@ -157,6 +158,11 @@
                         self.note("test")
                         self.state.withLock { $0.tested.append(input.environment) }
                         if let failure = self.read(\.untested) { throw .init(failure) }
+                    },
+                    require: { input throws(Release.Server.Cause) in
+                        self.note("require \(input.test.filter)")
+                        self.state.withLock { $0.tested.append(input.environment) }
+                        if input.test.filter == self.read(\.unproven) { throw .init("error: the page lacks the words") }
                     }
                 ),
                 registry: .init(

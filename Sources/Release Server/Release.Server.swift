@@ -21,6 +21,8 @@
 
             public let after: [Dependency]
 
+            public let required: [Test]
+
             public let live: [Check.Request]
 
             public let publication: Publication?
@@ -36,10 +38,12 @@
                 check: Check? = nil,
                 own: [Package.Resolution.Reference.Identity] = [],
                 after: [Dependency] = [],
+                required: [Test] = [],
                 live: [Check.Request] = [],
                 publication: Publication? = nil
             ) {
                 self.after = after
+                self.required = required
                 self.live = live
                 self.publication = publication
                 self.product = product
@@ -155,17 +159,40 @@
         }
 
         func test(_ moved: [Swift.String], _ machine: Machine) async throws(Failure) {
+            do throws(Cause) {
+                try await beside(machine) { environment throws(Cause) in try machine.builder.test(environment: environment) }
+            } catch {
+                throw .untested(Self.since(moved) + error.text)
+            }
+        }
+
+        func prove(_ moved: [Swift.String], _ machine: Machine) async throws(Failure) {
+            var running: Test?
+            do throws(Cause) {
+                try await beside(machine) { environment throws(Cause) in
+                    for test in required {
+                        running = test
+                        try machine.builder.require(test, environment: environment)
+                        machine.log("required test \(test.filter) passed")
+                    }
+                }
+            } catch {
+                throw .unproven(running.map { [$0] } ?? required, Self.since(moved) + error.text)
+            }
+        }
+
+        private func beside(_ machine: Machine, _ tests: ([Environment.Name: Swift.String]) throws(Cause) -> Void) async throws(Cause) {
             guard let check else {
                 machine.log("WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped")
-                return try test(with: [:], moved, machine)
+                return try tests([:])
             }
             let names: Check.Names
-            do throws(Engine.Name.Error) { names = try Check.Names(product.underlying) } catch { throw .untested("the database's names are not ones Docker takes: \(error)") }
+            do throws(Engine.Name.Error) { names = try Check.Names(product.underlying) } catch { throw .init("the database's names are not ones Docker takes: \(error)") }
             machine.engine.remove(names.containers, network: names.network)
             defer { machine.engine.remove(names.containers, network: names.network) }
-            if let failure = await check.serve(names, machine) { throw .untested(failure) }
+            if let failure = await check.serve(names, machine) { throw .init(failure) }
             guard let port = machine.engine.address(of: names.database, port: Check.published)?.port else {
-                throw .untested("the throwaway database publishes no port")
+                throw .init("the throwaway database publishes no port")
             }
             let environment: [Environment.Name: Swift.String]
             do throws(Environment.Name.Error) {
@@ -176,13 +203,9 @@
                     try Environment.Name("POSTGRES_DB"): check.database.name,
                 ]
             } catch {
-                throw .untested("the database's own values are not valid: \(error)")
+                throw .init("the database's own values are not valid: \(error)")
             }
-            try test(with: environment, moved, machine)
-        }
-
-        private func test(with environment: [Environment.Name: Swift.String], _ moved: [Swift.String], _ machine: Machine) throws(Failure) {
-            do throws(Cause) { try machine.builder.test(environment: environment) } catch { throw .untested(Self.since(moved) + error.text) }
+            try tests(environment)
         }
 
         func publish(from image: OCI.Distribution.Reference, _ machine: Machine) {
