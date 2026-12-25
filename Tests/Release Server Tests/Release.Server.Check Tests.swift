@@ -198,7 +198,7 @@
                     requests: [.init(path: ["pages"]), .init(path: ["asks-elsewhere"])],
                     replay: .init(
                         census: try .init("https://census.example/hooks/census/replay"),
-                        secret: .init(service: "census reading"),
+                        secret: .init(service: "census reading", account: "census"),
                         except: [.init(path: ["asks-elsewhere"])],
                         passes: 2,
                         repeats: 3
@@ -235,7 +235,7 @@
             let bench = Bench { $0.resident = [100, 200, 200] }
             _ = try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
             #expect(!bench.read(\.asked).contains { $0.body != nil })
-            #expect(bench.read(\.log).contains { $0.contains("holds no item of service census reading") })
+            #expect(bench.read(\.log).contains { $0.contains("holds no item of service census reading, account census") })
         }
 
         @Test

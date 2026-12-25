@@ -27,6 +27,15 @@
         }
 
         @Test
+        func `the help says how to get past a broken pin, how often update runs, and the law on packages`() {
+            let help = Release.Server.Command.help.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            #expect(help.contains("p=<server>-release; swift build --package-path $p || swift package update --package-path $p; swift run --package-path $p"))
+            #expect(help.contains("Once the broken package is repaired, the same command runs again with no step by hand."))
+            #expect(help.contains("Run it once on a day the server is released"))
+            #expect(help.contains("A release moves only the server's own packages."))
+        }
+
+        @Test
         func `the first argument is the order, and founder takes the packages that may move`() {
             #expect(Release.Server.Command.order([]) == .release(.normal))
             #expect(Release.Server.Command.order(["dry-run"]) == .release(.dry))

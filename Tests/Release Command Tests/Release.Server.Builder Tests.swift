@@ -114,6 +114,33 @@
         }
 
         @Test
+        func `the tail of a failed test keeps the detail lines under each recorded issue`() {
+            let failed = """
+                ✘ Test "a price holds" recorded an issue at Price Tests.swift:5:5: Expectation failed: price == 2
+                ↳ the price of the plan
+                  moved since the last release
+                ↳ price == 2 → false
+                ↳   price → 1
+                ✘ Test "a price holds" failed after 0.001 seconds with 1 issue.
+                """
+            let passed = Swift.String(repeating: "✔ Test \"another\" passed after 0.001 seconds.\n", count: 30)
+            let tail = Release.Server.Builder.tail(Tools.output(1, failed + "\n" + passed))
+            #expect(tail.hasSuffix(Swift.String(failed.split(separator: "\n").dropLast().joined(separator: "\n"))))
+        }
+
+        @Test
+        func `the tail keeps few detail lines of one issue, and says each line once`() {
+            let issue = "✘ Test counted() recorded an issue at T.swift:1:1: Expectation failed: rows.isEmpty"
+            let details = (1...50).map { "↳ row \($0)" }
+            let tail = Release.Server.Builder.tail(Tools.output(1, ([issue] + details).joined(separator: "\n")))
+            let lines = tail.split(separator: "\n").map { Swift.String($0) }
+            #expect(lines.filter { $0 == issue }.count == 1)
+            #expect(lines.filter { $0 == "↳ row 12" }.count == 1)
+            #expect(Swift.Set(lines).count == lines.count)
+            #expect(lines.count <= 34)
+        }
+
+        @Test
         func `a required test runs alone, and passes only when a test of its name ran and none was skipped`() throws {
             let builder = try builder()
             func cause() -> Swift.String? {

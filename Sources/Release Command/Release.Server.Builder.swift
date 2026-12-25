@@ -197,14 +197,38 @@
         package static func tail(_ output: Process.Output) -> Swift.String {
             let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n")).map { plain($0) }
             var seen: Swift.Set<Swift.String> = []
-            let errors = lines.filter { ($0.contains("error:") || $0.contains(" recorded an issue ")) && !Self.echoes.contains($0) && seen.insert($0).inserted }
-            let named = errors.filter { !$0.contains("failed with a nonzero exit code") }
-            let last = lines.suffix(20).filter { !seen.contains($0) && !Self.echoes.contains($0) }
+            let errors = lines.indices.filter {
+                let line = lines[$0]
+                return (line.contains("error:") || line.contains(" recorded an issue ")) && !Self.echoes.contains(line) && seen.insert(line).inserted
+            }
+            let named = errors.filter { !lines[$0].contains("failed with a nonzero exit code") }
+            var shown: [Swift.String] = []
+            var taken: Swift.Set<Swift.Int> = []
+            var room = Self.details.all
+            for index in (named.isEmpty ? errors : named).prefix(40) {
+                var under: Swift.ArraySlice<Swift.String> = []
+                if lines[index].contains(" recorded an issue ") {
+                    under = lines[(index + 1)...].prefix(Swift.min(Self.details.each, room)).prefix(while: Self.detail)
+                }
+                room -= under.count
+                taken.formUnion(under.indices)
+                shown.append(lines[index])
+                shown.append(contentsOf: under)
+            }
+            let last = lines.indices.suffix(20)
+                .filter { !taken.contains($0) && !seen.contains(lines[$0]) && !Self.echoes.contains(lines[$0]) }
+                .map { lines[$0] }
             let status = output.status == .signaled(signal: 9) ? "\(output.exit): the process was killed, most often because it ran out of memory" : output.exit
-            return (last + [status] + (named.isEmpty ? errors : named).prefix(40)).joined(separator: "\n")
+            return (last + [status] + shown).joined(separator: "\n")
         }
 
         static let echoes = ["error: Build failed", "error: fatalError"]
+
+        static let details = (each: 12, all: 40)
+
+        static func detail(_ line: Swift.String) -> Swift.Bool {
+            line.hasPrefix("↳") || line.hasPrefix("±") || line.hasPrefix("  ")
+        }
 
         package static func plain(_ line: Substring) -> Swift.String {
             var text = ""

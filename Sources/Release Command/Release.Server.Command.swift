@@ -252,6 +252,21 @@
                     it pushes the image. A required test that fails, is skipped or matches no test stops the release, which \
                     names it. Founder mode and `dry-run` run them too.
 
+                    A release moves only the server's own packages. It takes the newest of them over the pins main holds, and \
+                    every other package stays where it is; a server that names none is built on those pins as they are. Only a \
+                    first release, with no pins on main, takes every package at its latest.
+
+                    The server's repository holds an executable that is one call, in a package of its own that keeps no \
+                    `Package.resolved` in git. A release is
+
+                    lockf -k /tmp/swift-release.lock sh -c 'p=<server>-release; swift build --package-path $p || swift package update --package-path $p; swift run --package-path $p'
+
+                    The command updates itself in two places. When its build is sound, it updates its own package as \
+                    described above. When the build is not sound, because a dependency of the command was broken at the pins \
+                    of the local pin file, the executable cannot run to update anything: the `swift build` fails, \
+                    `swift package update` then resolves the command's own dependencies afresh, and `swift run` builds on the \
+                    newest heads. Once the broken package is repaired, the same command runs again with no step by hand.
+
                     `without <package ...>` is a release that keeps the product's own packages it names at what main \
                     holds and takes the newest of the others. A release that stopped on such a package prints this order. \
                     Its last lines say what is not in it.

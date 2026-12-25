@@ -1,5 +1,6 @@
 #if Command
     import Command
+    import Keychain
     import Process
     import Testing
     @testable import Release_Command
@@ -65,6 +66,12 @@
                 token: .init(service: "rule-codes-release-tests-no-such-item", account: "none")
             )
             #expect(try machine().publisher.publish([:], subject: "x", to: publication) == .tokenless)
+        }
+
+        @Test
+        func `a release asks the login keychain for its secrets`() throws {
+            let item = Keychain.Item(service: "rule-codes-release-tests-no-such-item", account: "none")
+            #expect(try machine().secret(item) == nil)
         }
 
         @Test
