@@ -28,9 +28,16 @@
                         if try client.staged(at: root).contains(resolved.string) {
                             _ = try client.commit(message: input.message, at: root)
                         }
-                        let head = try client.head(at: root)
-                        let tree = try client.tree(of: head, at: root)
-                        return .init(id: head, tree: tree)
+                        return .init(id: try client.head(at: root))
+                    } catch {
+                        throw Self.cause(error)
+                    }
+                },
+                join: { input throws(Release.Server.Cause) in
+                    do throws(Git.Client.Error) {
+                        try client.discard(at: root)
+                        try client.checkout(detached: input.head, at: root)
+                        try client.merge("\(input.commit)", mode: .ours, at: root)
                     } catch {
                         throw Self.cause(error)
                     }
@@ -38,8 +45,6 @@
                 place: { input throws(Release.Server.Cause) in
                     let bytes: [UInt8]?
                     do throws(Git.Client.Error) {
-                        try client.discard(at: root)
-                        try client.checkout(detached: input.head, at: root)
                         bytes = try client.contents(of: tracked, at: input.commit, in: root)
                     } catch {
                         throw Self.cause(error)
@@ -80,7 +85,13 @@
                         let now = try client.probe(remote, ref: main.branch).object
                         if now == input.commit { return .recorded }
                         guard now == input.expected else { return .moved(now) }
-                        try client.push(input.commit, to: "origin", as: main.branch, at: root)
+                        do throws(Git.Client.Error) {
+                            try client.push(input.commit, to: "origin", as: main.branch, at: root)
+                        } catch {
+                            let newer = try client.probe(remote, ref: main.branch).object
+                            guard newer == input.expected else { return .moved(newer) }
+                            throw error
+                        }
                         return .recorded
                     } catch {
                         return .refused(Self.cause(error))

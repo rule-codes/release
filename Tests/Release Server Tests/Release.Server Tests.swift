@@ -116,10 +116,13 @@
                     commit: { _ in
                         self.note("commit")
                         let commit = self.state.withLock { state in state.commits.isEmpty ? state.committed : state.commits.removeFirst() }
-                        return .init(id: World.id(commit), tree: World.id("f1"))
+                        return .init(id: World.id(commit))
+                    },
+                    join: { input in
+                        self.note("join \(Release.Server.abbreviated(input.commit)) to \(Release.Server.abbreviated(input.head))")
                     },
                     place: { input in
-                        self.note("place \(Release.Server.abbreviated(input.commit)) on \(Release.Server.abbreviated(input.head))")
+                        self.note("place \(Release.Server.abbreviated(input.commit))")
                     },
                     head: { input throws(Release.Server.Cause) in
                         guard let head = self.read({ $0.heads["\(input.repository)"] }) else { throw .init("fatal: repository not found") }
@@ -762,7 +765,7 @@
             #expect(
                 world.read(\.events) == [
                     "prepare", "resolve", "commit", "build", "test", "record",
-                    "prepare", "place \(World.short("c1")) on \(World.short("e3"))", "commit", "build", "record",
+                    "prepare", "join \(World.short("c1")) to \(World.short("e3"))", "place \(World.short("c1"))", "commit", "build", "record",
                 ]
             )
             #expect(world.read(\.records) == [World.id("c1"), World.id("c2")])
@@ -935,7 +938,7 @@
         }
 
         @Test
-        func `an image built from this tree is pushed again without a build`() async throws {
+        func `an image built from this commit is pushed again without a build`() async throws {
             let world = World { $0.kept = OCI.Distribution.Reference(rawValue: "ghcr.io/owner/product:c0") }
             let outcome = try await Release.Server.example.run(world.machine)
             #expect(outcome.image == World.image("c0"))
@@ -982,6 +985,21 @@
             let outcome = try await Release.Server.example.run(world.machine)
             #expect(outcome.pins == .recorded)
             #expect(world.read(\.built) == 1)
+        }
+
+        @Test
+        func `a release whose main moved with its pins merges what it built and keeps main's pins`() async throws {
+            let world = World {
+                $0.recording = [.moved(World.id("e3")), .recorded]
+                $0.pinned = [World.id("e3"): World.resolved(["json": "a9"])]
+                $0.commits = ["c1", "c2"]
+            }
+            let outcome = try await Release.Server.example.run(world.machine)
+            #expect(outcome.pins == .unrecorded)
+            #expect(outcome.commit == World.id("c1"))
+            #expect(world.read(\.records) == [World.id("c1"), World.id("c2")])
+            #expect(world.read(\.events).suffix(4) == ["prepare", "join \(World.short("c1")) to \(World.short("e3"))", "commit", "record"])
+            #expect(world.logged.contains("main holds \(World.short("c1")) in its history"))
         }
 
         @Test

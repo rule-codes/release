@@ -238,8 +238,8 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 
 ### `Release.Server.Registry`
 
-- `kept(tree:)`
-- `build(_:tree:)`
+- `kept(commit:)`
+- `build(_:commit:)`
 - `push(_:)`
 - `prune(keeping:)`
 - `settle(previous:healthy:)`
@@ -249,7 +249,8 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 
 - `prepare()`
 - `commit(_:)`
-- `place(_:on:)`
+- `join(_:to:)`
+- `place(_:)`
 - `head(of:)`
 - `resolved(at:)`
 - `manifest(at:)`

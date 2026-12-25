@@ -329,7 +329,8 @@
             #expect(second.head == newer)
             #expect(source.resolved(at: newer) == source.resolved(at: first.head))
             #expect(source.manifest(at: newer) != source.manifest(at: first.head))
-            try source.place(tested.id, on: newer)
+            try source.join(tested.id, to: newer)
+            try source.place(tested.id)
             let carried = try source.commit("pins")
             guard case .recorded = source.record(carried.id, over: newer) else {
                 Issue.record("the pins were not recorded on the newer main")

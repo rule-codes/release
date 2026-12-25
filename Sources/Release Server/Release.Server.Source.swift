@@ -9,7 +9,9 @@
 
                 func commit(_ message: Swift.String) throws(Release.Server.Cause) -> Release.Server.Commit
 
-                func place(_ commit: Git.Object.ID, on head: Git.Object.ID) throws(Release.Server.Cause)
+                func join(_ commit: Git.Object.ID, to head: Git.Object.ID) throws(Release.Server.Cause)
+
+                func place(_ commit: Git.Object.ID) throws(Release.Server.Cause)
 
                 func head(of repository: IETF.RFC.`3986`.URI) throws(Release.Server.Cause) -> Git.Object.ID
 

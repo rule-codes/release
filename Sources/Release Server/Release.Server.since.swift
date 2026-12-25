@@ -159,8 +159,8 @@
             machine.log("release \(commit.id) with \(route.released) (running: \(running.map { "\($0)" } ?? "nothing"))")
             took("the update")
 
-            if let kept = machine.registry.kept(tree: commit.tree) {
-                machine.log("\(kept) was built from this tree \(commit.tree); it is not built again")
+            if let kept = machine.registry.kept(commit: commit.id) {
+                machine.log("\(kept) was built from this commit \(commit.short); it is not built again")
                 return (commit, kept, moved)
             }
             let tag: OCI.Distribution.Reference
@@ -174,7 +174,7 @@
                 throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode))
             }
             took("the Linux build")
-            do throws(Cause) { try machine.registry.build(tag, tree: commit.tree) } catch { throw .unpackaged(error.text) }
+            do throws(Cause) { try machine.registry.build(tag, commit: commit.id) } catch { throw .unpackaged(error.text) }
             took("the image")
             return (commit, tag, moved)
         }
@@ -236,20 +236,23 @@
         }
 
         func record(_ commit: Commit, over head: Git.Object.ID, by route: Route, saying what: Swift.String, _ machine: Machine) async -> Outcome.Pins {
-            var (commit, head) = (commit, head)
+            var target = (commit: commit, head: head, pins: Outcome.Pins.recorded)
             var tries: Cardinal = 1
             while true {
-                switch machine.source.record(commit.id, over: head) {
+                switch machine.source.record(target.commit.id, over: target.head) {
                 case .recorded:
-                    machine.log("main records \(commit.short), \(what)")
-                    return .recorded
+                    switch target.pins {
+                    case .recorded: machine.log("main records \(target.commit.short), \(what)")
+                    case .unrecorded: machine.log("main holds \(commit.short) in its history, at \(target.commit.short), and keeps its own pins")
+                    }
+                    return target.pins
 
                 case .moved(let newer):
                     guard tries < Waits.records, let carried = await carried(commit, from: head, by: route, machine) else {
                         machine.log("main moved to \(Self.abbreviated(newer)) since the fetch: the pins commit \(commit.short) is not on main, and the next release starts from the pins main holds")
                         return .unrecorded
                     }
-                    (commit, head) = carried
+                    target = carried
                     tries += .one
 
                 case .refused(let cause):
@@ -259,34 +262,42 @@
             }
         }
 
-        private func carried(_ commit: Commit, from head: Git.Object.ID, by route: Route, _ machine: Machine) async -> (commit: Commit, head: Git.Object.ID)? {
+        private func carried(
+            _ commit: Commit,
+            from head: Git.Object.ID,
+            by route: Route,
+            _ machine: Machine
+        ) async -> (commit: Commit, head: Git.Object.ID, pins: Outcome.Pins)? {
             let carried: Commit
             let checkout: Checkout
+            let pins: Outcome.Pins
             do throws(Cause) {
                 checkout = try machine.source.prepare()
-                guard machine.source.resolved(at: checkout.head) == machine.source.resolved(at: head) else {
+                pins = machine.source.resolved(at: checkout.head) == machine.source.resolved(at: head) ? .recorded : .unrecorded
+                if pins == .unrecorded {
                     machine.log("main's own pins changed in \(Self.abbreviated(checkout.head)), so these do not replace them")
-                    return nil
+                    guard route != .all else { return nil }
                 }
-                try machine.source.place(commit.id, on: checkout.head)
+                try machine.source.join(commit.id, to: checkout.head)
+                if pins == .recorded { try machine.source.place(commit.id) }
                 carried = try machine.source.commit(route.message)
-                machine.log("main moved to \(Self.abbreviated(checkout.head)) and its pins did not; \(carried.short) puts these pins on it")
+                machine.log("main moved to \(Self.abbreviated(checkout.head)); \(carried.short) merges \(commit.short) into it")
                 if route == .all { try machine.builder.build() }
             } catch {
-                machine.log("the pins could not be put on the newer main:\n\(error.text)")
+                machine.log("\(commit.short) could not be merged into the newer main:\n\(error.text)")
                 return nil
             }
-            guard route == .all else { return (carried, checkout.head) }
+            guard route == .all else { return (carried, checkout.head, pins) }
             guard machine.source.manifest(at: checkout.head) != machine.source.manifest(at: head) else {
                 machine.log("\(carried.short) builds; the tests ran on \(commit.short) and not again, because Package.swift is the same")
-                return (carried, checkout.head)
+                return (carried, checkout.head, pins)
             }
             do throws(Failure) { try await test([], machine) } catch {
                 machine.log("Package.swift changed on the newer main, and the tests do not pass on \(carried.short):\n\(error.reason)")
                 return nil
             }
             machine.log("Package.swift changed on the newer main, so the tests ran again, on \(carried.short), and pass")
-            return (carried, checkout.head)
+            return (carried, checkout.head, pins)
         }
 
         static func seconds(_ duration: Swift.Duration) -> Int64 { duration.components.seconds }

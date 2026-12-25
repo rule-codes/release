@@ -2,11 +2,9 @@
     extension Release.Server {
         public struct Commit: Sendable, Hashable {
             public let id: Git.Object.ID
-            public let tree: Git.Object.ID
 
-            public init(id: Git.Object.ID, tree: Git.Object.ID) {
+            public init(id: Git.Object.ID) {
                 self.id = id
-                self.tree = tree
             }
         }
     }

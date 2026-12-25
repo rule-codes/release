@@ -241,7 +241,8 @@
                     Without an argument it makes the release clone exactly main, takes the newest of the product's own \
                     packages, and no other, over the pins main holds, builds the static Linux binary and its image, runs the image beside a throwaway database \
                     that the image before it migrated, asks it the server's own requests, pushes it and hands it to the \
-                    Clever Cloud application. An image made before from the same commit and pins is not built again. When \
+                    Clever Cloud application. An image made before from the same commit is not built again. The commit it builds from is the one \
+                    the server states, and it is recorded on main: when main moved meanwhile, it is merged into main. When \
                     the live server does not answer as expected, the image before runs again. When the build fails, it stops, and \
                     names the product's own packages that broke it. It runs only the tests the server requires: the \
                     others are run by CI and the session that pushes. Before all this it builds itself again when main of rule-codes/release moved, \
@@ -280,7 +281,7 @@
 
                     `update` moves every package to its latest, builds the static Linux binary, runs the server's tests beside \
                     a throwaway database and only then records the pins on main, where the next release takes them. When \
-                    main moved meanwhile and its pins did not, it builds the newer main with these pins and records them \
+                    main moved meanwhile and its pins did not, it merges into the newer main, builds that and records it \
                     there; it runs the tests again only when Package.swift changed. It deploys nothing. Run it once on a day the server is released, and when a release stops because a \
                     package that is not the server's own is too old.
 
