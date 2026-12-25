@@ -208,7 +208,7 @@
         }
 
         static var subject: Release.Server.Replay.Subject {
-            get throws { .init(repository: "stack/product", commit: try #require(Git.Object.ID(rawValue: String(repeating: "c", count: 40)))) }
+            get throws { .init(repository: try .init("stack/product"), commit: try #require(Git.Object.ID(rawValue: String(repeating: "c", count: 40)))) }
         }
 
         @Test

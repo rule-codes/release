@@ -119,7 +119,11 @@
             let segments = repository.path.filter { !$0.isEmpty }
             guard segments.count == 2, let last = segments.last else { return nil }
             let name = last.hasSuffix(".git") ? Swift.String(last.dropLast(4)) : Swift.String(last)
-            return .init(repository: "\(segments[0])/\(name)", commit: commit.id)
+            do throws(IETF.RFC.`3986`.URI.Path.Error) {
+                return .init(repository: try .init(segments: [segments[0], name], root: .unrooted), commit: commit.id)
+            } catch {
+                return nil
+            }
         }
 
         func ready(_ machine: Machine) async throws(Failure) {
