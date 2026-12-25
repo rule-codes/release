@@ -195,8 +195,8 @@ let package = Package(
                 .product(name: "Git Client", package: "git"),
                 .product(name: "Byte", package: "byte", condition: .when(traits: ["Command"])),
                 .product(name: "Command", package: "command", condition: .when(traits: ["Command"])),
-                .product(name: "File System", package: "file-system"),
-                .product(name: "File System Interface", package: "file-system"),
+                .product(name: "File System", package: "file-system", condition: .when(traits: ["Command"])),
+                .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["Command"])),
                 .product(name: "HTTP", package: "http", condition: .when(traits: ["Command"])),
                 .product(name: "Kernel", package: "kernel"),
             ]
