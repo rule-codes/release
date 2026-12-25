@@ -10,6 +10,7 @@
     import Kernel_File
     import Path
     import Process
+    import Process_Current
     import Process_Interface
     import Time
 
