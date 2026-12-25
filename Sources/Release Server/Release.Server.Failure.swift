@@ -7,6 +7,8 @@
 
             case premature(Swift.String)
 
+            case unreleasable(Swift.String)
+
             case unended(Swift.String)
 
             case unresolved(Swift.String)
@@ -43,6 +45,7 @@
             case .unfetched(let said): "the clone could not be made exactly main:\n\(said)"
             case .stopped(let said): "stopped before the push: \(said)"
             case .premature(let said): "a release this one depends on is not live yet; nothing was built:\n\(said)"
+            case .unreleasable(let said): "the named commit is not released; nothing was built:\n\(said)"
             case .unended(let said): "an older release does not end; nothing was built:\n\(said)"
             case .unresolved(let said): "the dependencies were not resolved:\n\(said)"
             case .unbuilt(let said): "the Linux build failed; nothing was pushed:\n\(said)"

@@ -57,6 +57,8 @@
             var live: [String: Release.Server.Answer] = [:]
             var printed: [String: String] = ["legal terms.md": "# Terms\n", "legal version": "Version of 1 May 2026\n"]
             var publications: [(texts: [Git.Path: String], subject: String)] = []
+            var holding: [Git.Object.ID: [Git.Object.ID]] = [:]
+            var noted: [OCI.Distribution.Reference: Git.Object.ID] = [:]
             var published: Result<Release.Server.Published, Release.Server.Cause> = .success(.committed(World.id("a1")))
         }
 
@@ -120,6 +122,12 @@
                     },
                     join: { input in
                         self.note("join \(Release.Server.abbreviated(input.commit)) to \(Release.Server.abbreviated(input.head))")
+                    },
+                    contains: { input in
+                        input.commit == input.descendant || self.read { $0.holding[input.descendant]?.contains(input.commit) == true }
+                    },
+                    checkout: { input in
+                        self.note("checkout \(Release.Server.abbreviated(input.commit))")
                     },
                     place: { input in
                         self.note("place \(Release.Server.abbreviated(input.commit))")
@@ -269,6 +277,10 @@
                     },
                     stopped: { _ in self.read { $0.phase == .stopped } },
                     give: { input in self.state.withLock { $0.given.append(input.ticket) } }
+                ),
+                ledger: .init(
+                    commit: { input in self.read { $0.noted[input.image] } },
+                    keep: { input in self.state.withLock { $0.noted[input.image] = input.commit } }
                 ),
                 pause: { duration in
                     self.state.withLock { state in
@@ -790,25 +802,40 @@
                 $0.pinned = [World.id("e3"): World.resolved(["json": "a9"])]
             }
             #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
-            #expect(world.read(\.records) == [World.id("c1")])
+            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records + .one)
             #expect(world.logged.contains("main's own pins changed in \(World.short("e3"))"))
         }
 
         @Test
-        func `an update that does not build on the newer main records nothing there`() async throws {
+        func `an update whose main moved with its pins keeps the tested commit in main's history, to release by name`() async throws {
             let world = World {
-                $0.record = .moved(World.id("e3"))
+                $0.recording = [.moved(World.id("e3")), .recorded]
+                $0.pinned = [World.id("e3"): World.resolved(["json": "a9"])]
+                $0.commits = ["c1", "c2"]
+            }
+            #expect(try await Release.Server.example.update(world.machine) == .recorded)
+            #expect(world.read(\.events).suffix(4) == ["prepare", "join \(World.short("c1")) to \(World.short("e3"))", "commit", "record"])
+            #expect(world.read(\.records) == [World.id("c1"), World.id("c2")])
+            #expect(world.logged.contains("give the order: at \(World.id("c1"))"))
+        }
+
+        @Test
+        func `an update that does not build on the newer main keeps only what was tested`() async throws {
+            let world = World {
+                $0.recording = [.moved(World.id("e3")), .recorded]
+                $0.commits = ["c1", "c2", "c3"]
                 $0.unbuilts = [nil, "error: no member"]
             }
-            #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
-            #expect(world.read(\.records) == [World.id("c1")])
+            #expect(try await Release.Server.example.update(world.machine) == .recorded)
+            #expect(world.read(\.events).suffix(4) == ["prepare", "join \(World.short("c1")) to \(World.short("e3"))", "commit", "record"])
+            #expect(world.read(\.tested).count == 1)
         }
 
         @Test
         func `an update whose main keeps moving stops trying`() async throws {
             let world = World { $0.record = .moved(World.id("e3")) }
             #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
-            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records)
+            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records + Release.Server.Waits.records)
         }
 
         @Test

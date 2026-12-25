@@ -85,7 +85,7 @@
             _ image: OCI.Distribution.Reference,
             previous: OCI.Distribution.Reference?,
             commit: Commit,
-            over head: Git.Object.ID,
+            over head: Git.Object.ID?,
             _ ticket: Cardinal?,
             _ machine: Machine
         ) async throws(Failure) {

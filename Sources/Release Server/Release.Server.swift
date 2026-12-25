@@ -115,7 +115,7 @@
                 commit = try machine.source.commit(Self.resolution)
             } catch { throw .unresolved(error.text) }
             guard commit.id != checkout.head else {
-                machine.log("every package is already at its latest; there is nothing to record")
+                machine.log("every package is already at its latest; there is nothing to record. To release this commit and no newer one, give the order: at \(checkout.head)")
                 return .recorded
             }
             let moved = Pin.moved(from: before, to: pins)
@@ -126,8 +126,13 @@
             try await test(moved, machine)
             try machine.current(ticket)
             let recorded = await record(commit, over: checkout.head, by: .all, saying: "every package at its latest, built and tested; nothing was deployed", machine)
-            if recorded == .unrecorded { try machine.current(ticket) }
-            return recorded
+            if recorded == .unrecorded {
+                try machine.current(ticket)
+                guard preserve(commit, machine) else { return .unrecorded }
+                machine.log("main holds the tested commit in its history and keeps its own package list")
+            }
+            machine.log("the tested commit and its package list are on main. To release exactly these, give the order: at \(commit.id)")
+            return .recorded
         }
 
         func test(_ moved: [Swift.String], _ machine: Machine) async throws(Failure) {

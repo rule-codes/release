@@ -4,6 +4,7 @@
     import Environment
     import File_System
     import File_System_Interface
+    import Git
     import ISO_9945_Kernel_Time
     import Kernel
     import Kernel_File
@@ -108,11 +109,17 @@
             case "without" where arguments.count > 1 && !arguments.dropFirst().contains(where: { $0.hasPrefix("-") }):
                 return .release(.without(arguments.dropFirst().map { .init($0) }))
 
+            case "at" where arguments.count == 2: return object(arguments[1]).map { .release(.at($0)) }
+            case "back" where arguments.count == 2: return object(arguments[1]).map { .release(.back($0)) }
             case "dry-run" where arguments.count == 1: return .release(.dry)
             case "rollback" where arguments.count == 1: return .rollback
             case "update" where arguments.count == 1: return .update
             default: return nil
             }
+        }
+
+        static func object(_ text: Swift.String) -> Git.Object.ID? {
+            do { return try Git.Object.ID(text) } catch { return nil }
         }
 
         static let cache: Path::Path = "Library/Caches/rule-codes-release"
@@ -159,6 +166,10 @@
                     read: { read($0) }
                 )
             )
+            let ledger: Path::Path
+            do throws(Path::Path.Error) { ledger = try Path::Path(validating: clone.string + ".images") } catch {
+                throw .init("the file beside the clone \(clone): \(error)")
+            }
             return Release.Server.Machine(
                 source: .git(server, clone: clone),
                 builder: .swift(
@@ -176,6 +187,7 @@
                 host: chosen.host,
                 publisher: .git(in: home / Self.publications, token: Release.Server.Publisher.keychain),
                 queue: .files(releases, program: program),
+                ledger: .file(ledger),
                 secret: Release.Server.Publisher.keychain,
                 pause: { duration in
                     do { try await clock.sleep(for: duration) } catch {}
@@ -271,6 +283,12 @@
                     `without <package ...>` is a release that keeps the product's own packages it names at what main \
                     holds and takes the newest of the others. A release that stopped on such a package prints this order. \
                     Its last lines say what is not in it.
+
+                    `at <commit>` releases a pushed commit main holds, on the package list it records, and takes nothing newer.
+
+                    `back <commit>` does the same for a commit older than the live one, as a way back; the database is not restored.
+
+                    `update` names the commit to give `at`; `at` refuses a commit not on main, or one that lacks the live commit.
 
                     `founder [package ...]` is for Coen. An agent uses it for a release only when Coen asked for that \
                     release that way. It builds main's head on the pins main holds, or with the newest of the packages \

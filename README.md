@@ -129,6 +129,8 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 - `Release.Server.Handover` (struct)
 - `Release.Server.Host` (struct)
 - `Release.Server.Host.Interface` (protocol)
+- `Release.Server.Ledger` (struct)
+- `Release.Server.Ledger.Interface` (protocol)
 - `Release.Server.Machine` (struct)
 - `Release.Server.Mode` (enum)
 - `Release.Server.Outcome` (struct)
@@ -223,6 +225,11 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 - `deploy(_:)`
 - `deployments()`
 
+### `Release.Server.Ledger`
+
+- `commit(of:)`
+- `keep(_:commit:)`
+
 ### `Release.Server.Publisher`
 
 - `publish(_:subject:to:)`
@@ -250,6 +257,8 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 - `prepare()`
 - `commit(_:)`
 - `join(_:to:)`
+- `contains(_:in:)`
+- `checkout(_:)`
 - `place(_:)`
 - `head(of:)`
 - `resolved(at:)`

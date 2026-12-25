@@ -8,6 +8,10 @@
             case without([Package.Resolution.Reference.Identity])
 
             case founder(newest: [Package.Resolution.Reference.Identity])
+
+            case at(Git.Object.ID)
+
+            case back(Git.Object.ID)
         }
     }
 
@@ -15,6 +19,13 @@
         var held: [Package.Resolution.Reference.Identity] {
             if case .without(let identities) = self { return identities }
             return []
+        }
+
+        var named: Git.Object.ID? {
+            switch self {
+            case .at(let commit), .back(let commit): commit
+            case .normal, .dry, .without, .founder: nil
+            }
         }
 
         var founder: Swift.Bool {

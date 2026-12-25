@@ -56,10 +56,12 @@
             do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
             for line in checkout.lines { machine.log(line) }
             took("the fetch")
+            if let named = mode.named { try admit(named, over: checkout.head, mode, machine) }
             if !mode.founder { try await ready(machine) }
 
             let running = machine.registry.healthy().first ?? machine.host.running()
             let (commit, tag, moved) = try made(checkout, ticket, mode, running, machine, took)
+            let head = mode.named == nil ? checkout.head : nil
 
             if !required.isEmpty {
                 try machine.current(ticket)
@@ -96,14 +98,17 @@
             let image = try await push(tag, machine)
             machine.log("image \(image)")
             took("the push")
+            do throws(Cause) { try machine.ledger.keep(image, commit: commit.id) } catch {
+                machine.log("the commit of \(image) was not noted, so a named release over it needs `back`:\n\(error.text)")
+            }
 
             let deployment = try await start(image, ticket, machine)
             try await finish(deployment, image: image, previous: running, ticket, machine)
             took("the deployment")
-            try await confirm(image, previous: running, commit: commit, over: checkout.head, ticket, machine)
+            try await confirm(image, previous: running, commit: commit, over: head, ticket, machine)
             took("the health check")
 
-            let recorded = await record(commit, over: checkout.head, by: .own(own), saying: "the pins of what the host runs now", machine)
+            let recorded = await record(commit, over: head, by: .own(own), saying: "the pins of what the host runs now", machine)
             do throws(Cause) { try machine.registry.settle(previous: running == image ? nil : running, healthy: image) } catch {
                 machine.log("the image could not be marked as healthy for a rollback:\n\(error.text)")
             }
@@ -134,14 +139,38 @@
             guard unmet.isEmpty else { throw .premature(unmet.joined(separator: "\n")) }
         }
 
-        func made(
+        func admit(_ named: Git.Object.ID, over head: Git.Object.ID, _ mode: Mode, _ machine: Machine) throws(Failure) {
+            guard machine.source.contains(named, in: head) else {
+                throw .unreleasable("\(named) is not on main of \(repository): push it to main first")
+            }
+            guard let resolved = machine.source.resolved(at: named), !Pin.pins(in: resolved).isEmpty else {
+                throw .unreleasable("\(named) records no package list, so it cannot be released as it is")
+            }
+            guard case .at = mode, let image = machine.host.running() ?? machine.registry.healthy().first else { return }
+            guard let live = machine.ledger.commit(of: image) else {
+                throw .unreleasable(
+                    "this machine does not know the commit of the live image \(image), so it cannot tell whether \(named) is older: to release it anyway, give the order: back \(named)"
+                )
+            }
+            guard machine.source.contains(live, in: named) else {
+                throw .unreleasable("\(named) is older than the live commit \(live), which it does not contain: to go back to it, give the order: back \(named)")
+            }
+        }
+
+        func chosen(
             _ checkout: Checkout,
             _ ticket: Cardinal?,
             _ mode: Mode,
             _ running: OCI.Distribution.Reference?,
-            _ machine: Machine,
-            _ took: (Swift.String) -> Void
-        ) throws(Failure) -> (commit: Commit, tag: OCI.Distribution.Reference, moved: [Swift.String]) {
+            _ machine: Machine
+        ) throws(Failure) -> (commit: Commit, moved: [Swift.String]) {
+            let state = "(running: \(running.map { "\($0)" } ?? "nothing"))"
+            if let named = mode.named {
+                try machine.current(ticket)
+                do throws(Cause) { try machine.source.checkout(named) } catch { throw .unfetched(error.text) }
+                machine.log("release \(named), as named, with the package list it records \(state)")
+                return (Commit(id: named), [])
+            }
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
             try known(mode, before)
             let route = route(keeping: before, mode)
@@ -155,8 +184,19 @@
                 try machine.current(ticket)
                 throw .unresolved(error.text + advice(error.text, mode))
             }
-            let moved = Pin.moved(from: before, to: pins)
-            machine.log("release \(commit.id) with \(route.released) (running: \(running.map { "\($0)" } ?? "nothing"))")
+            machine.log("release \(commit.id) with \(route.released) \(state)")
+            return (commit, Pin.moved(from: before, to: pins))
+        }
+
+        func made(
+            _ checkout: Checkout,
+            _ ticket: Cardinal?,
+            _ mode: Mode,
+            _ running: OCI.Distribution.Reference?,
+            _ machine: Machine,
+            _ took: (Swift.String) -> Void
+        ) throws(Failure) -> (commit: Commit, tag: OCI.Distribution.Reference, moved: [Swift.String]) {
+            let (commit, moved) = try chosen(checkout, ticket, mode, running, machine)
             took("the update")
 
             if let kept = machine.registry.kept(commit: commit.id) {
@@ -216,7 +256,7 @@
         }
 
         func advice(_ said: Swift.String, _ mode: Mode) -> Swift.String {
-            guard !mode.founder else { return "" }
+            guard !mode.founder, mode.named == nil else { return "" }
             let blamed = own.filter { Self.blames($0, in: said) }
             var broken = blamed.filter { !mode.held.contains($0) }
             if broken.isEmpty, let last = blamed.last { broken = own.prefix { $0 != last }.filter { !mode.held.contains($0) } }
@@ -235,7 +275,11 @@
             }
         }
 
-        func record(_ commit: Commit, over head: Git.Object.ID, by route: Route, saying what: Swift.String, _ machine: Machine) async -> Outcome.Pins {
+        func record(_ commit: Commit, over head: Git.Object.ID?, by route: Route, saying what: Swift.String, _ machine: Machine) async -> Outcome.Pins {
+            guard let head else {
+                machine.log("main holds \(commit.short) already; there is nothing to record")
+                return .recorded
+            }
             var target = (commit: commit, head: head, pins: Outcome.Pins.recorded)
             var tries: Cardinal = 1
             while true {
@@ -298,6 +342,31 @@
             }
             machine.log("Package.swift changed on the newer main, so the tests ran again, on \(carried.short), and pass")
             return (carried, checkout.head, pins)
+        }
+
+        func preserve(_ commit: Commit, _ machine: Machine) -> Swift.Bool {
+            var tries: Cardinal = 0
+            while tries < Waits.records {
+                tries += .one
+                do throws(Cause) {
+                    let checkout = try machine.source.prepare()
+                    if machine.source.contains(commit.id, in: checkout.head) { return true }
+                    try machine.source.join(commit.id, to: checkout.head)
+                    let merged = try machine.source.commit(Self.resolution)
+                    switch machine.source.record(merged.id, over: checkout.head) {
+                    case .recorded: return true
+                    case .moved(let newer): machine.log("main moved to \(Self.abbreviated(newer)); merging \(commit.short) again")
+
+                    case .refused(let cause):
+                        machine.log("main refused the merge of \(commit.short):\n\(cause.text)")
+                        return false
+                    }
+                } catch {
+                    machine.log("\(commit.short) could not be kept on main:\n\(error.text)")
+                    return false
+                }
+            }
+            return false
         }
 
         static func seconds(_ duration: Swift.Duration) -> Int64 { duration.components.seconds }

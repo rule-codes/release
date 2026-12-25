@@ -11,6 +11,7 @@
             public let host: Host
             public let publisher: Publisher
             public let queue: Queue
+            @Default(Ledger.unknown) public let ledger: Ledger
             @Default({ (_: Keychain.Item) throws(Release.Server.Cause) -> Swift.String? in nil }) public let secret: @Sendable (Keychain.Item) throws(Release.Server.Cause) -> Swift.String?
             public let pause: @Sendable (Swift.Duration) async -> Void
             public let log: @Sendable (Swift.String) -> Void

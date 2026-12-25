@@ -42,6 +42,21 @@
                         throw Self.cause(error)
                     }
                 },
+                contains: { input in
+                    do {
+                        return try client.ancestor(input.commit, of: input.descendant, at: root)
+                    } catch {
+                        return false
+                    }
+                },
+                checkout: { input throws(Release.Server.Cause) in
+                    do throws(Git.Client.Error) {
+                        try client.discard(at: root)
+                        try client.checkout(detached: input.commit, at: root)
+                    } catch {
+                        throw Self.cause(error)
+                    }
+                },
                 place: { input throws(Release.Server.Cause) in
                     let bytes: [UInt8]?
                     do throws(Git.Client.Error) {

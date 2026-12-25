@@ -34,6 +34,111 @@
             #expect(throws: Release.Server.Cause.self) { try source.head(of: .init("file://\(tools.folder)/none")) }
         }
 
+        @Test
+        func `an update whose main moves during the test ends in a tested pair on main, and naming it releases exactly it`() async throws {
+            let tools = Tools()
+            let old = Swift.String(repeating: "a1", count: 20)
+            let new = Swift.String(repeating: "b2", count: 20)
+            let later = Swift.String(repeating: "c3", count: 20)
+            @Sendable func shell(_ script: Swift.String) -> Swift.Bool {
+                Tools.shell.run(["sh", "-ec", script], in: tools.folder).succeeded
+            }
+            try tools.write("work/Package.resolved", Tools.pins(["json": old]))
+            try #require(
+                shell(
+                    """
+                    cd work; git init -q -b main; git config user.name t; git config user.email t@example.com; git config commit.gpgsign false
+                    git add -f .; git commit -qm one; git clone -q --bare . ../origin.git; git remote add origin ../origin.git
+                    """
+                )
+            )
+            let server = Release.Server(
+                product: "product",
+                repository: try IETF.RFC.`3986`.URI("file://\(tools.folder)/origin.git"),
+                image: try OCI.Distribution.Reference("ghcr.io/owner/product"),
+                health: try IETF.RFC.`3986`.URI("https://product.example/health"),
+                toolchain: try .static644,
+                platform: try OCI.Image.Platform("linux/amd64"),
+                own: ["json"]
+            )
+            let clone = try tools.path("clone")
+            let source = Release.Server.Source.git(server, clone: clone)
+            _ = try source.prepare()
+            try #require(shell("cd clone; git config user.name t; git config user.email t@example.com; git config commit.gpgsign false"))
+            tools.put("moved.json", Tools.pins(["json": later]))
+
+            // SAFETY: a Mutex, not an actor: the closure that writes it is synchronous.
+            let built = Mutex<[Git.Object.ID]>([])
+            // SAFETY: a Mutex, not an actor: the closure that writes it is synchronous.
+            let deployed = Mutex<Git.Object.ID?>(nil)
+            let services = Tools.services
+            let machine = Release.Server.Machine(
+                source: source,
+                builder: .init(
+                    resolve: { _ throws(Release.Server.Cause) in
+                        let text = Tools.pins(["json": new])
+                        tools.put("clone/Package.resolved", text)
+                        return Release.Server.Pin.pins(in: text)
+                    },
+                    build: { _ throws(Release.Server.Cause) in
+                        do throws(Git.Client.Error) {
+                            let head = try Git.Client().head(at: clone)
+                            built.withLock { $0.append(head) }
+                        } catch {
+                            throw .init("\(error)")
+                        }
+                    },
+                    test: { _ throws(Release.Server.Cause) in
+                        guard shell("cd work; cp ../moved.json Package.resolved; git add -f .; git commit -qm two; git push -q origin main") else {
+                            throw .init("main did not move")
+                        }
+                    },
+                    require: { _ throws(Release.Server.Cause) in }
+                ),
+                registry: services.registry,
+                engine: services.engine,
+                web: .init { _ in .init(status: .init(200)) },
+                host: .init(
+                    running: { _ in nil },
+                    deploy: { _ throws(Release.Server.Cause) in
+                        let commit: Git.Object.ID
+                        do { commit = try Git.Object.ID(old) } catch { throw .init("\(error)") }
+                        deployed.withLock { $0 = commit }
+                        return .init(commit: commit, said: "")
+                    },
+                    deployments: { _ throws(Release.Server.Cause) in
+                        deployed.withLock { commit in commit.map { [.init(id: .init(_unchecked: "d1"), commit: $0, state: .running)] } ?? [] }
+                    }
+                ),
+                publisher: .init { _ throws(Release.Server.Cause) in throw .init("this server publishes nothing") },
+                queue: .init(
+                    take: { _ in nil },
+                    others: { _ in [] },
+                    move: { _ in false },
+                    end: { _ in },
+                    stopped: { _ in false },
+                    give: { _ in }
+                ),
+                pause: { _ in },
+                log: { _ in }
+            )
+
+            #expect(try await server.update(machine) == .recorded)
+
+            let tested = try #require(built.withLock { $0.first })
+            _ = try source.prepare()
+            let main = try source.head(of: server.repository)
+            #expect(source.contains(tested, in: main))
+            #expect(source.resolved(at: main) == Tools.pins(["json": later]))
+            #expect(source.resolved(at: tested) == Tools.pins(["json": new]))
+
+            let outcome = try await server.run(machine, .at(tested))
+
+            #expect(outcome.commit == tested)
+            #expect(built.withLock { $0.last } == tested)
+            #expect(try source.head(of: server.repository) == main)
+        }
+
         @Test(arguments: [false, true])
         func `the commit a release builds from is on main when it is over, whether main moved during the build or not`(_ moving: Swift.Bool) async throws {
             let tools = Tools()

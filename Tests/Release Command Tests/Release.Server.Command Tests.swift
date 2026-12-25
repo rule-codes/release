@@ -33,6 +33,8 @@
             #expect(help.contains("Once the broken package is repaired, the same command runs again with no step by hand."))
             #expect(help.contains("Run it once on a day the server is released"))
             #expect(help.contains("A release moves only the server's own packages."))
+            #expect(help.contains("`at <commit>`"))
+            #expect(help.contains("`back <commit>`"))
         }
 
         @Test
@@ -48,6 +50,13 @@
             #expect(Release.Server.Command.order(["update"]) == .update)
             #expect(Release.Server.Command.order(["update", "census"]) == nil)
             #expect(Release.Server.Command.order(["rollback", "now"]) == nil)
+            let commit = Swift.String(repeating: "a1", count: 20)
+            #expect(Release.Server.Command.order(["at", commit]) == Release.Server.Command.object(commit).map { .release(.at($0)) })
+            #expect(Release.Server.Command.order(["back", commit]) == Release.Server.Command.object(commit).map { .release(.back($0)) })
+            #expect(Release.Server.Command.object(commit) != nil)
+            #expect(Release.Server.Command.order(["at"]) == nil)
+            #expect(Release.Server.Command.order(["at", "main"]) == nil)
+            #expect(Release.Server.Command.order(["at", commit, "now"]) == nil)
         }
 
         @Test
