@@ -1,5 +1,7 @@
 #if App
+    import Product_Macro
     extension Release.App.Signing {
+        @Memberwise
         public struct Signature: Sendable, Hashable {
             public let authority: Swift.String?
 
@@ -10,14 +12,6 @@
             public let timestamped: Swift.Bool
 
             public let entitlements: [Swift.String]
-
-            public init(authority: Swift.String?, team: Swift.String?, runtime: Swift.Bool, timestamped: Swift.Bool, entitlements: [Swift.String]) {
-                self.authority = authority
-                self.team = team
-                self.runtime = runtime
-                self.timestamped = timestamped
-                self.entitlements = entitlements
-            }
         }
     }
 #endif

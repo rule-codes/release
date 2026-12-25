@@ -1,7 +1,9 @@
 #if App
     public import Cardinal
+    import Product_Macro
 
     extension Release.App.Claims {
+        @Memberwise
         public struct Proof: Sendable, Hashable {
             public let succeeded: Swift.Bool
 
@@ -12,14 +14,6 @@
             public let failures: [Swift.String]
 
             public let limits: [Swift.String]
-
-            public init(succeeded: Swift.Bool, said: Swift.String, proven: Cardinal, failures: [Swift.String], limits: [Swift.String]) {
-                self.succeeded = succeeded
-                self.said = said
-                self.proven = proven
-                self.failures = failures
-                self.limits = limits
-            }
         }
     }
 

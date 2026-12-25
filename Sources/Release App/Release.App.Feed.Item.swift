@@ -1,5 +1,7 @@
 #if App
+    import Product_Macro
     extension Release.App.Feed {
+        @Memberwise
         public struct Item: Sendable, Hashable {
             public let name: Swift.String
 
@@ -16,26 +18,6 @@
             public let url: IETF.RFC.`3986`.URI
 
             public let signature: Swift.String
-
-            public init(
-                name: Swift.String,
-                version: Version.Tools,
-                build: Swift.String,
-                date: Time.Instant,
-                minimum: Swift.String,
-                notes: Swift.String?,
-                url: IETF.RFC.`3986`.URI,
-                signature: Swift.String
-            ) {
-                self.name = name
-                self.version = version
-                self.build = build
-                self.date = date
-                self.minimum = minimum
-                self.notes = notes
-                self.url = url
-                self.signature = signature
-            }
         }
     }
 #endif

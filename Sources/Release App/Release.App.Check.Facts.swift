@@ -1,7 +1,9 @@
 #if App
     import IETF_RFC_4648
+    import Product_Macro
 
     extension Release.App.Check {
+        @Memberwise
         public struct Facts: Sendable, Hashable {
             public let info: Release.App.Info?
 
@@ -14,22 +16,6 @@
             public let workspace: Swift.String?
 
             public let claims: Swift.String?
-
-            public init(
-                info: Release.App.Info?,
-                settings: [Swift.String: Swift.String]?,
-                platform: Swift.String?,
-                resolved: Swift.Bool,
-                workspace: Swift.String?,
-                claims: Swift.String?
-            ) {
-                self.info = info
-                self.settings = settings
-                self.platform = platform
-                self.resolved = resolved
-                self.workspace = workspace
-                self.claims = claims
-            }
         }
     }
 #endif

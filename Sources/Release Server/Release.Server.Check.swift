@@ -1,41 +1,23 @@
 #if Server
+    import Product_Macro
     extension Release.Server {
+        @Memberwise
         public struct Check: Sendable, Hashable {
             public let database: ISO.`9075`.`2`.Identifier
 
             public let variable: Environment.Name
 
-            public let environment: [Environment.Name: Swift.String]
+            @Default([:]) public let environment: [Environment.Name: Swift.String]
 
-            public let port: IETF.RFC.`3986`.URI.Port
+            @Default(IETF.RFC.`3986`.URI.Port(8080)) public let port: IETF.RFC.`3986`.URI.Port
 
-            public let health: IETF.RFC.`3986`.URI.Path
+            @Default(["health"]) public let health: IETF.RFC.`3986`.URI.Path
 
             public let requests: [Request]
 
-            public let map: IETF.RFC.`3986`.URI.Path?
+            @Default(nil) public let map: IETF.RFC.`3986`.URI.Path?
 
-            public let replay: Release.Server.Replay?
-
-            public init(
-                database: ISO.`9075`.`2`.Identifier,
-                variable: Environment.Name,
-                environment: [Environment.Name: Swift.String] = [:],
-                port: IETF.RFC.`3986`.URI.Port = .init(8080),
-                health: IETF.RFC.`3986`.URI.Path = ["health"],
-                requests: [Request],
-                map: IETF.RFC.`3986`.URI.Path? = nil,
-                replay: Release.Server.Replay? = nil
-            ) {
-                self.database = database
-                self.variable = variable
-                self.environment = environment
-                self.port = port
-                self.health = health
-                self.requests = requests
-                self.map = map
-                self.replay = replay
-            }
+            @Default(nil) public let replay: Release.Server.Replay?
         }
     }
 

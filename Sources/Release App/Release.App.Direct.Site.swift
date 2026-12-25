@@ -1,5 +1,7 @@
 #if App
+    import Product_Macro
     extension Release.App.Direct {
+        @Memberwise
         public struct Site: Sendable, Hashable {
             public let url: IETF.RFC.`3986`.URI
 
@@ -15,35 +17,11 @@
 
             public let notices: Path::Path
 
-            public let probe: Swift.String
+            @Default("") public let probe: Swift.String
 
-            public let updates: Swift.String
+            @Default("") public let updates: Swift.String
 
-            public let homebrew: Swift.String
-
-            public init(
-                url: IETF.RFC.`3986`.URI,
-                downloads: Path::Path,
-                product: Path::Path,
-                pages: [Path::Path],
-                requirements: Path::Path,
-                claims: Path::Path,
-                notices: Path::Path,
-                probe: Swift.String = "",
-                updates: Swift.String = "",
-                homebrew: Swift.String = ""
-            ) {
-                self.url = url
-                self.downloads = downloads
-                self.product = product
-                self.pages = pages
-                self.requirements = requirements
-                self.claims = claims
-                self.notices = notices
-                self.probe = probe
-                self.updates = updates
-                self.homebrew = homebrew
-            }
+            @Default("") public let homebrew: Swift.String
         }
     }
 

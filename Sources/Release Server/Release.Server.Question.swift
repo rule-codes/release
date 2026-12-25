@@ -1,33 +1,19 @@
 #if Server
+    import Product_Macro
     extension Release.Server {
+        @Memberwise
         public struct Question: Sendable, Hashable {
-            public let method: IETF.RFC.`9110`.Method
+            @Default(IETF.RFC.`9110`.Method.get) public let method: IETF.RFC.`9110`.Method
 
             public let address: IETF.RFC.`3986`.URI
 
-            public let headers: [IETF.RFC.`9110`.Field]
+            @Default([]) public let headers: [IETF.RFC.`9110`.Field]
 
-            public let body: Swift.String?
+            @Default(nil) public let body: Swift.String?
 
-            public let route: Route
+            @Default(Route.network) public let route: Route
 
-            public let timeout: Swift.Duration
-
-            public init(
-                method: IETF.RFC.`9110`.Method = .get,
-                address: IETF.RFC.`3986`.URI,
-                headers: [IETF.RFC.`9110`.Field] = [],
-                body: Swift.String? = nil,
-                route: Route = .network,
-                timeout: Swift.Duration = .seconds(30)
-            ) {
-                self.method = method
-                self.address = address
-                self.headers = headers
-                self.body = body
-                self.route = route
-                self.timeout = timeout
-            }
+            @Default(Swift.Duration.seconds(30)) public let timeout: Swift.Duration
         }
     }
 #endif

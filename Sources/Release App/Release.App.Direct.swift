@@ -1,5 +1,7 @@
 #if App
+    import Product_Macro
     extension Release.App {
+        @Memberwise
         public struct Direct: Sendable, Hashable {
             public let sandbox: Sandbox
 
@@ -16,26 +18,6 @@
             public let helper: Path::Path
 
             public let acknowledgements: Path::Path
-
-            public init(
-                sandbox: Sandbox,
-                keychain: Swift.String,
-                zap: [Swift.String],
-                site: Site,
-                notary: Swift.String,
-                command: Swift.String,
-                helper: Path::Path,
-                acknowledgements: Path::Path
-            ) {
-                self.sandbox = sandbox
-                self.keychain = keychain
-                self.zap = zap
-                self.site = site
-                self.notary = notary
-                self.command = command
-                self.helper = helper
-                self.acknowledgements = acknowledgements
-            }
         }
     }
 

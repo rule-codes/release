@@ -1,5 +1,7 @@
 #if Server
+    import Product_Macro
     extension Release {
+        @Memberwise
         public struct Server: Sendable, Hashable {
             public let product: Package.Product.Name
 
@@ -13,49 +15,19 @@
 
             public let platform: OCI.Image.Platform
 
-            public let folder: Path::Path?
+            @Default(nil) public let folder: Path::Path?
 
-            public let check: Check?
+            @Default(nil) public let check: Check?
 
-            public let own: [Package.Resolution.Reference.Identity]
+            @Default([]) public let own: [Package.Resolution.Reference.Identity]
 
-            public let after: [Dependency]
+            @Default([]) public let after: [Dependency]
 
-            public let required: [Test]
+            @Default([]) public let required: [Test]
 
-            public let live: [Check.Request]
+            @Default([]) public let live: [Check.Request]
 
-            public let publication: Publication?
-
-            public init(
-                product: Package.Product.Name,
-                repository: IETF.RFC.`3986`.URI,
-                image: OCI.Distribution.Reference,
-                health: IETF.RFC.`3986`.URI,
-                toolchain: Toolchain,
-                platform: OCI.Image.Platform,
-                folder: Path::Path? = nil,
-                check: Check? = nil,
-                own: [Package.Resolution.Reference.Identity] = [],
-                after: [Dependency] = [],
-                required: [Test] = [],
-                live: [Check.Request] = [],
-                publication: Publication? = nil
-            ) {
-                self.after = after
-                self.required = required
-                self.live = live
-                self.publication = publication
-                self.product = product
-                self.repository = repository
-                self.image = image
-                self.health = health
-                self.toolchain = toolchain
-                self.platform = platform
-                self.folder = folder
-                self.check = check
-                self.own = own
-            }
+            @Default(nil) public let publication: Publication?
         }
     }
 

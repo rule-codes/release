@@ -1,35 +1,21 @@
 #if Server
     internal import IETF_RFC_2104
+    import Product_Macro
 
     extension Release.Server {
+        @Memberwise
         public struct Replay: Sendable, Hashable {
             public let census: IETF.RFC.`3986`.URI
 
             public let secret: Keychain.Item
 
-            public let except: [Check.Request]
+            @Default([]) public let except: [Check.Request]
 
-            public let passes: Cardinal
+            @Default(5) public let passes: Cardinal
 
-            public let repeats: Cardinal
+            @Default(5) public let repeats: Cardinal
 
-            public let settle: Swift.Duration
-
-            public init(
-                census: IETF.RFC.`3986`.URI,
-                secret: Keychain.Item,
-                except: [Check.Request] = [],
-                passes: Cardinal = 5,
-                repeats: Cardinal = 5,
-                settle: Swift.Duration = .seconds(10)
-            ) {
-                self.census = census
-                self.secret = secret
-                self.except = except
-                self.passes = passes
-                self.repeats = repeats
-                self.settle = settle
-            }
+            @Default(Swift.Duration.seconds(10)) public let settle: Swift.Duration
         }
     }
 

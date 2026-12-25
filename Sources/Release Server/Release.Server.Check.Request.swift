@@ -1,40 +1,24 @@
 #if Server
     internal import ASCII
     internal import IANA_Media_Types
+    import Product_Macro
 
     extension Release.Server.Check {
+        @Memberwise
         public struct Request: Sendable, Hashable {
-            public let method: IETF.RFC.`9110`.Method
+            @Default(IETF.RFC.`9110`.Method.get) public let method: IETF.RFC.`9110`.Method
 
             public let path: IETF.RFC.`3986`.URI.Path
 
-            public let query: IETF.RFC.`3986`.URI.Query?
+            @Default(nil) public let query: IETF.RFC.`3986`.URI.Query?
 
-            public let host: IETF.RFC.`3986`.URI.Host?
+            @Default(nil) public let host: IETF.RFC.`3986`.URI.Host?
 
-            public let headers: [IETF.RFC.`9110`.Field]
+            @Default([]) public let headers: [IETF.RFC.`9110`.Field]
 
-            public let body: Swift.String?
+            @Default(nil) public let body: Swift.String?
 
-            public let status: IETF.RFC.`9110`.Status
-
-            public init(
-                method: IETF.RFC.`9110`.Method = .get,
-                path: IETF.RFC.`3986`.URI.Path,
-                query: IETF.RFC.`3986`.URI.Query? = nil,
-                host: IETF.RFC.`3986`.URI.Host? = nil,
-                headers: [IETF.RFC.`9110`.Field] = [],
-                body: Swift.String? = nil,
-                status: IETF.RFC.`9110`.Status = .ok
-            ) {
-                self.method = method
-                self.path = path
-                self.query = query
-                self.host = host
-                self.headers = headers
-                self.body = body
-                self.status = status
-            }
+            @Default(IETF.RFC.`9110`.Status.ok) public let status: IETF.RFC.`9110`.Status
         }
     }
 

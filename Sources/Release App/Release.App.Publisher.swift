@@ -1,5 +1,7 @@
 #if App
+    import Product_Macro
     extension Release.App {
+        @Memberwise
         public struct Publisher: Sendable {
             public let site: Path::Path
 
@@ -11,35 +13,13 @@
 
             public let acknowledge: Swift.String
 
-            public let ready: @Sendable () -> [Gate]
+            @Default({ () -> [Gate] in [] }) public let ready: @Sendable () -> [Gate]
 
-            public let sale: @Sendable () -> [Gate]
+            @Default({ () -> [Gate] in [] }) public let sale: @Sendable () -> [Gate]
 
             public let product: @Sendable (_ page: Swift.String, _ build: Build) -> Swift.String
 
-            public let page: @Sendable (_ page: Swift.String) -> Swift.String
-
-            public init(
-                site: Path::Path,
-                forbidden: [Swift.String],
-                build: [Swift.String],
-                deploy: [Swift.String],
-                acknowledge: Swift.String,
-                ready: @escaping @Sendable () -> [Gate] = { [] },
-                sale: @escaping @Sendable () -> [Gate] = { [] },
-                product: @escaping @Sendable (_ page: Swift.String, _ build: Build) -> Swift.String,
-                page: @escaping @Sendable (_ page: Swift.String) -> Swift.String = { $0 }
-            ) {
-                self.site = site
-                self.forbidden = forbidden
-                self.build = build
-                self.deploy = deploy
-                self.acknowledge = acknowledge
-                self.ready = ready
-                self.sale = sale
-                self.product = product
-                self.page = page
-            }
+            @Default({ (page: Swift.String) -> Swift.String in page }) public let page: @Sendable (_ page: Swift.String) -> Swift.String
         }
     }
 

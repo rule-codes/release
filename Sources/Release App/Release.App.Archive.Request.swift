@@ -1,33 +1,19 @@
 #if App
+    import Product_Macro
     extension Release.App.Archive {
+        @Memberwise
         public struct Request: Sendable, Hashable {
             public let workspace: Path::Path
 
             public let scheme: Swift.String
 
-            public let platform: Release.App.Store.Platform?
+            @Default(nil) public let platform: Release.App.Store.Platform?
 
-            public let team: Swift.String?
+            @Default(nil) public let team: Swift.String?
 
             public let archive: Path::Path
 
-            public let derived: Path::Path?
-
-            public init(
-                workspace: Path::Path,
-                scheme: Swift.String,
-                platform: Release.App.Store.Platform? = nil,
-                team: Swift.String? = nil,
-                archive: Path::Path,
-                derived: Path::Path? = nil
-            ) {
-                self.workspace = workspace
-                self.scheme = scheme
-                self.platform = platform
-                self.team = team
-                self.archive = archive
-                self.derived = derived
-            }
+            @Default(nil) public let derived: Path::Path?
         }
     }
 #endif

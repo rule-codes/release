@@ -1,5 +1,7 @@
 #if Server
+    import Product_Macro
     extension Release.Server {
+        @Memberwise
         public struct Outcome: Sendable, Hashable {
             public let commit: Git.Object.ID
 
@@ -9,21 +11,7 @@
 
             public let pins: Pins
 
-            public let held: [Package.Resolution.Reference.Identity]
-
-            public init(
-                commit: Git.Object.ID,
-                image: OCI.Distribution.Reference,
-                previous: OCI.Distribution.Reference?,
-                pins: Pins,
-                held: [Package.Resolution.Reference.Identity] = []
-            ) {
-                self.commit = commit
-                self.image = image
-                self.previous = previous
-                self.pins = pins
-                self.held = held
-            }
+            @Default([]) public let held: [Package.Resolution.Reference.Identity]
         }
     }
 #endif
