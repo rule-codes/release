@@ -72,7 +72,7 @@
                     self.state.withLock { state in
                         let question = input.question
                         state.asked.append(question)
-                        let route = "\(question.address.path ?? [])"
+                        let route = question.address.path.isEmpty ? "/" : "\(question.address.path)"
                         if route == "/health" {
                             state.healthy -= 1
                             return state.healthy <= 0 ? .init(status: .ok) : .init(status: nil, failure: "refused")
@@ -218,10 +218,10 @@
                 $0.secret = "invented"
             }
             _ = try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
-            let pages = bench.read(\.asked).filter { "\($0.address.path ?? [])" == "/pages" }
+            let pages = bench.read(\.asked).filter { "\($0.address.path)" == "/pages" }
             #expect(pages.count == 8)
             #expect(pages.last?.timeout == Release.Server.Replay.cut)
-            #expect(bench.read(\.asked).filter { "\($0.address.path ?? [])" == "/asks-elsewhere" }.count == 1)
+            #expect(bench.read(\.asked).filter { "\($0.address.path)" == "/asks-elsewhere" }.count == 1)
             let posted = try #require(bench.read(\.asked).last)
             #expect(posted.method == .post)
             let body = try #require(posted.body)

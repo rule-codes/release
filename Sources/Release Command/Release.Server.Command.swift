@@ -217,8 +217,8 @@
         }
 
         public static func clone(of repository: IETF.RFC.`3986`.URI) -> Path::Path? {
-            let segments = repository.path?.filter { !$0.isEmpty }
-            guard let last = segments?.last else { return nil }
+            let segments = repository.path.filter { !$0.isEmpty }
+            guard let last = segments.last else { return nil }
             let name = last.hasSuffix(".git") ? Swift.String(last.dropLast(4)) : last
             return Path::Path(checking: name)
         }

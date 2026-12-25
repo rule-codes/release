@@ -44,7 +44,8 @@
             sitemap.split(separator: "<loc>", omittingEmptySubsequences: false).dropFirst().compactMap { piece in
                 guard let end = piece.firstRange(of: "</loc>") else { return nil }
                 do {
-                    return try IETF.RFC.`3986`.URI(piece[..<end.lowerBound]).path ?? []
+                    let path = try IETF.RFC.`3986`.URI(piece[..<end.lowerBound]).path
+                    return path.isEmpty ? [] : path
                 } catch {
                     return nil
                 }

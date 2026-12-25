@@ -116,7 +116,8 @@
         }
 
         func subject(_ commit: Commit) -> Replay.Subject? {
-            guard let segments = repository.path?.filter({ !$0.isEmpty }), segments.count == 2, let last = segments.last else { return nil }
+            let segments = repository.path.filter { !$0.isEmpty }
+            guard segments.count == 2, let last = segments.last else { return nil }
             let name = last.hasSuffix(".git") ? Swift.String(last.dropLast(4)) : Swift.String(last)
             return .init(repository: "\(segments[0])/\(name)", commit: commit.id)
         }
