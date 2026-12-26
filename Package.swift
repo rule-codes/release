@@ -79,7 +79,7 @@ let package = Package(
             name: "Release Server",
             dependencies: [
                 .target(name: "Release"),
-                .product(name: "ASCII", package: "ascii"),
+                .product(name: "ASCII Grammar", package: "ascii"),
                 .product(name: "Cardinal", package: "cardinal"),
                 .product(name: "Environment", package: "environment"),
                 .product(name: "NIST FIPS 180", package: "nist-fips-180"),
