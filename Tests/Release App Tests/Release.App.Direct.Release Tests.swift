@@ -185,5 +185,118 @@
             #expect(!rehearsal.commands.contains { $0.hasPrefix("git commit -qm") })
             #expect(rehearsal.world.state.withLock { $0.published } == ["1.0 15.0"])
         }
+
+        @Test
+        func `a release takes its steps in this order`() async throws {
+            let rehearsal = try Rehearsal()
+            rehearsal.world.write("<item>0.9</item>", rehearsal.world.site / ("public/example/appcast.xml" as Path::Path))
+            rehearsal.world.write("old", rehearsal.world.site / ("public/example/Example-latest.zip" as Path::Path))
+            rehearsal.write(".build/app-release/old", "")
+            let run = try rehearsal.direct()
+            try await run.prepare()
+            let steps = rehearsal.journal(from: "say checking")
+            let unregistered = "run \(Release.App.Direct.Run.lsregister) -u "
+            #expect(
+                steps.filter { !$0.hasPrefix(unregistered) } == [
+                    "say checking that 0.9 (20261001) is offered 20261102",
+                    "run mkdir -p ~/temporary/app-release-upgrade-1793577600-0",
+                    "run mkdir -p ~/temporary/app-release-upgrade-1793577600-0/code",
+                    "run git archive --format=tar -o ~/temporary/app-release-upgrade-1793577600-0/code.tar v0.9 in ~/repository",
+                    "run tar -xf ~/temporary/app-release-upgrade-1793577600-0/code.tar -C ~/temporary/app-release-upgrade-1793577600-0/code",
+                    "run cp -c -R .build ~/temporary/app-release-upgrade-1793577600-0/code/.build in ~/repository",
+                    "write ~/temporary/app-release-upgrade-1793577600-0/code/Tests/Example Tests/Upgrade Path Tests.swift",
+                    "run swift test --filter Upgrade Path Tests in ~/temporary/app-release-upgrade-1793577600-0/code",
+                    "delete ~/temporary/app-release-upgrade-1793577600-0",
+                    "say versioning 1.0 (20261102)",
+                    "write ~/repository/Hosts/Example/Example.xcodeproj/project.xcproj",
+                    "say testing",
+                    "run mkdir -p ~/temporary/app-release-claims-1793577600-0",
+                    "run swift test --event-stream-output-path ~/temporary/app-release-claims-1793577600-0/claims.jsonl in ~/repository",
+                    "run cp -c -R ~/repository/.build/checkouts/thing ~/temporary/app-release-claims-1793577600-0/proof-0",
+                    "run swift test --event-stream-output-path ~/temporary/app-release-claims-1793577600-0/proof-0.jsonl in ~/temporary/app-release-claims-1793577600-0/proof-0",
+                    "delete ~/temporary/app-release-claims-1793577600-0",
+                    "say claim limit: names-it: only on a Mac",
+                    "say A pass means the named tests ran and passed, not that they prove the wording: that is read from their assertions.",
+                    "run git commit -qam Example 1.0, released 2026-11-02 in ~/repository",
+                    "say archiving",
+                    "delete ~/repository/.build/app-release",
+                    "run mkdir -p ~/repository/.build/app-release",
+                    "archive ~/repository/Example.xcworkspace Example - - - to ~/repository/.build/app-release/Example.xcarchive",
+                    "export ~/repository/.build/app-release/Example.xcarchive as developerID to ~/repository/.build/app-release/export",
+                    "say adding the command example",
+                    "run swift build -c release --product example in ~/repository",
+                    "run swift build -c release --show-bin-path in ~/repository",
+                    "run mkdir -p ~/repository/.build/app-release/export/Example.app/Contents/Helpers",
+                    "run ditto ~/bin/example ~/repository/.build/app-release/export/Example.app/Contents/Helpers/example",
+                    "sign ~/repository/.build/app-release/export/Example.app/Contents/Helpers/example keeping nothing",
+                    "sign ~/repository/.build/app-release/export/Example.app keeping bundle",
+                    "run lipo -archs ~/repository/.build/app-release/export/Example.app/Contents/MacOS/Example",
+                    "say notarizing",
+                    "run ditto -c -k --keepParent ~/repository/.build/app-release/export/Example.app ~/repository/.build/app-release/Example-1.0.zip",
+                    "notarize ~/repository/.build/app-release/Example-1.0.zip",
+                    "staple ~/repository/.build/app-release/export/Example.app",
+                    "delete ~/repository/.build/app-release/Example-1.0.zip",
+                    "run ditto -c -k --keepParent ~/repository/.build/app-release/export/Example.app ~/repository/.build/app-release/Example-1.0.zip",
+                    "assess ~/repository/.build/app-release/export/Example.app",
+                    "run ditto ~/repository/.build/app-release/Example.xcarchive ~/home/Library/Developer/Xcode/Archives/2026-11-02/Example 1.0.xcarchive",
+                    "run git tag v1.0 in ~/repository",
+                    "say signing the update",
+                    "sign the update ~/repository/.build/app-release/Example-1.0.zip",
+                    "run mkdir -p ~/site/public/example",
+                    "run ditto ~/repository/.build/app-release/Example-1.0.zip ~/site/public/example/Example-1.0.zip",
+                    "delete ~/site/public/example/Example-latest.zip",
+                    "run ditto ~/repository/.build/app-release/Example-1.0.zip ~/site/public/example/Example-latest.zip",
+                    "run swift package resolve in ~/repository",
+                    "run package dump-package in ~/repository",
+                    "run package dump-package in ~/repository/.build/checkouts/thing",
+                    "run package dump-package in ~/repository/.build/checkouts/own",
+                    "run package dump-package in ~/repository/.build/checkouts/open",
+                    "write ~/site/Sources/example/acknowledgements.md",
+                    "write ~/site/Sources/example/requirements.json",
+                    "write ~/site/Sources/example/claims.toml",
+                    "write ~/site/public/example/appcast.xml",
+                    "sign the feed ~/site/public/example/appcast.xml",
+                    "write ~/repository/.build/app-release/example.rb",
+                    "say building ~/site",
+                    "run make in ~/site",
+                    "say prepared Example 1.0 (20261102): notarized, in the appcast, cask written",
+                ]
+            )
+            #expect(
+                steps.filter { $0.hasPrefix(unregistered) }.map { $0.dropFirst(unregistered.count) }.sorted() == [
+                    "~/home/Library/Developer/Xcode/Archives/2026-11-02/Example 1.0.xcarchive/Products/Applications/Example.app",
+                    "~/repository/.build/app-release/Example.xcarchive/Products/Applications/Example.app",
+                    "~/repository/.build/app-release/export/Example.app",
+                ]
+            )
+            rehearsal.world.state.withLock { $0.journal = [] }
+            try run.publish()
+            #expect(
+                rehearsal.journal(from: "say building") == [
+                    "say building ~/site",
+                    "run make in ~/site",
+                    "say pushing v1.0",
+                    "run git push -q origin main v1.0 in ~/repository",
+                    "say publishing ~/site",
+                    "write ~/site/Sources/Example.md",
+                    "write ~/site/Sources/index.md",
+                    "run git add public/example in ~/site",
+                    "run git add Sources/index.md in ~/site",
+                    "run git add Sources/Example.md in ~/site",
+                    "run git add Sources/example/requirements.json in ~/site",
+                    "run git add Sources/example/claims.toml in ~/site",
+                    "run git add Sources/example/acknowledgements.md in ~/site",
+                    "run git diff --cached --quiet in ~/site",
+                    "run git commit -qm Example 1.0 in ~/site",
+                    "run git push -q in ~/site",
+                    "run curl -fsS https://example.com/example/appcast.xml",
+                    "run deploy in ~/site",
+                    "run curl -fsS https://example.com/example/appcast.xml",
+                    "say publishing the cask",
+                    "publish the cask example",
+                    "say published Example 1.0",
+                ]
+            )
+        }
     }
 #endif

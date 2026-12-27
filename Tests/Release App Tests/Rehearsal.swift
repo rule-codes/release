@@ -140,6 +140,10 @@
 
         var logged: [Swift.String] { state.withLock { $0.logged } }
 
+        func journal(from start: Swift.String) -> [Swift.String] {
+            Array(world.state.withLock { $0.journal }.drop { !$0.hasPrefix(start) })
+        }
+
         var commands: [Swift.String] { world.commands.map { $0.joined(separator: " ") } }
 
         private func shell(_ arguments: [Swift.String]) {
@@ -202,7 +206,10 @@
                 home: world.root / ("home" as Path::Path),
                 temporary: world.root / ("temporary" as Path::Path),
                 now: world.machine.now,
-                log: { line in self.state.withLock { $0.logged.append(line) } }
+                log: { line in
+                    self.world.note("say \(line)")
+                    self.state.withLock { $0.logged.append(line) }
+                }
             )
         }
 
@@ -211,9 +218,12 @@
                 identities: { _ in
                     [.init(name: "Developer ID Application: Example (TEAM000000)", team: "TEAM000000", expiry: Time.Instant(secondsSinceUnixEpoch: 1_900_000_000))]
                 },
-                sign: { input in self.state.withLock { $0.signed.append(input.path.string) } },
+                sign: { input in
+                    self.world.note("sign \(input.path) keeping \(input.keeping)")
+                    self.state.withLock { $0.signed.append(input.path.string) }
+                },
                 read: { _ in self.state.withLock { $0.signature } },
-                assess: { _ in }
+                assess: { input in self.world.note("assess \(input.app)") }
             )
         }
 
@@ -221,11 +231,16 @@
             let numbers = ["CFBundleIdentifier": app.bundle, "CFBundleVersion": build.number, "CFBundleShortVersionString": "\(build.version)"]
             return .init(
                 build: { input in
+                    let request = input.request
+                    self.world.note(
+                        "archive \(request.workspace) \(request.scheme) \(request.platform?.rawValue ?? "-") \(request.team ?? "-") \(request.derived?.string ?? "-") to \(request.archive)"
+                    )
                     let products = "\(input.request.archive)/Products/Applications/\(self.app.name).app"
                     let place = input.request.platform?.info ?? "Contents/Info.plist"
                     self.world.write(Self.info(numbers), self.path("\(products)/\(place)"))
                 },
                 export: { input in
+                    self.world.note("export \(input.archive) as \(input.method) to \(input.folder)")
                     let bundle = "\(input.folder)/\(self.app.name).app"
                     self.world.write(Self.info(numbers), self.path("\(bundle)/Contents/Info.plist"))
                     self.world.write(self.state.withLock { $0.shipped }, self.path("\(bundle)/Contents/MacOS/\(self.app.name)"))
@@ -235,12 +250,15 @@
 
         var feed: Release.App.Feed {
             .init(
-                ready: { _ in nil },
+                ready: { _ in self.world.state.withLock { $0.feed } },
                 builds: { _ in ["20261001"] },
                 previous: { _ in .init(version: .v("0.9"), build: "20261001") },
                 offer: { input in (input.feed ?? "") + "<item>\(input.item.version) \(input.item.url) \(input.item.signature)</item>" },
-                signature: { _ in "signature" },
-                sign: { _ in },
+                signature: { input in
+                    self.world.note("sign the update \(input.update)")
+                    return "signature"
+                },
+                sign: { input in self.world.note("sign the feed \(input.feed)") },
                 upgrade: { input in "// from \(input.installed) to \(input.offered.joined(separator: ", "))" }
             )
         }
@@ -273,13 +291,20 @@
                     notes: notes,
                     machine: machine,
                     signing: signing,
-                    notarization: .init(ready: { _ in nil }, notarize: { _ in }, staple: { _ in }),
+                    notarization: .init(
+                        ready: { _ in nil },
+                        notarize: { input in self.world.note("notarize \(input.archive)") },
+                        staple: { input in self.world.note("staple \(input.app)") }
+                    ),
                     archive: archive(build),
                     feed: feed,
                     cask: .init(
-                        ready: { _ in nil },
+                        ready: { _ in self.world.state.withLock { $0.tap } },
                         render: { input in self.state.withLock { $0.cask }.map { _ in "\(input.entry.build.version) \(input.entry.requirements.minimum)" } },
-                        publish: { input in self.world.state.withLock { $0.published.append(input.cask) } }
+                        publish: { input in
+                            self.world.note("publish the cask \(input.identifier)")
+                            self.world.state.withLock { $0.published.append(input.cask) }
+                        }
                     )
                 )
             )
@@ -294,7 +319,13 @@
                     machine: machine,
                     signing: signing,
                     archive: archive(build),
-                    upload: .init(ready: { _ in self.state.withLock { $0.upload } }, send: { input in self.state.withLock { $0.uploaded.append(input.platform) } })
+                    upload: .init(
+                        ready: { _ in self.state.withLock { $0.upload } },
+                        send: { input in
+                            self.world.note("upload \(input.archive) for \(input.platform)")
+                            self.state.withLock { $0.uploaded.append(input.platform) }
+                        }
+                    )
                 )
             )
         }

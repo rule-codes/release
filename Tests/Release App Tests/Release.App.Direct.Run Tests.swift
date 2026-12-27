@@ -153,5 +153,30 @@
                 world.commands == [[Release.App.Direct.Run.lsregister, "-u", "\(world.repository)/.build/app-release/export/Example.app"]]
             )
         }
+
+        @Test
+        func `an update that cannot be signed, a tap that is dirty and stale acknowledgements each have their gate`() throws {
+            #expect(try Self.refused { $0.feed = "no key" } == ["update signing": "no key"])
+            #expect(try Self.refused { $0.tap = "uncommitted casks" } == ["the tap is clean": "uncommitted casks"])
+            let stale = "Hosts/Example/Example/Acknowledgements.txt"
+            #expect(try Self.refused(files: [stale: "old"]) == ["acknowledgements are current": "\(stale) is stale; acknowledge example again"])
+        }
+
+        @Test
+        func `the live appcast is asked with the site's probe`() throws {
+            let site = Release.App.Direct.example.site
+            let probed = Release.App.Direct.Site(
+                url: site.url,
+                downloads: site.downloads,
+                product: site.product,
+                pages: [],
+                requirements: site.requirements,
+                claims: site.claims,
+                notices: site.notices,
+                probe: "?probe=1"
+            )
+            #expect(probed.live == "https://example.com/example/appcast.xml?probe=1")
+            #expect(probed.feed == "https://example.com/example/appcast.xml")
+        }
     }
 #endif

@@ -358,7 +358,7 @@
             for page in direct.site.pages {
                 try machine.write(publisher.page(try machine.read(site / page)), to: site / page)
             }
-            for path in [direct.site.downloads] + direct.site.pages + [direct.site.requirements, direct.site.claims] {
+            for path in [direct.site.downloads] + direct.site.pages + [direct.site.product, direct.site.requirements, direct.site.claims, direct.site.notices] {
                 try machine.execute(["git", "add", path.string], in: site)
             }
             try machine.commit("\(app.name) \(build.version)", in: site)

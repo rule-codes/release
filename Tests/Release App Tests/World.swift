@@ -10,6 +10,9 @@
     final class World: Sendable {
         struct State: Sendable {
             var commands: [[Swift.String]] = []
+            var journal: [Swift.String] = []
+            var feed: Swift.String?
+            var tap: Swift.String?
             var locked = false
             var notary: Swift.String?
             var answers: [Swift.String: Swift.String] = [:]
@@ -51,6 +54,7 @@
         var running: Process.Running {
             Process.Running { input in
                 let arguments = Array(input.configuration.arguments.dropFirst())
+                self.note("run \(arguments.joined(separator: " "))" + (input.configuration.directory.map { " in \($0)" } ?? ""))
                 return self.state.withLock { state in
                     state.commands.append(arguments)
                     let line = arguments.joined(separator: " ")
@@ -59,6 +63,10 @@
                     return Process.Output(status: .exited(code: failed ? 1 : 0), stdout: Array(output.utf8), stderr: [])
                 }
             }
+        }
+
+        func note(_ line: Swift.String) {
+            state.withLock { $0.journal.append(line.replacing(root.string, with: "~")) }
         }
 
         private func opened(_ path: Path::Path) -> Path::Path {
@@ -79,9 +87,13 @@
             let system = File.System.Writing.system
             return File.System.Writing(
                 write: { input throws(File.System.Write.Atomic.Error) in
+                    self.note("write \(input.path)")
                     try system.write(input.bytes, to: input.path, intermediates: input.intermediates, options: input.options)
                 },
-                delete: { input throws(File.System.Delete.Error) in try system.delete(at: self.opened(input.path), contents: input.contents) },
+                delete: { input throws(File.System.Delete.Error) in
+                    self.note("delete \(input.path)")
+                    try system.delete(at: self.opened(input.path), contents: input.contents)
+                },
                 copy: { input throws(File.System.Copy.Error) in try system.copy(from: input.source, to: input.destination, options: input.options) },
                 move: { input throws(File.System.Move.Error) in try system.move(from: input.source, to: input.destination, options: input.options) }
             )

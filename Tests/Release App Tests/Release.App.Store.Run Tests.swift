@@ -71,5 +71,69 @@
             let run = try rehearsal.store()
             await #expect(throws: Release.App.Failure("HEAD is not the prepared v1.0; prepare first")) { try await run.publish() }
         }
+
+        @Test
+        func `a store release takes its steps in this order`() async throws {
+            let rehearsal = try Self.rehearsal()
+            rehearsal.write(".build/app-release/old", "")
+            rehearsal.state.withLock { $0.changes["git tag v1.0"] = [("repository/.build/app-release/DerivedData/module", "")] }
+            let run = try rehearsal.store()
+            try run.prepare()
+            let steps = rehearsal.journal(from: "say versioning")
+            let unregistered = "run \(Release.App.Direct.Run.lsregister) -u "
+            #expect(
+                steps.filter { !$0.hasPrefix(unregistered) } == [
+                    "say versioning 1.0 (20261102)",
+                    "write ~/repository/Hosts/Listed/Listed.xcodeproj/project.xcproj",
+                    "say testing",
+                    "run swift test in ~/repository",
+                    "run git commit -qam Listed 1.0, released 2026-11-02 in ~/repository",
+                    "delete ~/repository/.build/app-release",
+                    "run mkdir -p ~/repository/.build/app-release",
+                    "say archiving for macOS",
+                    "archive ~/repository/Listed.xcworkspace Listed macOS TEAM000000 ~/repository/.build/app-release/DerivedData to ~/repository/.build/app-release/Listed-macOS.xcarchive",
+                    "say exporting for macOS",
+                    "export ~/repository/.build/app-release/Listed-macOS.xcarchive as appStore(team: \"TEAM000000\") to ~/repository/.build/app-release/export-macOS",
+                    "run ditto ~/repository/.build/app-release/Listed-macOS.xcarchive ~/home/Library/Developer/Xcode/Archives/2026-11-02/Listed 1.0 macOS.xcarchive",
+                    "say archiving for iOS",
+                    "archive ~/repository/Listed.xcworkspace Listed iOS TEAM000000 ~/repository/.build/app-release/DerivedData to ~/repository/.build/app-release/Listed-iOS.xcarchive",
+                    "say exporting for iOS",
+                    "export ~/repository/.build/app-release/Listed-iOS.xcarchive as appStore(team: \"TEAM000000\") to ~/repository/.build/app-release/export-iOS",
+                    "run ditto ~/repository/.build/app-release/Listed-iOS.xcarchive ~/home/Library/Developer/Xcode/Archives/2026-11-02/Listed 1.0 iOS.xcarchive",
+                    "run git tag v1.0 in ~/repository",
+                    "say prepared Listed 1.0 (20261102): nothing uploaded",
+                    "delete ~/repository/.build/app-release/DerivedData",
+                ]
+            )
+            #expect(
+                steps.filter { $0.hasPrefix(unregistered) }.map { $0.dropFirst(unregistered.count) }.sorted() == [
+                    "~/repository/.build/app-release/Listed-iOS.xcarchive/Products/Applications/Listed.app",
+                    "~/repository/.build/app-release/Listed-macOS.xcarchive/Products/Applications/Listed.app",
+                    "~/repository/.build/app-release/export-iOS/Listed.app",
+                    "~/repository/.build/app-release/export-macOS/Listed.app",
+                ]
+            )
+            rehearsal.world.state.withLock { $0.journal = [] }
+            try await run.publish()
+            #expect(
+                rehearsal.journal(from: "") == [
+                    "run git tag --points-at HEAD in ~/repository",
+                    "say pushing v1.0",
+                    "run git push -q origin main v1.0 in ~/repository",
+                    "say uploading for macOS",
+                    "upload ~/repository/.build/app-release/Listed-macOS.xcarchive for macOS",
+                    "say uploading for iOS",
+                    "upload ~/repository/.build/app-release/Listed-iOS.xcarchive for iOS",
+                    "say uploaded Listed 1.0 (20261102)",
+                ]
+            )
+        }
+
+        @Test
+        func `an iPhone archive needs no sandbox`() throws {
+            let rehearsal = try Rehearsal(.listed([.iOS]))
+            try rehearsal.store().prepare()
+            #expect(rehearsal.commands.contains("git tag v1.0"))
+        }
     }
 #endif

@@ -82,5 +82,12 @@
                 #expect(notices.entries.isEmpty)
             }
         }
+
+        @Test
+        func `the packages are resolved before their texts are read`() throws {
+            let rehearsal = try Rehearsal()
+            _ = try rehearsal.app.acknowledgements(repository: rehearsal.world.repository, on: rehearsal.machine)
+            #expect(rehearsal.commands.first == "swift package resolve")
+        }
     }
 #endif
