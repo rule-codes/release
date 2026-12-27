@@ -731,6 +731,44 @@
             #expect(failure?.reason.hasSuffix("give the order: without coordination") == true)
         }
 
+        @Test(arguments: [
+            "/clone/.build/checkouts/json/Sources/A.swift:1:1: error: no such module 'WHATWG_Mimesniff'",
+            "error: 'x': product 'JSON Path' required by package 'x' target 'X' not found in package 'json'.",
+        ])
+        func `a package that is not the server's own and breaks the build is named with the order that moves it`(_ said: String) async throws {
+            let world = World { $0.unbuilts = [said] }
+            let failure = await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine)
+            }
+            #expect(failure?.reason.contains("A release leaves json at what main holds") == true)
+            #expect(failure?.reason.hasSuffix("give the order: update") == true)
+        }
+
+        @Test
+        func `an own package that asks more of another than its pin has names both orders`() async throws {
+            let world = World { $0.unresolveds = ["error: Trait 'Time' enabled by package 'coordination' (coordination) is not declared by package 'json' (json)."] }
+            let failure = await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine)
+            }
+            #expect(failure?.reason.contains("give the order: update ") == true)
+            #expect(failure?.reason.hasSuffix("give the order: without coordination") == true)
+        }
+
+        @Test
+        func `an update is not named for an own package that breaks, or where main holds no pins`() async throws {
+            let own = World { $0.unbuilts = [Self.broken] }
+            let first = World {
+                $0.before = nil
+                $0.unbuilts = ["/clone/.build/checkouts/json/Sources/A.swift:1:1: error: no such module 'X'"]
+            }
+            for world in [own, first] {
+                let failure = await #expect(throws: Release.Server.Failure.self) {
+                    try await Release.Server.example.with(own: ["coordination", "census"]).run(world.machine)
+                }
+                #expect(failure?.reason.contains("give the order: update") == false)
+            }
+        }
+
         @Test
         func `a release without a package moves the others, and says what is not in it`() async throws {
             let world = World()
@@ -769,9 +807,11 @@
         @Test
         func `a release whose own packages do not resolve stops, and moves no other package`() async throws {
             let world = World { $0.unresolveds = ["error: Trait 'Time' is not declared by package 'json'"] }
-            await #expect(throws: Release.Server.Failure.unresolved("error: Trait 'Time' is not declared by package 'json'")) {
+            let failure = await #expect(throws: Release.Server.Failure.self) {
                 try await Release.Server.example.with(own: ["coordination"]).run(world.machine)
             }
+            #expect(failure?.reason.contains("error: Trait 'Time' is not declared by package 'json'") == true)
+            #expect(failure?.reason.hasSuffix("give the order: update") == true)
             #expect(world.read(\.events) == ["prepare", "resolve coordination"])
         }
 

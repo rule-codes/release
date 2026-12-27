@@ -181,7 +181,7 @@
                 if route != .pinned { pins = try machine.builder.resolve(only: route.only) }
                 commit = try machine.source.commit(route.message)
             } catch {
-                throw .unresolved(error.text + advice(error.text, mode))
+                throw .unresolved(error.text + advice(error.text, mode, before))
             }
             machine.log("release \(commit.id) with \(route.released) \(state)")
             return (commit, Pin.moved(from: before, to: pins))
@@ -204,7 +204,8 @@
             }
             let tag = try tagged(commit.short)
             do throws(Cause) { try machine.builder.build() } catch {
-                throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode))
+                let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
+                throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode, before))
             }
             took("the Linux build")
             do throws(Cause) { try machine.registry.build(tag, commit: commit.id) } catch { throw .unpackaged(error.text) }
@@ -256,14 +257,31 @@
             guard mode.held.isEmpty || !before.isEmpty else { throw .unresolved("main holds no pins yet, so no package can stay at them") }
         }
 
-        func advice(_ said: Swift.String, _ mode: Mode) -> Swift.String {
+        func advice(_ said: Swift.String, _ mode: Mode, _ before: [Pin]) -> Swift.String {
             guard !mode.founder, mode.named == nil else { return "" }
             let blamed = own.filter { Self.blames($0, in: said) }
             var broken = blamed.filter { !mode.held.contains($0) }
             if broken.isEmpty, let last = blamed.last { broken = own.prefix { $0 != last }.filter { !mode.held.contains($0) } }
-            guard !broken.isEmpty else { return "" }
+            let old = before.map(\.identity).filter { !own.contains($0) && Self.lacks($0, in: said) }
+            guard !broken.isEmpty || !old.isEmpty else { return "" }
+            var lines = ["\nThe release stopped, and nothing was deployed."]
+            if !old.isEmpty {
+                lines.append("A release leaves \(Self.names(old)) at what main holds, which may be too old. To move every package to its latest, give the order: update")
+            }
+            guard !broken.isEmpty else { return lines.joined(separator: " ") }
             let held = own.filter { mode.held.contains($0) || broken.contains($0) }.map(\.underlying).joined(separator: " ")
-            return "\nThe release stopped, and nothing was deployed. To release everything else and keep these at what main holds, give the order: without \(held)"
+            lines.append("To release everything else and keep these at what main holds, give the order: without \(held)")
+            return lines.joined(separator: " ")
+        }
+
+        static func lacks(_ identity: Package.Resolution.Reference.Identity, in said: Swift.String) -> Swift.Bool {
+            let name = identity.underlying.lowercased()
+            return said.lowercased().split(separator: "\n").contains { line in
+                guard let error = line.firstRange(of: "error:") else { return false }
+                return line[..<error.lowerBound].contains("/checkouts/\(name)/")
+                    || line[error.upperBound...].contains("not declared by package '\(name)'")
+                    || line[error.upperBound...].contains("not found in package '\(name)'")
+            }
         }
 
         static func blames(_ identity: Package.Resolution.Reference.Identity, in said: Swift.String) -> Swift.Bool {
