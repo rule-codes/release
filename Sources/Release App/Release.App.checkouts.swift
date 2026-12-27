@@ -30,7 +30,7 @@
                 func texts(_ names: Swift.Set<Swift.String>) -> [Swift.String] {
                     found.filter { names.contains(Swift.String($0.lowercased().prefix { $0 != "." })) }.compactMap { file in
                         Path::Path(checking: "\(checkout.string)/\(file)").flatMap(machine.text).map {
-                            Swift.String($0.replacing("\r\n", with: "\n").trimming(where: \.isWhitespace))
+                            Swift.String(Swift.String($0.map { $0 == "\r\n" ? "\n" : $0 }).trimming(where: \.isWhitespace))
                         }
                     }
                 }

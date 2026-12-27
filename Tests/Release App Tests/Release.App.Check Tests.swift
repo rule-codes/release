@@ -195,6 +195,9 @@
         @Test
         func `a manifest without a macOS version states none`() {
             #expect(Release.App.Project.platform(manifest: "platforms: [.iOS(.v27)]") == nil)
+            for (stated, version) in [(".v10_15", "10.15"), (".v27", "27.0"), (".v27_0", "27.0"), ("\"27.2.1\"", "27.2.1"), (" \"27\" ", "27.0")] {
+                #expect(Release.App.Project.platform(manifest: "platforms: [.macOS(\(stated)), .iOS(.v26)]") == version)
+            }
             #expect(Release.App.Project.version("27.2.0.0") == [27, 2])
             #expect(Release.App.Project.version("0") == [0, 0])
             #expect(Release.App.Project.version("") == [])

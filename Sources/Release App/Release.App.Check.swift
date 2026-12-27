@@ -51,7 +51,8 @@
 
             case .version:
                 of(facts.settings) { settings in
-                    ["MARKETING_VERSION", "CURRENT_PROJECT_VERSION"].first { settings[$0] == nil }.map { "\($0) is unset" }
+                    settings["MARKETING_VERSION"] == nil
+                        ? "MARKETING_VERSION is unset" : settings["CURRENT_PROJECT_VERSION"] == nil ? "CURRENT_PROJECT_VERSION is unset" : nil
                 }
 
             case .resolved:
