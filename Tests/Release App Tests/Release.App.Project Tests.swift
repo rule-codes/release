@@ -42,5 +42,14 @@
             #expect(publisher.forbidden(in: bytes) == ["/Users/"])
             #expect(publisher.forbidden(in: []).isEmpty)
         }
+
+        @Test(arguments: [
+            ("ab", "ab", true), ("xab", "ab", true), ("abx", "ab", true), ("aab", "ab", true), ("ababc", "abc", true), ("a", "a", true),
+            ("a", "ab", false), ("ba", "ab", false), ("axb", "ab", false), ("abc", "", false),
+        ])
+        func `a forbidden string is found wherever it stands, and an empty one nowhere`(file: Swift.String, forbidden: Swift.String, found: Bool) {
+            let publisher = Release.App.Publisher(site: "/site", forbidden: [forbidden], build: [], deploy: [], acknowledge: "", product: { page, _ in page })
+            #expect(publisher.forbidden(in: file.utf8.map(Byte.init(bitPattern:))) == (found ? [forbidden] : []))
+        }
     }
 #endif

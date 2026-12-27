@@ -25,12 +25,10 @@
                 let base = features == day ? day.basic : "\(features.basic).\(day.basic)"
                 let counts = released.compactMap { build -> Int? in
                     if build == base { return 0 }
-                    guard build.hasPrefix(base + "."), let count = build.dropFirst(base.count + 1).wholeMatch(of: /[1-9][0-9]{0,6}/) else {
-                        return nil
-                    }
-                    return Int(count.output)
+                    guard build.hasPrefix(base + ".") else { return nil }
+                    return Self.count(build.dropFirst(base.count + 1))
                 }
-                let rebuild = counts.max().map { $0 + 1 } ?? 0
+                let rebuild = counts.max().map { $0 &+ 1 } ?? 0
                 self.app = app
                 self.version = version
                 self.day = day
@@ -42,35 +40,37 @@
     }
 
     extension Release.App.Build {
+        private static func count(_ text: Substring) -> Int? {
+            guard text.utf8.count <= 7, text.first != "0", text.utf8.allSatisfy((0x30...0x39).contains) else { return nil }
+            return Int(text)
+        }
+
         public var tag: Swift.String { "v\(version)" }
 
         public var archive: Swift.String { "\(app.name)-\(version).zip" }
 
         public static func features(project: Swift.String) -> ISO.`8601`.`1`.CalendarDate? {
-            guard let match = project.firstMatch(of: /"CURRENT_PROJECT_VERSION": "([0-9]{8})(\.[0-9]{8})?(\.[1-9][0-9]{0,6})?"/) else {
-                return nil
-            }
-            return ISO.`8601`.`1`.CalendarDate(basic: match.output.1)
+            Release.App.first(/"CURRENT_PROJECT_VERSION": "([0-9]{8})(\.[0-9]{8})?(\.[1-9][0-9]{0,6})?"/, in: project)
+                .flatMap { ISO.`8601`.`1`.CalendarDate(basic: $0.output.1) }
         }
 
         public static func stated(project: Swift.String) -> Swift.String? {
-            project.firstMatch(of: /"CURRENT_PROJECT_VERSION": "([0-9]{8}(?:\.[0-9]{8})?(?:\.[1-9][0-9]{0,6})?)"/).map { Swift.String($0.output.1) }
+            Release.App.first(/"CURRENT_PROJECT_VERSION": "([0-9]{8}(?:\.[0-9]{8})?(?:\.[1-9][0-9]{0,6})?)"/, in: project).map { Swift.String($0.output.1) }
         }
 
         public static func written(project: Swift.String) -> Swift.String? {
-            project.firstMatch(of: /"?CURRENT_PROJECT_VERSION"?\s*[:=]\s*"?([0-9.]+)/).map { Swift.String($0.output.1) }
+            Release.App.first(/"?CURRENT_PROJECT_VERSION"?\s*[:=]\s*"?([0-9.]+)/, in: project).map { Swift.String($0.output.1) }
         }
 
         public func versioned(project: Swift.String) -> Swift.String? {
             let marketing = /(?m)("?MARKETING_VERSION"?\s*[:=]\s*"?)[^";,\n]*/
             let current = /(?m)("?CURRENT_PROJECT_VERSION"?\s*[:=]\s*"?)[^";,\n]*/
-            guard project.contains(marketing), project.contains(current) else { return nil }
-            let version = "\(self.version)"
-            let number = self.number
-            return
-                project
-                .replacing(marketing) { "\($0.output.1)\(version)" }
-                .replacing(current) { "\($0.output.1)\(number)" }
+            return Self.stating("\(version)", at: marketing, in: project).flatMap { Self.stating(number, at: current, in: $0) }
+        }
+
+        private static func stating(_ value: Swift.String, at setting: Regex<(Substring, Substring)>, in project: Swift.String) -> Swift.String? {
+            guard Release.App.first(setting, in: project) != nil else { return nil }
+            return project.replacing(setting) { "\($0.output.1)\(value)" }
         }
 
         public func refusals(_ signature: Release.App.Signing.Signature?, info: Release.App.Info?) -> [Swift.String] {

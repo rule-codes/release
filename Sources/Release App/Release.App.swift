@@ -100,6 +100,10 @@
             )
         }
 
+        static func first<Output>(_ pattern: Regex<Output>, in text: Swift.String) -> Regex<Output>.Match? {
+            text.firstMatch(of: pattern)
+        }
+
         public var direct: Direct? {
             guard case .direct(let direct) = distribution else { return nil }
             return direct

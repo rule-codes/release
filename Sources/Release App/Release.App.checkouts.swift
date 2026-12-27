@@ -27,15 +27,15 @@
                 let reason = unlicensed[identity]
                 if reason == .own { continue }
                 let found = machine.list(checkout).map { "\($0.name)" }.sorted()
-                func texts(_ pattern: Regex<Substring>) -> [Swift.String] {
-                    found.filter { $0.lowercased().wholeMatch(of: pattern) != nil }.compactMap { file in
+                func texts(_ names: Swift.Set<Swift.String>) -> [Swift.String] {
+                    found.filter { names.contains(Swift.String($0.lowercased().prefix { $0 != "." })) }.compactMap { file in
                         Path::Path(checking: "\(checkout.string)/\(file)").flatMap(machine.text).map {
                             Swift.String($0.replacing("\r\n", with: "\n").trimming(where: \.isWhitespace))
                         }
                     }
                 }
-                let licenses = texts(/(?:licen[sc]e|copying)(?:\..*)?/)
-                let notices = texts(/notice(?:\..*)?/)
+                let licenses = texts(["license", "licence", "copying"])
+                let notices = texts(["notice"])
                 let license: Licensing.Acknowledgements.License =
                     if let first = licenses.first {
                         .init(text: first)
@@ -54,7 +54,7 @@
             do { file = try Package.Resolved(parsing: resolved) } catch { return [:] }
             var checkouts: [Package.Dependency.Evaluation.Identity: Path::Path] = [:]
             for pin in file.pins {
-                guard let folder = pin.location.split(separator: "/").last.map({ Swift.String($0.replacing(/\.git$/, with: "")) }),
+                guard let folder = pin.location.split(separator: "/").last.map({ $0.hasSuffix(".git") ? $0.dropLast(4) : $0 }),
                     let checkout = Path::Path(checking: "\(repository.string)/.build/checkouts/\(folder)")
                 else { continue }
                 checkouts[.init(_unchecked: pin.identity.underlying)] = checkout

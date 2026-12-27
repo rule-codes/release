@@ -135,7 +135,7 @@
             func number(_ released: Swift.String...) -> Swift.String? { Release.App.Build.of(.example, "1.0", "2026-11-03", released: released)?.number }
             #expect(number("20261103.9999999") == "20261103.10000000")
             #expect(number("20261103.10000000") == "20261103")
-            #expect(number("20261103.0", "20261103.01", "20261103.x", "202611031") == "20261103")
+            #expect(number("20261103.0", "20261103.01", "20261103.x", "20261103.", "20261103.1.1", "202611031") == "20261103")
         }
     }
 #endif

@@ -32,10 +32,10 @@
         }
 
         public static func platform(manifest: Swift.String) -> Swift.String? {
-            if let named = manifest.firstMatch(of: /\.macOS\(\s*\.v(\d+)(?:_(\d+))?\s*\)/) {
+            if let named = Release.App.first(/\.macOS\(\s*\.v(\d+)(?:_(\d+))?\s*\)/, in: manifest) {
                 return "\(named.output.1).\(named.output.2 ?? "0")"
             }
-            return manifest.firstMatch(of: /\.macOS\(\s*"([0-9.]+)"\s*\)/).map { quoted in
+            return Release.App.first(/\.macOS\(\s*"([0-9.]+)"\s*\)/, in: manifest).map { quoted in
                 version(Swift.String(quoted.output.1)).map(Swift.String.init).joined(separator: ".")
             }
         }

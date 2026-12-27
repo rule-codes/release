@@ -27,8 +27,12 @@
         public func forbidden(in bytes: [Byte]) -> [Swift.String] {
             forbidden.filter { text in
                 let needle = text.utf8.map(Byte.init(bitPattern:))
-                guard !needle.isEmpty, bytes.count >= needle.count else { return false }
-                return bytes.indices.dropLast(needle.dropFirst().count).contains { start in bytes[start..<(start + needle.count)].elementsEqual(needle) }
+                guard let first = needle.first else { return false }
+                var rest = bytes[...]
+                while let next = rest.popFirst() {
+                    if next == first, rest.starts(with: needle.dropFirst()) { return true }
+                }
+                return false
             }
         }
     }

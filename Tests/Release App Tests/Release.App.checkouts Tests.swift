@@ -15,6 +15,17 @@
         }
 
         @Test
+        func `every usual name of a licence file is read, and no other file`() throws {
+            let rehearsal = try Rehearsal()
+            for name in ["COPYING", "Licence.md", "license", "licenses.txt", "NOTICES", "unlicense"] {
+                rehearsal.write(".build/checkouts/open/\(name)", " \(name)\n")
+            }
+            let notices = try rehearsal.app.acknowledgements(repository: rehearsal.world.repository, on: rehearsal.machine)
+            #expect(notices.entries.first?.licenses == ["COPYING", "Licence.md", "license"])
+            #expect(notices.entries.first?.notices == [])
+        }
+
+        @Test
         func `a package without a licence and without a reason is a failure`() throws {
             let rehearsal = try Rehearsal(.example)
             let said = rehearsal.app.acknowledged(repository: rehearsal.world.repository, on: rehearsal.machine).failure
