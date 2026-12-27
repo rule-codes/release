@@ -189,17 +189,17 @@ let package = Package(
             dependencies: [
                 .target(name: "Release Server"),
                 .target(name: "Release Command"),
-                .product(name: "Environment", package: "environment"),
-                .product(name: "Process", package: "process"),
-                .product(name: "Process Interface", package: "process"),
-                .product(name: "Git", package: "git"),
-                .product(name: "Git Client", package: "git"),
+                .product(name: "Environment", package: "environment", condition: .when(traits: ["Command"])),
+                .product(name: "Process", package: "process", condition: .when(traits: ["Command"])),
+                .product(name: "Process Interface", package: "process", condition: .when(traits: ["Command"])),
+                .product(name: "Git", package: "git", condition: .when(traits: ["Command"])),
+                .product(name: "Git Client", package: "git", condition: .when(traits: ["Command"])),
                 .product(name: "Byte", package: "byte", condition: .when(traits: ["Command"])),
                 .product(name: "Command", package: "command", condition: .when(traits: ["Command"])),
                 .product(name: "File System", package: "file-system", condition: .when(traits: ["Command"])),
                 .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["Command"])),
                 .product(name: "HTTP", package: "http", condition: .when(traits: ["Command"])),
-                .product(name: "Kernel", package: "kernel"),
+                .product(name: "Kernel", package: "kernel", condition: .when(traits: ["Command"])),
             ]
         ),
         .testTarget(
