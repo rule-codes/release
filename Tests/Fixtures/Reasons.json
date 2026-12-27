@@ -5,5 +5,19 @@
     "claim": "unreachable",
     "reason": "Both segments come from the path of a URI, so each holds only characters a path takes and no slash; dropping a last `.git` from the name leaves such a text, since no percent-encoding ends in it. The compiler asks for the catch because Path.init(segments:root:) throws, and Path has no initializer that cannot.",
     "writer": 10108
+  },
+  {
+    "place": "Sources/Release App/Release.App.Build.swift stating unseen",
+    "digest": "d6ecb6474612a9e2-e36e58e30f77735a",
+    "claim": "safe",
+    "reason": "replacing(_:with:) of the standard library takes every string and every regex and states no condition. stating hands it a project's text, which may be any string, and one of the two regex literals of versioned(project:), which the compiler checks; its closure only joins the text it matched and the new value.",
+    "writer": 10816
+  },
+  {
+    "place": "Sources/Release App/Release.App.swift first unseen",
+    "digest": "6ae9d4f231a341fd-015ab83790e9f79b",
+    "claim": "safe",
+    "reason": "firstMatch(of:) of the standard library takes every string and every regex, states no condition and gives nil where nothing matches. first hands on a text, which may be any string, and the regex literals written in its callers in Release.App.Build and Release.App.Project, which the compiler checks.",
+    "writer": 10816
   }
 ]
