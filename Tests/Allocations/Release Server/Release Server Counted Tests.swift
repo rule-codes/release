@@ -4,8 +4,7 @@
     import Testing
 
     extension Allocations {
-        // WHY: set once and never mutated; the optimizer cannot fold the counted call.
-        nonisolated(unsafe) static let version = Version.Semantic(major: 6, minor: 4, patch: 2)
+        static let version = Version.Semantic(major: 6, minor: 4, patch: 2)
 
         static var toolchain: Release.Server.Toolchain {
             get throws {

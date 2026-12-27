@@ -5,8 +5,7 @@
     import Testing
 
     extension Allocations {
-        // WHY: set once and never mutated; the optimizer cannot fold the counted call.
-        nonisolated(unsafe) static let home: Path = "/home/user"
+        static let home: Path = "/home/user"
 
         @Test
         func `Release.Server.Command.init() by hand`() {
