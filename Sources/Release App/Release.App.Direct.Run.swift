@@ -87,7 +87,6 @@
             let info = machine.bytes(repository / app.host / ("Info.plist" as Path::Path)).flatMap { Release.App.Info(bytes: $0.map(\.bitPattern)) }
             let settings = machine.project.settings(app, repository: repository, read: machine.text)
             let platform = machine.text(repository / ("Package.swift" as Path::Path)).flatMap(Release.App.Project.platform)
-            let resolved = machine.exists(repository / ("Package.resolved" as Path::Path))
             let workspace = repository / app.workspace
             let workspaced =
                 machine.exists(workspace / ("contents.xcworkspacedata" as Path::Path))
@@ -101,7 +100,7 @@
             } catch {
                 claims = error.description
             }
-            return .init(info: info, settings: settings, platform: platform, resolved: resolved, workspace: workspaced, claims: claims)
+            return .init(info: info, settings: settings, platform: platform, workspace: workspaced, claims: claims)
         }
 
         static func repository(_ repository: Path::Path, on machine: Release.App.Machine) -> [Release.App.Gate] {
@@ -109,12 +108,10 @@
             let fetched = machine.succeeds(["git", "fetch", "-q", "origin", "main"], in: repository)
             let head = machine.run(["git", "rev-parse", "HEAD"], in: repository).output
             let remote = machine.run(["git", "rev-parse", "origin/main"], in: repository).output
-            let tracked = machine.succeeds(["git", "ls-files", "--error-unmatch", "Package.resolved"], in: repository)
             return [
                 .init(name: "on main", failure: branch == "main\n" ? nil : "the branch is not main"),
-                .init(name: "nothing uncommitted", failure: machine.clean(repository) ? nil : "uncommitted changes"),
+                .init(name: "nothing uncommitted", failure: machine.cleanBesidesPins(repository) ? nil : "uncommitted changes"),
                 .init(name: "main is pushed", failure: fetched && head == remote ? nil : "main is not origin/main"),
-                .init(name: "Package.resolved is committed", failure: tracked ? nil : "Package.resolved is not tracked"),
             ]
         }
 
@@ -153,6 +150,7 @@
 
     extension Release.App.Direct.Run {
         public func prepare() async throws(Release.App.Failure) {
+            try machine.pin(repository)
             if let refusal = Release.App.Gate.refusal(gates(for: .preparing)) { throw refusal }
             try upgrade()
 
@@ -169,7 +167,7 @@
             guard proof.succeeded else { throw .init("swift test failed\n\(proof.said)") }
             for limit in proof.limits { machine.log("claim limit: \(limit)") }
             machine.log(Release.App.Claims.Proof.reach)
-            try machine.execute(["git", "commit", "-qam", "\(app.name) \(build.version), released \(build.day)"], in: repository)
+            try machine.commitRelease("\(app.name) \(build.version), released \(build.day)", in: repository)
 
             machine.log("archiving")
             defer { unregister() }

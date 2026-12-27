@@ -9,7 +9,6 @@
             case sandbox = "App Sandbox matches the distribution"
             case team = "signed by the app's team"
             case deploymentTarget = "deployment target is the package's macOS"
-            case resolved = "Package.resolved present"
             case workspaceResolved = "the workspace builds the committed Package.resolved"
             case claims = "claims.toml states each public claim and the tests that prove it"
             case bundle = "the release build's bundle identifier is the app's"
@@ -21,10 +20,10 @@
         public static func applying(to distribution: Release.App.Distribution) -> [Self] {
             switch distribution {
             case .direct:
-                [.feed, .signedFeed, .verifyBeforeExtraction, .publicKey, .hardenedRuntime, .sandbox, .team, .deploymentTarget, .resolved, .workspaceResolved, .claims]
+                [.feed, .signedFeed, .verifyBeforeExtraction, .publicKey, .hardenedRuntime, .sandbox, .team, .deploymentTarget, .workspaceResolved, .claims]
 
             case .store:
-                [.sandbox, .deploymentTarget, .resolved, .workspaceResolved, .bundle, .version]
+                [.sandbox, .deploymentTarget, .workspaceResolved, .bundle, .version]
             }
         }
     }

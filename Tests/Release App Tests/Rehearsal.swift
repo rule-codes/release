@@ -66,16 +66,7 @@
             )
             write("claims.toml", Self.claims)
             write("Package.swift", "platforms: [.macOS(.v15)]")
-            write(
-                "Package.resolved",
-                #"""
-                {"originHash":"x","pins":[
-                {"identity":"thing","kind":"remoteSourceControl","location":"https://example.com/thing.git","state":{"revision":"0123456789012345678901234567890123456789","version":"1.0.0"}},
-                {"identity":"own","kind":"remoteSourceControl","location":"https://example.com/own","state":{"revision":"0123456789012345678901234567890123456789","version":"1.0.0"}},
-                {"identity":"open","kind":"remoteSourceControl","location":"https://example.com/open","state":{"revision":"0123456789012345678901234567890123456789","version":"1.0.0"}}
-                ],"version":3}
-                """#
-            )
+            write("Package.resolved", Self.pins)
             self.state.withLock { state in
                 state.manifests["repository"] = state.manifests["repository"] ?? Self.manifest(of: Self.products)
                 for (name, module) in [("thing", "Thing"), ("own", "Own"), ("open", "Open")] {
@@ -85,6 +76,14 @@
             write(".build/checkouts/thing/LICENSE.txt", "Permission is hereby granted, free of charge, to everyone.\r\n")
             write(".build/checkouts/thing/NOTICE", "The notice of thing.\n")
         }
+
+        static let pins = #"""
+            {"originHash":"x","pins":[
+            {"identity":"thing","kind":"remoteSourceControl","location":"https://example.com/thing.git","state":{"revision":"0123456789012345678901234567890123456789","version":"1.0.0"}},
+            {"identity":"own","kind":"remoteSourceControl","location":"https://example.com/own","state":{"revision":"0123456789012345678901234567890123456789","version":"1.0.0"}},
+            {"identity":"open","kind":"remoteSourceControl","location":"https://example.com/open","state":{"revision":"0123456789012345678901234567890123456789","version":"1.0.0"}}
+            ],"version":3}
+            """#
 
         static let claims = """
             [[claim]]
@@ -128,6 +127,18 @@
             return #"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>\#(entries)\#(set)</dict></plist>"#
         }
 
+        func dropPins() throws {
+            try File.System.Writing.system.delete(at: world.repository / ("Package.resolved" as Path::Path), contents: .deleted)
+        }
+
+        func expectPinned() throws {
+            let update = try #require(commands.firstIndex(of: "swift package update"))
+            let added = try #require(commands.firstIndex(of: "git add --force Package.resolved"))
+            let commit = try #require(commands.firstIndex { $0.hasPrefix("git commit -qam") })
+            #expect(update < added)
+            #expect(added < commit)
+        }
+
         func write(_ relative: Swift.String, _ text: Swift.String) { world.write(text, path("\(world.repository)/\(relative)")) }
 
         func path(_ text: Swift.String) -> Path::Path {
@@ -165,6 +176,7 @@
                 shell(["mkdir", "-p", arguments[2].split(separator: "/", omittingEmptySubsequences: false).dropLast().joined(separator: "/")])
                 shell(["cp", "-R", arguments[1], arguments[2]])
 
+            case "swift" where arguments == ["swift", "package", "update"]: write("Package.resolved", Self.pins)
             case "swift" where arguments.contains("--show-bin-path"): return "\(world.root)/bin\n"
             case "swift" where arguments.contains("--product"): world.write("command", path("\(world.root)/bin/example"))
 

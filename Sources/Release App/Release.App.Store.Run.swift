@@ -55,6 +55,7 @@
         }
 
         public func prepare() throws(Release.App.Failure) {
+            try machine.pin(repository)
             if let refusal = Release.App.Gate.refusal(gates()) { throw refusal }
 
             machine.log("versioning \(build.version) (\(build.number))")
@@ -68,7 +69,7 @@
 
             machine.log("testing")
             try machine.execute(app.tests, in: repository)
-            try machine.execute(["git", "commit", "-qam", "\(app.name) \(build.version), released \(build.day)"], in: repository)
+            try machine.commitRelease("\(app.name) \(build.version), released \(build.day)", in: repository)
 
             defer { unregister() }
             machine.remove(out)

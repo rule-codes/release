@@ -55,9 +55,6 @@
                         ? "MARKETING_VERSION is unset" : settings["CURRENT_PROJECT_VERSION"] == nil ? "CURRENT_PROJECT_VERSION is unset" : nil
                 }
 
-            case .resolved:
-                facts.resolved ? nil : "Package.resolved is missing"
-
             case .workspaceResolved:
                 facts.workspace
 

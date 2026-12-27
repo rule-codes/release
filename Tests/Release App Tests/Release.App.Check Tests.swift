@@ -23,7 +23,6 @@
             plist: [(Swift.String, Plist)] = Self.plist,
             settings: [Swift.String: Swift.String]? = Self.settings,
             platform: Swift.String? = "27.0",
-            resolved: Bool = true,
             workspace: Swift.String? = nil,
             claims: Swift.String? = nil
         ) -> Release.App.Check.Facts {
@@ -31,7 +30,6 @@
                 info: .init(plist: .dictionary(plist)),
                 settings: settings,
                 platform: platform,
-                resolved: resolved,
                 workspace: workspace,
                 claims: claims
             )
@@ -71,11 +69,10 @@
         }
 
         @Test
-        func `a missing deployment target or Package.resolved fails`() {
+        func `a missing deployment target fails`() {
             var settings = Self.settings
             settings["MACOSX_DEPLOYMENT_TARGET"] = nil
             #expect(Self.failed(Self.facts(settings: settings)) == [.deploymentTarget])
-            #expect(Self.failed(Self.facts(resolved: false)) == [.resolved])
         }
 
         @Test(arguments: [
@@ -113,7 +110,7 @@
 
         @Test
         func `an unreadable project fails every rule instead of passing`() {
-            let facts = Release.App.Check.Facts(info: nil, settings: nil, platform: nil, resolved: false, workspace: "missing", claims: "missing")
+            let facts = Release.App.Check.Facts(info: nil, settings: nil, platform: nil, workspace: "missing", claims: "missing")
             #expect(Self.failed(facts) == Release.App.Rule.applying(to: Release.App.example.distribution))
         }
 

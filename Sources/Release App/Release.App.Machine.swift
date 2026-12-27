@@ -128,6 +128,23 @@
             try execute(["git", "commit", "-qm", message], in: directory)
         }
 
+        func pin(_ repository: Path::Path) throws(Release.App.Failure) {
+            log("pinning every dependency to its latest")
+            try execute(["swift", "package", "update"], in: repository)
+        }
+
+        func commitRelease(_ message: Swift.String, in repository: Path::Path) throws(Release.App.Failure) {
+            if exists(repository / ("Package.resolved" as Path::Path)) {
+                try execute(["git", "add", "--force", "Package.resolved"], in: repository)
+            }
+            try execute(["git", "commit", "-qam", message], in: repository)
+        }
+
+        func cleanBesidesPins(_ repository: Path::Path) -> Swift.Bool {
+            let status = program.run(["git", "status", "--porcelain", "--", ".", ":(exclude)Package.resolved"], in: repository)
+            return status.succeeded && status.output.isEmpty
+        }
+
         func today() -> ISO.`8601`.`1`.CalendarDate? {
             do { return try ISO.`8601`.`1`.CalendarDate(now(), in: .utc) } catch { return nil }
         }

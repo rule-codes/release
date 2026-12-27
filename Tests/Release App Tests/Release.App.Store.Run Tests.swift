@@ -1,4 +1,8 @@
 #if App
+    import File_System_Interface
+    import File_System
+    import Process_Interface
+    import Process
     import Release_App
     import Synchronization
     import Testing
@@ -87,6 +91,7 @@
                     "write ~/repository/Hosts/Listed/Listed.xcodeproj/project.xcproj",
                     "say testing",
                     "run swift test in ~/repository",
+                    "run git add --force Package.resolved in ~/repository",
                     "run git commit -qam Listed 1.0, released 2026-11-02 in ~/repository",
                     "delete ~/repository/.build/app-release",
                     "run mkdir -p ~/repository/.build/app-release",
@@ -134,6 +139,55 @@
             let rehearsal = try Rehearsal(.listed([.iOS]))
             try rehearsal.store().prepare()
             #expect(rehearsal.commands.contains("git tag v1.0"))
+        }
+
+        @Test
+        func `a store release of an app that tracks no pin file writes and commits one`() throws {
+            let rehearsal = try Self.rehearsal()
+            let run = try rehearsal.store()
+            try rehearsal.dropPins()
+            try run.prepare()
+            try rehearsal.expectPinned()
+        }
+
+        @Test
+        func `in a real repository an untracked pin file is not uncommitted work`() throws {
+            let rehearsal = try Rehearsal(.listed())
+            let repository = rehearsal.world.repository
+            let program = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"])
+            #expect(program.run(["git", "init", "-q", "-b", "main"], in: repository).succeeded)
+            rehearsal.write(".gitignore", ".build/\n")
+            #expect(program.run(["git", "add", "--", ".", ":(exclude)Package.resolved"], in: repository).succeeded)
+            let identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+            #expect(program.run(["git"] + identity + ["commit", "-qm", "app"], in: repository).succeeded)
+            let machine = Release.App.Machine(
+                running: .spawn,
+                path: ["/usr/bin", "/bin"],
+                reading: .system,
+                writing: .system,
+                project: .init(settings: { _ in nil }, products: { _ in nil }),
+                screen: .unlocked,
+                home: rehearsal.world.root / ("home" as Path::Path),
+                temporary: rehearsal.world.root / ("temporary" as Path::Path),
+                now: rehearsal.world.machine.now,
+                log: { _ in }
+            )
+            let build = try rehearsal.build
+            let run = try #require(
+                Release.App.Store.Run(
+                    build: build,
+                    repository: repository,
+                    machine: machine,
+                    signing: rehearsal.signing,
+                    archive: rehearsal.archive(build),
+                    upload: .init(ready: { _ in nil }, send: { _ in })
+                )
+            )
+            let uncommitted = try #require(run.gates().first { $0.name == "nothing uncommitted" })
+            #expect(uncommitted.failure == nil)
+            #expect(!run.gates().contains { $0.name.contains("Package.resolved is") })
+            rehearsal.write("stray", "stray")
+            #expect(run.gates().first { $0.name == "nothing uncommitted" }?.failure == "uncommitted changes")
         }
     }
 #endif

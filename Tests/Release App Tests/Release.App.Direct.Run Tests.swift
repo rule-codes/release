@@ -86,14 +86,13 @@
         }
 
         @Test
-        func `a repository that is dirty, not pushed or without tracked pins is refused by its own gate`() throws {
+        func `a repository that is dirty or not pushed is refused by its own gate`() throws {
             let dirty = try Self.refused { $0.answers["git status --porcelain"] = " M file\n" }
             #expect(dirty.count == 2)
             #expect(dirty["nothing uncommitted"] == "uncommitted changes")
             #expect(dirty.first { $0.key.hasSuffix("site is clean") }?.value.hasSuffix("site is missing or dirty") == true)
             #expect(try Self.refused { $0.failing.insert("git fetch") } == ["main is pushed": "main is not origin/main"])
             #expect(try Self.refused { $0.answers["git rev-parse origin/main"] = "7654321\n" } == ["main is pushed": "main is not origin/main"])
-            #expect(try Self.refused { $0.failing.insert("git ls-files") } == ["Package.resolved is committed": "Package.resolved is not tracked"])
         }
 
         @Test
@@ -177,6 +176,15 @@
             )
             #expect(probed.live == "https://example.com/example/appcast.xml?probe=1")
             #expect(probed.feed == "https://example.com/example/appcast.xml")
+        }
+
+        @Test
+        func `a direct release of an app that tracks no pin file writes and commits one`() async throws {
+            let rehearsal = try Rehearsal(world: { $0.failing.insert("git ls-files") })
+            let run = try rehearsal.direct()
+            try rehearsal.dropPins()
+            try await run.prepare()
+            try rehearsal.expectPinned()
         }
     }
 #endif

@@ -11,8 +11,6 @@
 
             public let platform: Swift.String?
 
-            public let resolved: Swift.Bool
-
             public let workspace: Swift.String?
 
             public let claims: Swift.String?

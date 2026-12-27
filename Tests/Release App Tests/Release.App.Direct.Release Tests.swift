@@ -171,8 +171,8 @@
             try await run.prepare()
             rehearsal.world.state.withLock { $0.answers["git tag --points-at HEAD"] = "v0.9\nv1.0.1\n" }
             #expect(throws: Release.App.Failure("HEAD is not the prepared v1.0; prepare first")) { try run.publish() }
-            rehearsal.world.state.withLock { _ = $0.failing.insert("git ls-files") }
-            #expect(throws: Release.App.Failure("refused:\nPackage.resolved is committed: Package.resolved is not tracked")) { try run.publish() }
+            rehearsal.world.state.withLock { $0.answers["git status --porcelain"] = " M file\n" }
+            #expect(throws: Release.App.Failure.self) { try run.publish() }
             #expect(!rehearsal.commands.contains { $0.contains("push") })
         }
 
@@ -217,6 +217,7 @@
                     "delete ~/temporary/app-release-claims-1793577600-0",
                     "say claim limit: names-it: only on a Mac",
                     "say A pass means the named tests ran and passed, not that they prove the wording: that is read from their assertions.",
+                    "run git add --force Package.resolved in ~/repository",
                     "run git commit -qam Example 1.0, released 2026-11-02 in ~/repository",
                     "say archiving",
                     "delete ~/repository/.build/app-release",
