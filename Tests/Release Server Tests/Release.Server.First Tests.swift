@@ -62,6 +62,13 @@
         }
 
         @Test
+        func `the unknown ledger keeps an image and still knows no commit of it`() throws {
+            let ledger = Release.Server.Ledger.unknown
+            try ledger.keep(World.image("dd"), commit: World.id("c1"))
+            #expect(ledger.commit(of: World.image("dd")) == nil)
+        }
+
+        @Test
         func `two pins of one package count once`() {
             #expect(Release.Server.Pin.moved(from: [World.pin("json", "a1"), World.pin("json", "b1")], to: [World.pin("json", "a1")]).isEmpty)
         }
