@@ -36,8 +36,16 @@
     }
 
     extension Release.Server.Check {
-        public static func postgres() throws(OCI.Distribution.Reference.Error) -> OCI.Distribution.Reference {
-            try .init("postgres:18")
+        public static func postgres() throws(Release.Server.Cause) -> OCI.Distribution.Reference {
+            try image("postgres:18")
+        }
+
+        static func image(_ text: Swift.String) throws(Release.Server.Cause) -> OCI.Distribution.Reference {
+            try Release.Server.Cause.of("the image \(text)") { () throws(OCI.Distribution.Reference.Error) in try OCI.Distribution.Reference(text) }
+        }
+
+        static func variable(_ name: Swift.String) throws(Release.Server.Cause) -> Environment.Name {
+            try Release.Server.Cause.of("the variable \(name)") { () throws(Environment.Name.Error) in try Environment.Name(name) }
         }
 
         public static let creations: Cardinal = 60
@@ -56,8 +64,7 @@
             replaying subject: Release.Server.Replay.Subject? = nil,
             _ machine: Release.Server.Machine
         ) async throws(Release.Server.Failure) -> Migrations {
-            let names: Names
-            do throws(Release.Server.Engine.Name.Error) { names = try Names(name) } catch { throw .unchecked("the check's names are not ones Docker takes: \(error)") }
+            let names = Names(name)
             machine.engine.remove(names.containers, network: names.network)
             defer { machine.engine.remove(names.containers, network: names.network) }
             if let failure = await serve(names, machine) { throw .unchecked(failure) }
@@ -102,22 +109,11 @@
             } catch {
                 return "the network of the database server was not made:\n\(error.text)"
             }
-            let postgres: OCI.Distribution.Reference
-            do throws(OCI.Distribution.Reference.Error) {
-                postgres = try Self.postgres()
-            } catch {
-                return "the database server's image is not valid: \(error)"
-            }
-            let environment: [Environment.Name: Swift.String]
-            do throws(Environment.Name.Error) {
-                environment = [try Environment.Name("POSTGRES_HOST_AUTH_METHOD"): "trust"]
-            } catch {
-                return "the database server's own values are not valid: \(error)"
-            }
             do throws(Release.Server.Cause) {
-                try engine.start(.init(name: names.database, image: postgres, network: names.network, environment: environment, port: Self.published))
+                let environment = [try Self.variable("POSTGRES_HOST_AUTH_METHOD"): "trust"]
+                try engine.start(.init(name: names.database, image: try Self.postgres(), network: names.network, environment: environment, port: Self.published))
             } catch {
-                return "\(postgres) did not start:\n\(error.text)"
+                return "the database server did not start:\n\(error.text)"
             }
             var attempt: Cardinal = 1
             while true {
@@ -145,16 +141,10 @@
             _ machine: Release.Server.Machine
         ) async -> Result<IETF.RFC.`3986`.URI.Authority, Release.Server.Cause> {
             let engine = machine.engine
-            let port: Environment.Name
-            do throws(Environment.Name.Error) {
-                port = try Environment.Name("PORT")
-            } catch {
-                return .failure(.init("the check's own values are not valid: \(error)"))
-            }
-            var variables = environment.filter { $0.key != port }
-            variables[variable] = "postgres://postgres@\(names.database):5432/\(database.name)?sslmode=disable"
-            variables[port] = "\(self.port.value)"
             do throws(Release.Server.Cause) {
+                var variables = environment
+                variables[variable] = "postgres://postgres@\(names.database):5432/\(database.name)?sslmode=disable"
+                variables[try Self.variable("PORT")] = "\(self.port.value)"
                 try engine.start(.init(name: container, image: image, network: names.network, platform: platform, environment: variables, port: self.port))
             } catch {
                 return .failure(.init("the image did not start:\n\(error.text)"))

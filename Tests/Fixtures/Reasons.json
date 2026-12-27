@@ -1,0 +1,9 @@
+[
+  {
+    "place": "Sources/Release Server/Release.Server.since.swift Release.Server.subject unrun",
+    "digest": "1661523f66affad8",
+    "claim": "unreachable",
+    "reason": "Both segments come from the path of a URI, so each holds only characters a path takes and no slash; dropping a last `.git` from the name leaves such a text, since no percent-encoding ends in it. The compiler asks for the catch because Path.init(segments:root:) throws, and Path has no initializer that cannot.",
+    "writer": 10108
+  }
+]

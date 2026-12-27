@@ -43,7 +43,7 @@
             var mark = began
             func took(_ step: Swift.String) {
                 let now = machine.elapsed()
-                machine.log("time: \(step) took \(Self.seconds(now - mark)) s")
+                machine.log("time: \(step) took \(Self.time(from: mark, to: now))")
                 mark = now
             }
             if mode.founder {
@@ -113,7 +113,7 @@
                 machine.log("the image could not be marked as healthy for a rollback:\n\(error.text)")
             }
             machine.registry.prune(keeping: Self.kept)
-            machine.log("time: the release took \(Self.seconds(machine.elapsed() - began)) s")
+            machine.log("time: the release took \(Self.time(from: began, to: machine.elapsed()))")
             machine.log("released \(commit.id) as \(image); before it: \(running.map { "\($0)" } ?? "nothing")")
             if !mode.held.isEmpty { machine.log("WARNING, as ordered: the newest \(Self.names(mode.held)) is not in this release") }
             publish(from: image, machine)
@@ -181,7 +181,6 @@
                 if route != .pinned { pins = try machine.builder.resolve(only: route.only) }
                 commit = try machine.source.commit(route.message)
             } catch {
-                try machine.current(ticket)
                 throw .unresolved(error.text + advice(error.text, mode))
             }
             machine.log("release \(commit.id) with \(route.released) \(state)")
@@ -203,20 +202,22 @@
                 machine.log("\(kept) was built from this commit \(commit.short); it is not built again")
                 return (commit, kept, moved)
             }
-            let tag: OCI.Distribution.Reference
-            do throws(OCI.Distribution.Tag.Error) {
-                tag = OCI.Distribution.Reference(registry: image.registry, name: image.name, tag: try .init(commit.short))
-            } catch {
-                throw .unpackaged("\(commit.short) is no image tag: \(error)")
-            }
+            let tag = try tagged(commit.short)
             do throws(Cause) { try machine.builder.build() } catch {
-                try machine.current(ticket)
                 throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode))
             }
             took("the Linux build")
             do throws(Cause) { try machine.registry.build(tag, commit: commit.id) } catch { throw .unpackaged(error.text) }
             took("the image")
             return (commit, tag, moved)
+        }
+
+        func tagged(_ text: Swift.String) throws(Failure) -> OCI.Distribution.Reference {
+            do throws(OCI.Distribution.Tag.Error) {
+                return OCI.Distribution.Reference(registry: image.registry, name: image.name, tag: try .init(text))
+            } catch {
+                throw .unpackaged("\(text) is no image tag")
+            }
         }
 
         static func since(_ moved: [Swift.String]) -> Swift.String {
@@ -369,6 +370,11 @@
             return false
         }
 
-        static func seconds(_ duration: Swift.Duration) -> Int64 { duration.components.seconds }
+        static func time(from start: Swift.Duration, to end: Swift.Duration) -> Swift.String {
+            let spent = end.attoseconds.subtractingReportingOverflow(start.attoseconds)
+            return spent.overflow ? "longer than can be counted" : "\(seconds(.init(attoseconds: spent.partialValue))) s"
+        }
+
+        static func seconds(_ duration: Swift.Duration) -> Int128 { duration.attoseconds / 1_000_000_000_000_000_000 }
     }
 #endif

@@ -17,23 +17,31 @@
     extension Release.Server.Toolchain {
         public static var static644: Self {
             get throws(Release.Server.Cause) {
-                guard let checksum = NIST.FIPS.`180`.Digest(hex: "3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c") else {
-                    throw Release.Server.Cause("the SDK's checksum is no SHA-256 digest")
-                }
-                do {
-                    return Self(
-                        version: .init(major: 6, minor: 4, patch: 4),
-                        sdk: try .init("swift-6.4.4-RELEASE_static-linux-0.1.0"),
-                        bundle: try IETF.RFC.`3986`.URI(
-                            "https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz"
-                        ),
-                        checksum: checksum,
-                        triple: try LLVM.Triple("x86_64-swift-linux-musl")
-                    )
-                } catch {
-                    throw Release.Server.Cause("\(error)")
-                }
+                try Self(
+                    .init(major: 6, minor: 4, patch: 4),
+                    sdk: "swift-6.4.4-RELEASE_static-linux-0.1.0",
+                    bundle: "https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz",
+                    checksum: .init(hex: "3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c"),
+                    triple: "x86_64-swift-linux-musl"
+                )
             }
+        }
+
+        init(
+            _ version: Version.Semantic,
+            sdk: Swift.String,
+            bundle: Swift.String,
+            checksum: NIST.FIPS.`180`.Digest?,
+            triple: Swift.String
+        ) throws(Release.Server.Cause) {
+            guard let checksum else { throw .init("the SDK's checksum is no SHA-256 digest") }
+            self.init(
+                version: version,
+                sdk: try Release.Server.Cause.of("the SDK \(sdk)") { () throws(Package.SDK.ID.Error) in try Package.SDK.ID(sdk) },
+                bundle: try Release.Server.Cause.of("the SDK's address \(bundle)") { () throws(IETF.RFC.`3986`.Error) in try IETF.RFC.`3986`.URI(bundle) },
+                checksum: checksum,
+                triple: try Release.Server.Cause.of("the triple \(triple)") { () throws(LLVM.Triple.Error) in try LLVM.Triple(triple) }
+            )
         }
     }
 #endif

@@ -22,6 +22,13 @@
     }
 
     extension Release.Server.Engine.Name {
+        init(checking text: Swift.String, _ role: Role) {
+            let taken = text.map { character in
+                character.isASCII && (character.isLetter || character.isNumber || "_.-".contains(character)) ? character : "-"
+            }
+            self.rawValue = "check-" + Swift.String(taken) + role.rawValue
+        }
+
         private static func isWord(_ byte: UInt8) -> Swift.Bool {
             (97...122).contains(byte) || (65...90).contains(byte) || (48...57).contains(byte)
         }

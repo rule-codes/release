@@ -8,6 +8,9 @@
         struct State: Sendable {
             var head = World.id("e1")
             var ending: String?
+            var endingAfter: Int?
+            var failing: [String: String] = [:]
+            var refusing: [String] = []
             var stuck = false
             var leaves = false
             var discarded: [Path::Path] = []
@@ -19,6 +22,8 @@
             var unbuilts: [String?] = []
             var unresolveds: [String?] = []
             var untested: String?
+            var untesteds: [String?] = []
+            var silent = false
             var unproven: String?
             var tested: [[Environment.Name: String]] = []
             var committed = "c1"
@@ -46,6 +51,8 @@
             var unlisted = 0
             var others: [Release.Server.Ticket] = []
             var given: [Cardinal] = []
+            var ticket: Cardinal? = 2
+            var messages: [String] = []
             var phase = Release.Server.Ticket.Phase.building
             var moves: [String] = []
             var signalled: [Bool] = []
@@ -108,26 +115,32 @@
             }
         }
 
+        func attempt(_ step: String) throws(Release.Server.Cause) {
+            note(step)
+            if let cause = read({ $0.failing[step] }) { throw .init(cause) }
+        }
+
         var machine: Release.Server.Machine {
             .init(
                 source: .init(
-                    prepare: { _ in
-                        self.note("prepare")
+                    prepare: { _ throws(Release.Server.Cause) in
+                        try self.attempt("prepare")
                         return self.read { .init(head: $0.head, discarded: $0.discarded, replaced: $0.replaced) }
                     },
-                    commit: { _ in
-                        self.note("commit")
+                    commit: { input throws(Release.Server.Cause) in
+                        try self.attempt("commit")
+                        self.state.withLock { $0.messages.append(input.message) }
                         let commit = self.state.withLock { state in state.commits.isEmpty ? state.committed : state.commits.removeFirst() }
                         return .init(id: World.id(commit))
                     },
-                    join: { input in
-                        self.note("join \(Release.Server.abbreviated(input.commit)) to \(Release.Server.abbreviated(input.head))")
+                    join: { input throws(Release.Server.Cause) in
+                        try self.attempt("join \(Release.Server.abbreviated(input.commit)) to \(Release.Server.abbreviated(input.head))")
                     },
                     contains: { input in
                         input.commit == input.descendant || self.read { $0.holding[input.descendant]?.contains(input.commit) == true }
                     },
-                    checkout: { input in
-                        self.note("checkout \(Release.Server.abbreviated(input.commit))")
+                    checkout: { input throws(Release.Server.Cause) in
+                        try self.attempt("checkout \(Release.Server.abbreviated(input.commit))")
                     },
                     place: { input in
                         self.note("place \(Release.Server.abbreviated(input.commit))")
@@ -168,7 +181,8 @@
                     test: { input throws(Release.Server.Cause) in
                         self.note("test")
                         self.state.withLock { $0.tested.append(input.environment) }
-                        if let failure = self.read(\.untested) { throw .init(failure) }
+                        let failure = self.state.withLock { state in state.untesteds.isEmpty ? state.untested : state.untesteds.removeFirst() }
+                        if let failure { throw .init(failure) }
                     },
                     require: { input throws(Release.Server.Cause) in
                         self.note("require \(input.test.filter)")
@@ -178,7 +192,7 @@
                 ),
                 registry: .init(
                     kept: { _ in self.read(\.kept) },
-                    build: { _ in self.note("image") },
+                    build: { _ throws(Release.Server.Cause) in try self.attempt("image") },
                     push: { input throws(Release.Server.Cause) in
                         self.note("push")
                         let transient = self.state.withLock { state in state.unpushes.isEmpty ? nil : state.unpushes.removeFirst() }
@@ -187,14 +201,15 @@
                         return World.image(input.tag.tag.map { "\($0)" } ?? "")
                     },
                     prune: { input in self.state.withLock { $0.pruned.append(input.count) } },
-                    settle: { input in
+                    settle: { input throws(Release.Server.Cause) in
+                        if let cause = self.read({ $0.failing["settle"] }) { throw .init(cause) }
                         self.state.withLock { $0.settled.append("\(input.previous.map { "\($0)" } ?? "nothing") -> \(input.image)") }
                     },
                     healthy: { _ in self.read(\.healthy) }
                 ),
                 engine: .init(
                     network: { _ in },
-                    start: { input in self.note("start \(input.container.name)") },
+                    start: { input throws(Release.Server.Cause) in try self.attempt("start \(input.container.name)") },
                     execute: { input in
                         guard input.arguments.first == "psql" else { return "" }
                         return self.state.withLock { state in state.migrations.isEmpty ? "" : state.migrations.removeFirst() }
@@ -230,7 +245,7 @@
                             state.handovers.append(input.image)
                             let starts = state.starts.count > 1 ? state.starts.removeFirst() : state.starts[0]
                             if starts { state.deployments.append(.init(id: .init(_unchecked: "d\(state.handovers.count)"), commit: commit, state: .working)) }
-                            return .init(commit: commit, said: starts ? "" : "push said nothing")
+                            return .init(commit: commit, said: starts || state.silent ? "" : "push said nothing")
                         }
                     },
                     deployments: { _ throws(Release.Server.Cause) in
@@ -254,11 +269,15 @@
                     return try self.read(\.published).get()
                 },
                 queue: .init(
-                    take: { _ in 2 },
+                    take: { _ in self.read(\.ticket) },
                     others: { _ in self.read(\.others) },
                     move: { input in
                         self.state.withLock { state in
                             state.moves.append("\(input.ticket) \(input.phase) \(input.next)")
+                            if let index = state.refusing.firstIndex(of: "\(input.ticket) \(input.phase) \(input.next)") {
+                                state.refusing.remove(at: index)
+                                return false
+                            }
                             if input.ticket == 2 {
                                 guard state.phase == input.phase else { return false }
                                 state.phase = input.next
@@ -280,12 +299,16 @@
                 ),
                 ledger: .init(
                     commit: { input in self.read { $0.noted[input.image] } },
-                    keep: { input in self.state.withLock { $0.noted[input.image] = input.commit } }
+                    keep: { input throws(Release.Server.Cause) in
+                        if let cause = self.read({ $0.failing["keep"] }) { throw .init(cause) }
+                        self.state.withLock { $0.noted[input.image] = input.commit }
+                    }
                 ),
                 pause: { duration in
                     self.state.withLock { state in
                         state.pauses.append(duration)
                         if state.leaves { state.others = [] }
+                        if state.ending == "pause" || state.pauses.count == state.endingAfter { state.phase = .stopped }
                     }
                 },
                 log: { line in self.state.withLock { $0.log.append(line) } }
@@ -433,6 +456,17 @@
                 #expect(world.logged.contains("the files were not published to https://github.com/owner/texts; the release stands:"))
                 #expect(world.read(\.handovers) == [World.image(c1)])
             }
+        }
+
+        @Test
+        func `a publication whose subject is two lines publishes nothing, and one that changes nothing says so`() async throws {
+            let world = World { $0.printed["legal version"] = "one\ntwo\n" }
+            _ = try await Release.Server.published.run(world.machine)
+            #expect(world.logged.hasSuffix("the release stands:\nthe subject is more than one line:\none\ntwo"))
+            #expect(world.read { $0.publications.isEmpty })
+            let same = World { $0.published = .success(.unchanged) }
+            _ = try await Release.Server.published.run(same.machine)
+            #expect(same.logged.hasSuffix("https://github.com/owner/texts holds these files already; its token still works"))
         }
 
         @Test

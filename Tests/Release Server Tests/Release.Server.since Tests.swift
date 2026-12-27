@@ -38,6 +38,15 @@
         }
 
         @Test
+        func `the time of a step is its whole seconds, and one too long to count is said to be so`() {
+            #expect(Release.Server.time(from: .milliseconds(500), to: .milliseconds(2_499)) == "1 s")
+            #expect(Release.Server.time(from: .milliseconds(500), to: .milliseconds(2_500)) == "2 s")
+            let longest = Swift.Duration(attoseconds: .max)
+            #expect(Release.Server.time(from: .zero, to: longest) == "\(Int128.max / 1_000_000_000_000_000_000) s")
+            #expect(Release.Server.time(from: .init(attoseconds: -1), to: longest) == "longer than can be counted")
+        }
+
+        @Test
         func `a commit that is not on main is refused before anything is built`() async throws {
             let world = Self.world { $0.holding = [:] }
             await #expect(throws: Release.Server.Failure.self) { try await Release.Server.example.run(world.machine, .at(Self.named)) }
@@ -59,6 +68,16 @@
             #expect(refused.read(\.events) == ["prepare"])
             let back = Self.world(older)
             #expect(try await Release.Server.example.run(back.machine, .back(Self.named)).commit == Self.named)
+        }
+
+        @Test
+        func `a named commit is held against the last healthy image where the host names none that runs`() async throws {
+            let refused = Self.world {
+                $0.running = nil
+                $0.holding[Self.named] = []
+            }
+            let failure = await #expect(throws: Release.Server.Failure.self) { try await Release.Server.example.run(refused.machine, .at(Self.named)) }
+            #expect(failure?.reason.contains("is older than the live commit \(Self.live)") == true)
         }
 
         @Test

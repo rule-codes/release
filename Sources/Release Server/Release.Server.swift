@@ -163,26 +163,19 @@
                 machine.log("WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped")
                 return try tests([:])
             }
-            let names: Check.Names
-            do throws(Engine.Name.Error) { names = try Check.Names(product.underlying) } catch { throw .init("the database's names are not ones Docker takes: \(error)") }
+            let names = Check.Names(product.underlying)
             machine.engine.remove(names.containers, network: names.network)
             defer { machine.engine.remove(names.containers, network: names.network) }
             if let failure = await check.serve(names, machine) { throw .init(failure) }
             guard let port = machine.engine.address(of: names.database, port: Check.published)?.port else {
                 throw .init("the throwaway database publishes no port")
             }
-            let environment: [Environment.Name: Swift.String]
-            do throws(Environment.Name.Error) {
-                environment = [
-                    try Environment.Name("POSTGRES_HOST"): "127.0.0.1",
-                    try Environment.Name("POSTGRES_PORT"): "\(port.value)",
-                    try Environment.Name("POSTGRES_USER"): "postgres",
-                    try Environment.Name("POSTGRES_DB"): check.database.name,
-                ]
-            } catch {
-                throw .init("the database's own values are not valid: \(error)")
-            }
-            try tests(environment)
+            try tests([
+                try Check.variable("POSTGRES_HOST"): "127.0.0.1",
+                try Check.variable("POSTGRES_PORT"): "\(port.value)",
+                try Check.variable("POSTGRES_USER"): "postgres",
+                try Check.variable("POSTGRES_DB"): check.database.name,
+            ])
         }
 
         func publish(from image: OCI.Distribution.Reference, _ machine: Machine) {

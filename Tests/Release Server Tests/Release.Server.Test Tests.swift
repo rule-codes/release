@@ -55,6 +55,17 @@
             #expect(world.read(\.tested).first?.keys.map { "\($0)" }.sorted() == ["POSTGRES_DB", "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER"])
             #expect(world.read(\.events).last?.hasPrefix("remove") == true)
         }
+
+        @Test
+        func `required tests do not run beside a database that publishes no port`() async throws {
+            let bench = Bench { $0.published = false }
+            let world = World()
+            let failure = await #expect(throws: Release.Server.Failure.self) {
+                try await Release.Server.example.with(required: ["Legal Tests"], check: .example).run(bench.machine(world))
+            }
+            #expect(failure == .unproven([.init("Legal Tests")], "the throwaway database publishes no port"))
+            #expect(world.read(\.tested).isEmpty)
+        }
     }
 
     extension Release.Server {

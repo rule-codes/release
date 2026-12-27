@@ -6,12 +6,11 @@
             let server: Release.Server.Engine.Name
             let before: Release.Server.Engine.Name
 
-            init(_ name: Swift.String) throws(Release.Server.Engine.Name.Error) {
-                let base = "check-" + Swift.String(name.map { $0.isASCII && ($0.isLetter || $0.isNumber || "_.-".contains($0)) ? $0 : "-" })
-                self.network = try .init(base)
-                self.database = try .init(base + "-database")
-                self.server = try .init(base + "-server")
-                self.before = try .init(base + "-before")
+            init(_ name: Swift.String) {
+                self.network = .init(checking: name, .network)
+                self.database = .init(checking: name, .database)
+                self.server = .init(checking: name, .server)
+                self.before = .init(checking: name, .before)
             }
         }
     }

@@ -27,7 +27,8 @@
             text.split(separator: "\n").lazy.compactMap { line -> Int64? in
                 guard line.hasPrefix("VmRSS:") else { return nil }
                 guard let kibibytes = Int64(line.dropFirst("VmRSS:".count).filter(\.isNumber)) else { return nil }
-                return kibibytes * 1024
+                let bytes = kibibytes.multipliedReportingOverflow(by: 1024)
+                return bytes.overflow ? nil : bytes.partialValue
             }.max()
         }
 
@@ -37,10 +38,16 @@
             return #"{"repository":"\#(subject.repository)","sha":"\#(subject.commit)","run":"\#(run)","resident":[\#(readings)],"running":\#(running)}"#
         }
 
+        static func field(_ name: Swift.String, _ value: Swift.String) throws(Release.Server.Cause) -> IETF.RFC.`9110`.Field {
+            try Release.Server.Cause.of("the field \(name)") { () throws(IETF.RFC.`9110`.Field.Error) in try IETF.RFC.`9110`.Field(name: name, value: value) }
+        }
+
         static func signature(of body: Swift.String, secret: Swift.String) -> Swift.String {
             let code = IETF.RFC.`2104`.HMAC(.sha256).code(for: Swift.Array(body.utf8), key: Swift.Array(secret.utf8))
-            let digits = Swift.Array("0123456789abcdef")
-            return "sha256=" + Swift.String(code.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 0x0F)]] })
+            return code.reduce(into: "sha256=") { text, byte in
+                if byte < 0x10 { text += "0" }
+                text += Swift.String(byte, radix: 16)
+            }
         }
     }
 
@@ -88,7 +95,7 @@
             }
         }
 
-        private func cut(_ request: Request, at address: IETF.RFC.`3986`.URI.Authority, _ machine: Release.Server.Machine) async {
+        func cut(_ request: Request, at address: IETF.RFC.`3986`.URI.Authority, _ machine: Release.Server.Machine) async {
             let question: Release.Server.Question
             do throws(IETF.RFC.`3986`.Error) { question = try request.question(at: address) } catch { return }
             _ = await machine.web.ask(
@@ -120,27 +127,20 @@
         }
 
         private func post(_ document: Swift.String, for replay: Release.Server.Replay, _ machine: Release.Server.Machine) async {
-            let secret: Swift.String
+            let headers: [IETF.RFC.`9110`.Field]
             do throws(Release.Server.Cause) {
                 guard let held = try machine.secret(replay.secret) else {
                     let account = replay.secret.account.map { ", account \($0)" } ?? ""
                     machine.log("WARNING, replay: nothing was posted: the login keychain holds no item of service \(replay.secret.service)\(account)")
                     return
                 }
-                secret = held
-            } catch {
-                machine.log("WARNING, replay: nothing was posted:\n\(error.text)")
-                return
-            }
-            let headers: [IETF.RFC.`9110`.Field]
-            do throws(IETF.RFC.`9110`.Field.Error) {
                 headers = [
-                    try .init(name: "Content-Type", value: "application/vnd.census.replay+json"),
-                    try .init(name: "X-Hub-Signature-256", value: Release.Server.Replay.signature(of: document, secret: secret)),
-                    try .init(name: "User-Agent", value: "release"),
+                    try Release.Server.Replay.field("Content-Type", "application/vnd.census.replay+json"),
+                    try Release.Server.Replay.field("X-Hub-Signature-256", Release.Server.Replay.signature(of: document, secret: held)),
+                    try Release.Server.Replay.field("User-Agent", "release"),
                 ]
             } catch {
-                machine.log("WARNING, replay: nothing was posted: a header could not be written: \(error)")
+                machine.log("WARNING, replay: nothing was posted:\n\(error.text)")
                 return
             }
             let answer = await machine.web.ask(.init(method: .post, address: replay.census, headers: headers, body: document))

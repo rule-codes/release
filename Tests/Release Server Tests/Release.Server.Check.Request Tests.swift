@@ -17,6 +17,13 @@
         }
 
         @Test
+        func `a request under an origin without a host names none`() throws {
+            let request = Release.Server.Check.Request(path: ["a"])
+            #expect(try request.question(under: .init("file:///x")).address.description == "file:///a")
+            #expect(try request.question(under: .init("/x")).address.description == "https:///a")
+        }
+
+        @Test
         func `an address of the sitemap without a path is the root`() {
             #expect(Release.Server.Check.addresses(in: "<loc>https://product.example</loc><loc>%</loc><loc>").count == 1)
         }
