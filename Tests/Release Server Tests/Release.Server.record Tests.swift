@@ -61,7 +61,8 @@
                 image: example.image,
                 health: example.health,
                 toolchain: example.toolchain,
-                platform: example.platform
+                platform: example.platform,
+                database: example.database
             )
             #expect(server.subject(.init(id: World.id("c1"))).map { "\($0.repository)" } == name)
         }

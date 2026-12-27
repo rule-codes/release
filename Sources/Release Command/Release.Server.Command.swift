@@ -60,11 +60,13 @@
             }
             do throws(Release.Server.Failure) {
                 switch order {
-                case .release(let mode):
-                    let held = try await release.run(machine, mode).held
+                case .release(let mode, let migrations):
+                    let held = try await release.run(machine, mode, migrating: migrations).held
                     if !held.isEmpty { Self.end(0, "released WITHOUT the newest \(Release.Server.names(held)), as ordered", log) }
 
                 case .rollback: _ = try await release.rollback(machine)
+                case .backup: _ = try release.backup(machine)
+                case .restore(let commit): _ = try await release.restore(machine, commit)
 
                 case .update:
                     if try await release.update(machine) == .unrecorded { Self.end(1, "error: the tested pins were not recorded on main", log) }
@@ -101,23 +103,34 @@
         }
 
         package static func order(_ arguments: [Swift.String]) -> Order? {
-            switch arguments.first {
-            case nil: return .release(.normal)
+            let words = arguments.prefix { $0 != migrating }
+            let names = arguments.dropFirst(words.count + 1)
+            guard names.isEmpty == (words.count == arguments.count), !names.contains(where: { $0.isEmpty || $0 == migrating }) else { return nil }
+            let migrations = names.map { Release.Server.Migration($0) }
+            func release(_ mode: Release.Server.Mode) -> Order { .release(mode, migrating: migrations) }
+            let rest = words.dropFirst()
+            switch words.first {
+            case nil: return release(.normal)
 
-            case "founder" where !arguments.dropFirst().contains(where: { $0.hasPrefix("-") }):
-                return .release(.founder(newest: arguments.dropFirst().map { .init($0) }))
+            case "founder" where !rest.contains(where: { $0.hasPrefix("-") }):
+                return release(.founder(newest: rest.map { .init($0) }))
 
-            case "without" where arguments.count > 1 && !arguments.dropFirst().contains(where: { $0.hasPrefix("-") }):
-                return .release(.without(arguments.dropFirst().map { .init($0) }))
+            case "without" where !rest.isEmpty && !rest.contains(where: { $0.hasPrefix("-") }):
+                return release(.without(rest.map { .init($0) }))
 
-            case "at" where arguments.count == 2: return object(arguments[1]).map { .release(.at($0)) }
-            case "back" where arguments.count == 2: return object(arguments[1]).map { .release(.back($0)) }
-            case "dry-run" where arguments.count == 1: return .release(.dry)
-            case "rollback" where arguments.count == 1: return .rollback
-            case "update" where arguments.count == 1: return .update
+            case "at" where rest.count == 1: return object(words[1]).map { release(.at($0)) }
+            case "back" where rest.count == 1: return object(words[1]).map { release(.back($0)) }
+            case "dry-run" where rest.isEmpty: return release(.dry)
+            case "restore" where rest.count == 1 && names.isEmpty: return object(words[1]).map { .restore($0) }
+            case "restore" where rest.isEmpty && names.isEmpty: return .restore(nil)
+            case "backup" where rest.isEmpty && names.isEmpty: return .backup
+            case "rollback" where rest.isEmpty && names.isEmpty: return .rollback
+            case "update" where rest.isEmpty && names.isEmpty: return .update
             default: return nil
             }
         }
+
+        static let migrating = "migrating"
 
         static func object(_ text: Swift.String) -> Git.Object.ID? {
             do { return try Git.Object.ID(text) } catch { return nil }
@@ -171,6 +184,19 @@
             do throws(Path::Path.Error) { ledger = try Path::Path(validating: clone.string + ".images") } catch {
                 throw .init("the file beside the clone \(clone): \(error)")
             }
+            let now: @Sendable () -> Time.Instant = { Time.Instant.realtime() }
+            let vault: Release.Server.Vault =
+                if let database = server.database {
+                    .files(
+                        in: home / database.backup,
+                        product: server.product.underlying,
+                        local: try .named(Environment.read(Release.Server.Local.variable), user: Environment.read("USER")),
+                        program: program,
+                        now: now
+                    )
+                } else {
+                    .none
+                }
             return Release.Server.Machine(
                 source: .git(server, clone: clone),
                 builder: .swift(
@@ -189,7 +215,9 @@
                 publisher: .git(in: home / Self.publications, token: Release.Server.Publisher.keychain),
                 queue: .files(releases, program: program),
                 ledger: .file(ledger),
+                vault: vault,
                 secret: Release.Server.Publisher.keychain,
+                now: now,
                 pause: { duration in
                     do { try await clock.sleep(for: duration) } catch {}
                 },
@@ -222,7 +250,7 @@
 
         public static func path(existing: Swift.String?, home: Path::Path) -> [Path::Path] {
             var entries = (existing ?? "").split(separator: ":").compactMap { Path::Path(checking: Swift.String($0)) }
-            let standard: [Path::Path] = ["/opt/homebrew/bin", "/usr/local/bin", home / (".local/bin" as Path::Path), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+            let standard: [Path::Path] = ["/opt/homebrew/bin", "/opt/homebrew/opt/postgresql@18/bin", "/usr/local/bin", home / (".local/bin" as Path::Path), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
             for directory in standard where !entries.contains(directory) {
                 entries.append(directory)
             }
@@ -253,8 +281,8 @@
                 discussion: """
                     Without an argument it makes the release clone exactly main, takes the newest of the product's own \
                     packages, and no other, over the pins main holds, builds the static Linux binary and its image, runs the image beside a throwaway database \
-                    that the image before it migrated, asks it the server's own requests, pushes it and hands it to the \
-                    Clever Cloud application. An image made before from the same commit is not built again. The commit it builds from is the one \
+                    that the image before it migrated, asks it the server's own requests, makes a backup of the live database and \
+                    proves its restore, pushes the image and hands it to the Clever Cloud application. An image made before from the same commit is not built again. The commit it builds from is the one \
                     the server states, and it is recorded on main: when main moved meanwhile, it is merged into main. When \
                     the live server does not answer as expected, the image before runs again. When the build fails, it stops, and \
                     names the product's own packages that broke it. It runs only the tests the server requires: the \
@@ -281,6 +309,22 @@
                     `swift package update` then resolves the command's own dependencies afresh, and `swift run` builds on the \
                     newest heads. Once the broken package is repaired, the same command runs again with no step by hand.
 
+                    A server with a database is released only over a proved backup. The release dumps the server's schemas with \
+                    pg_dump into the folder its release package names, restores that dump with pg_restore into an empty scratch \
+                    database on a PostgreSQL of this machine, and runs the new image's migrations there. It refuses when a step of \
+                    this fails, when the backup is older than 90 minutes at the deploy, or when the migrations that ran are not \
+                    exactly those the order names. A release names them at its end, each as one argument: \
+                    `migrating '<schema>.<table>: <name>' ...`. A release that runs none names none. When it records none and yet changes \
+                    a table, each change counts as one, named `unrecorded, ...`. A refusal prints the words to \
+                    give. The PostgreSQL is postgres://$USER@127.0.0.1:5432, or the address in RELEASE_POSTGRES_URI. The live \
+                    database's address is asked of the host when it is used, and is in no line and no file.
+
+                    `backup` makes that dump alone. Of the dumps this command made it keeps the newest seven and removes the older; \
+                    it removes no other file.
+
+                    `restore [commit]` proves the newest dump with the newest main, or with the commit given, says which migrations \
+                    ran, and deploys nothing.
+
                     `without <package ...>` is a release that keeps the product's own packages it names at what main \
                     holds and takes the newest of the others. A release that stopped on such a package prints this order. \
                     Its last lines say what is not in it.
@@ -295,8 +339,8 @@
                     release that way. It builds main's head on the pins main holds, or with the newest of the packages \
                     given, deploys it, checks its health, and goes back to the image before by itself when the live server \
                     does not answer. It does not update this command, does not check the image, ends \
-                    an older release that is not deploying yet, and says what it skipped. When the commit holds a \
-                    migration that the running server has not run, it says so and goes on: going back does not undo one.
+                    an older release that is not deploying yet, and says what it skipped. The backup, its proof and the named \
+                    migrations it does not skip: going back does not undo a migration.
 
                     `update` moves every package to its latest, builds the static Linux binary, runs the server's tests beside \
                     a throwaway database and only then records the pins on main, where the next release takes them. When \
@@ -316,14 +360,16 @@
                     `rollback` hands the last healthy image that does not run now to the application, at once: it ends a \
                     release that runs, and waits only while one hands its image over. It does not restore the database.
 
-                    `dry-run` is a release that ends before the push: nothing is pushed, deployed or recorded.
+                    `dry-run` is a release that ends before the push: it makes and proves a backup and says what would be refused, \
+                    and nothing is pushed, deployed or recorded.
 
                     Start `founder` and `rollback` as the program itself, `.build/debug/<name>` in the command's package, \
                     and without the machine's release lock, so that they wait for no build and no other release.
 
                     Each line, with the seconds of each step, is also written to one file in ~/Library/Logs/release, which \
                     the last line names. After a failure the line `failed:` names the step, and the errors stand above it. \
-                    Needs docker running and logged in to the registry, and the Clever CLI logged in.
+                    Needs docker running and logged in to the registry, the Clever CLI logged in and, for a server with a database, \
+                    PostgreSQL's own programs and a PostgreSQL that runs on this machine.
                     """
             )
         }

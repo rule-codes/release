@@ -1,11 +1,11 @@
 #if Server
     extension Release.Server {
-        public func run(_ machine: Machine, _ mode: Mode = .normal) async throws(Failure) -> Outcome {
+        public func run(_ machine: Machine, _ mode: Mode = .normal, migrating named: [Migration] = []) async throws(Failure) -> Outcome {
             let ticket = machine.ticket()
             defer { if let ticket { machine.queue.give(back: ticket) } }
             do throws(Failure) {
                 if let ticket { try await turn(ticket, mode, machine) }
-                return try await release(ticket, mode, machine)
+                return try await release(ticket, mode, migrating: named, machine)
             } catch {
                 try machine.current(ticket)
                 throw error
@@ -38,7 +38,7 @@
             }
         }
 
-        func release(_ ticket: Cardinal?, _ mode: Mode, _ machine: Machine) async throws(Failure) -> Outcome {
+        func release(_ ticket: Cardinal?, _ mode: Mode, migrating named: [Migration], _ machine: Machine) async throws(Failure) -> Outcome {
             let began = machine.elapsed()
             var mark = began
             func took(_ step: Swift.String) {
@@ -56,7 +56,7 @@
             do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
             for line in checkout.lines { machine.log(line) }
             took("the fetch")
-            if let named = mode.named { try admit(named, over: checkout.head, mode, machine) }
+            if let commit = mode.named { try admit(commit, over: checkout.head, mode, machine) }
             if !mode.founder { try await ready(machine) }
 
             let running = machine.registry.healthy().first ?? machine.host.running()
@@ -69,27 +69,17 @@
                 took("the required tests")
             }
 
-            if let check {
-                let migrations: Check.Migrations
-                do throws(Failure) {
-                    migrations = try await check.run(
-                        tag,
-                        after: running,
-                        platform: platform,
-                        name: product.underlying,
-                        asking: !mode.founder,
-                        replaying: subject(commit),
-                        machine
-                    )
-                } catch {
-                    guard mode.founder else { throw error }
-                    migrations = .unknown(error.reason)
-                }
-                machine.log(migrations.said)
-                took(mode.founder ? "the look for new migrations" : "the check")
-            } else {
-                machine.log(Check.Migrations.unknown("the server names no check").said)
+            if let check, !mode.founder {
+                try await check.run(tag, after: running, platform: platform, name: product.underlying, replaying: subject(commit), machine)
+                took("the check")
             }
+            try machine.current(ticket)
+            let backup: Backup?
+            do throws(Failure) { backup = try secure(commit, tag, migrating: named, machine) } catch {
+                guard mode == .dry else { throw error }
+                throw .stopped("\(tag) was built and checked. A release of it would be refused: \(error.reason)")
+            }
+            if backup != nil { took("the backup and the proof of its restore") }
 
             if mode == .dry {
                 throw .stopped("\(tag) was built and checked, and is not pushed, as asked; the commit \(commit.short) is not recorded")
@@ -102,6 +92,7 @@
                 machine.log("the commit of \(image) was not noted, so a named release over it needs `back`:\n\(error.text)")
             }
 
+            if let backup { try fresh(backup, machine) }
             let deployment = try await start(image, ticket, machine)
             try await finish(deployment, image: image, previous: running, ticket, machine)
             took("the deployment")

@@ -77,6 +77,7 @@
                 health: health,
                 toolchain: toolchain,
                 platform: platform,
+                database: database,
                 check: check,
                 own: ["coordination"],
                 required: required.map { Test($0) }

@@ -85,6 +85,7 @@
                 health: try IETF.RFC.`3986`.URI("https://product.example/health"),
                 toolchain: try .static644,
                 platform: try OCI.Image.Platform("linux/amd64"),
+                database: nil,
                 folder: folder
             )
         }
@@ -94,7 +95,8 @@
                 host: .init(
                     running: { _ in nil },
                     deploy: { _ throws(Release.Server.Cause) in throw .init("this test has no host") },
-                    deployments: { _ throws(Release.Server.Cause) in [] }
+                    deployments: { _ throws(Release.Server.Cause) in [] },
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
                 ),
                 registry: .init(
                     kept: { _ in nil },

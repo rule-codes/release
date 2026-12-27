@@ -14,4 +14,12 @@
             do throws(Failure) { return try make() } catch { throw .init("\(what()): \(error)") }
         }
     }
+
+    extension Release.Server.Cause {
+        package static func closed(_ text: Swift.String) -> Swift.String {
+            text.split(separator: "\n")
+                .filter { line in !["DETAIL:", "CONTEXT:"].contains { line.contains($0) } }
+                .joined(separator: "\n")
+        }
+    }
 #endif

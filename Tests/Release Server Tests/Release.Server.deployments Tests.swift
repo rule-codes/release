@@ -66,6 +66,7 @@
                 health: World.uri("https://product.example:80/health"),
                 toolchain: origin.toolchain,
                 platform: origin.platform,
+                database: origin.database,
                 live: [server]
             )
             let unnamed = await #expect(throws: Release.Server.Failure.self) { try await at.run(World().machine) }

@@ -26,7 +26,8 @@
                     image: try .init("ghcr.io/owner/product"),
                     health: try IETF.RFC.`3986`.URI("https://example.com/health"),
                     toolchain: try Self.toolchain,
-                    platform: try .init("linux/amd64")
+                    platform: try .init("linux/amd64"),
+                    database: nil
                 )
             }
         }
@@ -44,7 +45,15 @@
             let server = try Self.server
             Self.record("Release.Server.init(product:repository:image:health:toolchain:platform:folder:check:)", expected: 0) {
                 Benchmark.consume(
-                    Release.Server(product: server.product, repository: server.repository, image: server.image, health: server.health, toolchain: server.toolchain, platform: server.platform)
+                    Release.Server(
+                        product: server.product,
+                        repository: server.repository,
+                        image: server.image,
+                        health: server.health,
+                        toolchain: server.toolchain,
+                        platform: server.platform,
+                        database: server.database
+                    )
                 )
             }
         }

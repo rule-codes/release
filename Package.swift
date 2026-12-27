@@ -106,6 +106,7 @@ let package = Package(
                 .product(name: "Product Macro", package: "product"),
                 .product(name: "Standard Library Extensions", package: "standard-library-extensions"),
                 .product(name: "Tagged", package: "tagged"),
+                .product(name: "Time", package: "time"),
                 .product(name: "Version", package: "version"),
             ]
         ),

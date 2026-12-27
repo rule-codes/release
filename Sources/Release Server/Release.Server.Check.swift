@@ -60,21 +60,17 @@
             after previous: OCI.Distribution.Reference?,
             platform: OCI.Image.Platform,
             name: Swift.String,
-            asking: Swift.Bool = true,
             replaying subject: Release.Server.Replay.Subject? = nil,
             _ machine: Release.Server.Machine
-        ) async throws(Release.Server.Failure) -> Migrations {
+        ) async throws(Release.Server.Failure) {
             let names = Names(name)
             machine.engine.remove(names.containers, network: names.network)
             defer { machine.engine.remove(names.containers, network: names.network) }
             if let failure = await serve(names, machine) { throw .unchecked(failure) }
 
-            var before: [Swift.String]?
-            var unread = "no image ran before"
             if let previous {
-                switch await started(previous, as: names.before, platform: platform, names, machine) {
-                case .success: before = migrations(names, machine)
-                case .failure(let cause): unread = "the image before, \(previous), did not start here: \(cause.text)"
+                if case .failure(let cause) = await started(previous, as: names.before, platform: platform, names, machine) {
+                    machine.log("check: the image before, \(previous), did not start here, so \(image) starts on what that one left:\n\(cause.text)")
                 }
             }
             let address: IETF.RFC.`3986`.URI.Authority
@@ -82,24 +78,9 @@
             case .success(let served): address = served
             case .failure(let cause): throw .unchecked(cause.text)
             }
-            let after = migrations(names, machine)
-            if asking {
-                let asked = await wrong(at: address, names, machine)
-                if let failure = asked.failure { throw .unchecked(failure) }
-                if let replay, let subject { await replayed(replay, of: subject, asking: asked.requests, at: address, names, machine) }
-            }
-            guard let before else { return .unknown(unread) }
-            return .between(before, after)
-        }
-
-        func migrations(_ names: Names, _ machine: Release.Server.Machine) -> [Swift.String] {
-            let arguments = ["psql", "--host", "127.0.0.1", "--username", "postgres", "--dbname", database.name, "--no-align", "--tuples-only", "--command", Migrations.statement]
-            do throws(Release.Server.Cause) {
-                return try machine.engine.execute(arguments, in: names.database).split(separator: "\n").map(Swift.String.init)
-            } catch {
-                machine.log("check: the migrations of the throwaway database could not be read:\n\(error.text)")
-                return []
-            }
+            let asked = await wrong(at: address, names, machine)
+            if let failure = asked.failure { throw .unchecked(failure) }
+            if let replay, let subject { await replayed(replay, of: subject, asking: asked.requests, at: address, names, machine) }
         }
 
         func serve(_ names: Names, _ machine: Release.Server.Machine) async -> Swift.String? {

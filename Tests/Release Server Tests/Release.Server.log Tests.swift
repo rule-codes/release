@@ -19,7 +19,6 @@
                     time: the update took 0 s
                     time: the Linux build took 0 s
                     time: the image took 0 s
-                    WARNING, migrations: it is not known whether this commit holds one that the running server has not run. Going back to the image before it does not undo a migration. Why it is not known: the server names no check
                     image image c1
                     time: the push took 0 s
                     the host started deployment d1 of image c1
@@ -44,7 +43,6 @@
                     time: the update took 0 s
                     time: the Linux build took 0 s
                     time: the image took 0 s
-                    WARNING, migrations: it is not known whether this commit holds one that the running server has not run. Going back to the image before it does not undo a migration. Why it is not known: the server names no check
                     image image c1
                     time: the push took 0 s
                     the host started deployment d1 of image c1
@@ -71,7 +69,6 @@
                     release c5, as named, with the package list it records (running: image dd)
                     time: the update took 0 s
                     ghcr.io/owner/product:c5 was built from this commit c500000; it is not built again
-                    WARNING, migrations: it is not known whether this commit holds one that the running server has not run. Going back to the image before it does not undo a migration. Why it is not known: the server names no check
                     image image c5
                     time: the push took 0 s
                     the host started deployment d1 of image c5
@@ -89,7 +86,7 @@
         func `a founder release that ends an older one and runs a required test says each step`() async throws {
             let world = World { $0.others = [.init(number: 1, process: .init(4242))] }
             _ = try await Release.Server.example.with(required: ["Page Tests"], check: .example).run(world.machine, .founder(newest: []))
-            #expect(world.read(\.events).filter { $0.hasPrefix("remove") }.count == 4)
+            #expect(world.read(\.events).filter { $0.hasPrefix("remove") }.count == 2)
             #expect(
                 Self.said(world) == """
                     an older release of this product runs (process 4242)
@@ -102,8 +99,6 @@
                     time: the image took 0 s
                     required test Page Tests passed
                     time: the required tests took 0 s
-                    WARNING, migrations: it is not known whether this commit holds one that the running server has not run. Going back to the image before it does not undo a migration. Why it is not known: the new image's database names no migration
-                    time: the look for new migrations took 0 s
                     image image c1
                     time: the push took 0 s
                     the host started deployment d1 of image c1

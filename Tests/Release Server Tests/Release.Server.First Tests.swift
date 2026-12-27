@@ -54,6 +54,7 @@
                 health: example.health,
                 toolchain: example.toolchain,
                 platform: example.platform,
+                database: example.database,
                 publication: .init(repository: try .init("https://github.com/owner/texts"), files: [], subject: ["legal", "version"], token: .init(service: "texts-release", account: nil))
             )
             let world = World { $0.published = .success(.tokenless) }

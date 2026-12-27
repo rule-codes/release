@@ -2,6 +2,7 @@
     import ISO_9945
     import Synchronization
     import Testing
+    import Time
     @testable import Release_Server
 
     final class World: Sendable {
@@ -56,7 +57,12 @@
             var phase = Release.Server.Ticket.Phase.building
             var moves: [String] = []
             var signalled: [Bool] = []
-            var migrations: [String] = []
+            var migrations: [[String]] = []
+            var shapes: [[String]] = []
+            var clock: [Int64] = [0]
+            var ran: [(arguments: [String], environment: [Environment.Name: String], reach: Release.Server.Engine.Reach)] = []
+            var proofs: [Release.Server.Proof] = []
+            var newest: Release.Server.Backup? = World.backup
             var pauses: [Swift.Duration] = []
             var log: [String] = []
             var events: [String] = []
@@ -98,6 +104,8 @@
         static func image(_ digest: String) -> OCI.Distribution.Reference {
             OCI.Distribution.Reference(rawValue: "ghcr.io/owner/product@sha256:" + digest + String(repeating: "0", count: 64 - digest.count))!
         }
+
+        static let backup = Release.Server.Backup(file: "/backup/product-0.dump", made: .init(secondsSinceUnixEpoch: 0))
 
         static func resolved(_ pins: [String: String]) -> String {
             let entries = pins.sorted { $0.key < $1.key }.map {
@@ -210,11 +218,13 @@
                 engine: .init(
                     network: { _ in },
                     start: { input throws(Release.Server.Cause) in try self.attempt("start \(input.container.name)") },
-                    execute: { input in
-                        guard input.arguments.first == "psql" else { return "" }
-                        return self.state.withLock { state in state.migrations.isEmpty ? "" : state.migrations.removeFirst() }
-                    },
+                    execute: { _ in "" },
                     run: { input throws(Release.Server.Cause) in
+                        self.state.withLock { $0.ran.append((input.arguments, input.environment, input.reach)) }
+                        if input.arguments == ["--migrate"] {
+                            try self.attempt("migrate")
+                            return ""
+                        }
                         guard let text = self.read({ $0.printed[input.arguments.joined(separator: " ")] }) else { throw .init("no such argument") }
                         return text
                     },
@@ -261,6 +271,10 @@
                             }
                             return state.deployments
                         }
+                    },
+                    address: { _ throws(Release.Server.Cause) in
+                        try self.attempt("address")
+                        return try .init("postgres://someone:s%40fe@live.example:6000/data")
                     }
                 ),
                 publisher: .init { input throws(Release.Server.Cause) in
@@ -304,6 +318,31 @@
                         self.state.withLock { $0.noted[input.image] = input.commit }
                     }
                 ),
+                vault: .init(
+                    dump: { input throws(Release.Server.Cause) in
+                        try self.attempt("dump \(input.schemas.map(\.name).joined(separator: ","))")
+                        return World.backup
+                    },
+                    newest: { _ in self.read(\.newest) },
+                    restore: { _ throws(Release.Server.Cause) in
+                        try self.attempt("restore")
+                        return .init(name: .init("scratch"), address: World.uri("postgres://swift@host.docker.internal:5432/scratch"))
+                    },
+                    migrations: { _ in
+                        self.state.withLock { state in state.migrations.isEmpty ? [] : state.migrations.removeFirst().map { .init($0) } }
+                    },
+                    objects: { _ in self.state.withLock { state in state.shapes.isEmpty ? [] : state.shapes.removeFirst() } },
+                    drop: { _ throws(Release.Server.Cause) in try self.attempt("drop") },
+                    record: { input throws(Release.Server.Cause) in
+                        try self.attempt("proof")
+                        self.state.withLock { $0.proofs.append(input.proof) }
+                    }
+                ),
+                now: {
+                    self.state.withLock { state in
+                        .init(secondsSinceUnixEpoch: state.clock.count > 1 ? state.clock.removeFirst() : state.clock[0])
+                    }
+                },
                 pause: { duration in
                     self.state.withLock { state in
                         state.pauses.append(duration)
@@ -327,7 +366,8 @@
                     image: try OCI.Distribution.Reference("ghcr.io/owner/product"),
                     health: try IETF.RFC.`3986`.URI("https://product.example/health"),
                     toolchain: try .example,
-                    platform: try OCI.Image.Platform("linux/amd64")
+                    platform: try OCI.Image.Platform("linux/amd64"),
+                    database: nil
                 )
             }
         }
@@ -340,17 +380,18 @@
                 health: health,
                 toolchain: toolchain,
                 platform: platform,
+                database: database,
                 check: check,
                 own: ["coordination"]
             )
         }
 
         func with(after: [Release.Server.Dependency]) -> Release.Server {
-            Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, after: after)
+            Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, database: database, after: after)
         }
 
         func with(live: [Release.Server.Check.Request]) -> Release.Server {
-            Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, live: live)
+            Release.Server(product: product, repository: repository, image: image, health: health, toolchain: toolchain, platform: platform, database: database, live: live)
         }
 
         static var published: Release.Server {
@@ -363,6 +404,7 @@
                     health: example.health,
                     toolchain: example.toolchain,
                     platform: example.platform,
+                    database: example.database,
                     publication: .init(
                         repository: try IETF.RFC.`3986`.URI("https://github.com/owner/texts"),
                         files: [.init(path: "terms.md", arguments: ["legal", "terms.md"])],
@@ -394,6 +436,7 @@
                 health: health,
                 toolchain: toolchain,
                 platform: platform,
+                database: database,
                 own: own
             )
         }
@@ -531,13 +574,12 @@
 
         @Test
         func `founder mode builds main's head on its own pins, and checks no image and says so`() async throws {
-            let world = World { $0.migrations = ["a: 1", "a: 1"] }
+            let world = World()
             let server = try Release.Server.example.with(check: .example)
             _ = try await server.run(world.machine, .founder(newest: []))
             let events = world.read(\.events).filter { !$0.hasPrefix("start") && !$0.hasPrefix("remove") }
             #expect(events == ["prepare", "commit", "build", "image", "push", "deploy", "record"])
             #expect(world.logged.contains("founder mode, which only Coen orders. Skipped: "))
-            #expect(world.logged.contains("migrations: none that the running server has not run"))
 
             let broken = World { $0.unbuilt = "error: no member" }
             await #expect(throws: Release.Server.Failure.unbuilt("error: no member")) { try await server.run(broken.machine, .founder(newest: [])) }
@@ -549,22 +591,6 @@
             let world = World()
             _ = try await Release.Server.example.run(world.machine, .founder(newest: ["identity"]))
             #expect(world.read(\.events).prefix(3) == ["prepare", "resolve identity", "commit"])
-        }
-
-        @Test
-        func `founder mode names a migration the running server has not run, and goes on`() async throws {
-            let world = World { $0.migrations = ["a: 1", "a: 1\na: 2"] }
-            _ = try await Release.Server.example.with(check: .example).run(world.machine, .founder(newest: []))
-            #expect(world.logged.contains("WARNING, migrations: this commit runs 1 that the running server has not: a: 2. Going back to the image before it does not undo them"))
-            #expect(world.read(\.handovers) == [World.image(c1)])
-        }
-
-        @Test
-        func `founder mode warns when it cannot read the migrations, and goes on`() async throws {
-            let world = World()
-            _ = try await Release.Server.example.with(check: .example).run(world.machine, .founder(newest: []))
-            #expect(world.logged.contains("it is not known whether this commit holds one"))
-            #expect(world.read(\.handovers) == [World.image(c1)])
         }
 
         @Test

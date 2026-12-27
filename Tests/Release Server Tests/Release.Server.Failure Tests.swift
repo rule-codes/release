@@ -74,17 +74,16 @@
 
         @Test
         func `a server without its own database check passes over nothing: the check's time is logged where there is one`() async throws {
-            let world = World { $0.migrations = ["a: 1", "a: 1"] }
+            let world = World()
             let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [])
             _ = try await Release.Server.example.with(check: check).run(world.machine)
             #expect(world.logged.contains("time: the check took"))
         }
 
         @Test
-        func `founder mode goes on over an image that does not start, and says that the migrations are not known`() async throws {
+        func `founder mode goes on over an image that would not start, since it does not check one`() async throws {
             let world = World { $0.failing = ["start check-product-server": "no such image"] }
             _ = try await Release.Server.example.with(check: .example).run(world.machine, .founder(newest: []))
-            #expect(world.logged.contains("Why it is not known: the image failed its check; nothing was pushed:\nthe image did not start:\nno such image"))
             #expect(world.read(\.handovers) == [World.image(c1)])
         }
 

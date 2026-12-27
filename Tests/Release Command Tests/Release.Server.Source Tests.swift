@@ -59,6 +59,7 @@
                 health: try IETF.RFC.`3986`.URI("https://product.example/health"),
                 toolchain: try .static644,
                 platform: try OCI.Image.Platform("linux/amd64"),
+                database: nil,
                 own: ["json"]
             )
             let clone = try tools.path("clone")
@@ -108,7 +109,8 @@
                     },
                     deployments: { _ throws(Release.Server.Cause) in
                         deployed.withLock { commit in commit.map { [.init(id: .init(_unchecked: "d1"), commit: $0, state: .running)] } ?? [] }
-                    }
+                    },
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
                 ),
                 publisher: .init { _ throws(Release.Server.Cause) in throw .init("this server publishes nothing") },
                 queue: .init(
@@ -119,6 +121,7 @@
                     stopped: { _ in false },
                     give: { _ in }
                 ),
+                now: { .realtime() },
                 pause: { _ in },
                 log: { _ in }
             )
@@ -163,6 +166,7 @@
                 health: try IETF.RFC.`3986`.URI("https://product.example/health"),
                 toolchain: try .static644,
                 platform: try OCI.Image.Platform("linux/amd64"),
+                database: nil,
                 own: ["json"]
             )
             let clone = try tools.path("clone")
@@ -209,7 +213,8 @@
                     },
                     deployments: { _ throws(Release.Server.Cause) in
                         deployed.withLock { commit in commit.map { [.init(id: .init(_unchecked: "d1"), commit: $0, state: .running)] } ?? [] }
-                    }
+                    },
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
                 ),
                 publisher: .init { _ throws(Release.Server.Cause) in throw .init("this server publishes nothing") },
                 queue: .init(
@@ -220,6 +225,7 @@
                     stopped: { _ in false },
                     give: { _ in }
                 ),
+                now: { .realtime() },
                 pause: { _ in },
                 log: { _ in }
             )

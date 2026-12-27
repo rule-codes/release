@@ -18,7 +18,6 @@
             var asked: [Release.Server.Question] = []
             var log: [String] = []
             var executed: [[String]] = []
-            var migrations: [String] = []
             var broken: [String] = []
             var census: Release.Server.Answer = .init(status: .created, body: #"{"state":"green"}"#)
             var statements = "0\n"
@@ -60,7 +59,6 @@
                             if let step = state.broken.first(where: { input.arguments.last?.contains($0) == true }) { throw .init("no \(step)") }
                             if input.arguments.first == "sh" { return state.resident.isEmpty ? "" : "Name:\tserver\nVmRSS:\t\(state.resident.removeFirst()) kB\nVmRSS:\t4 kB\n" }
                             if input.arguments.last?.contains("pg_stat_activity") == true { return state.statements }
-                            if input.arguments.first == "psql" { return state.migrations.isEmpty ? "" : state.migrations.removeFirst() }
                             state.created += 1
                             if state.created < state.creations { throw .init("the database system is starting up") }
                             return ""
@@ -101,6 +99,7 @@
                     if self.read({ $0.broken.contains("secret") }) { throw .init("the keychain is locked") }
                     return self.read(\.secret)
                 },
+                now: base.now,
                 pause: base.pause,
                 log: { line in self.state.withLock { $0.log.append(line) } }
             )
@@ -131,7 +130,7 @@
         @Test
         func `an image that answers every request as expected passes, and what the check started is removed before and after`() async throws {
             let bench = Bench { $0.answers = ["/missing": 404] }
-            _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
+            try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             #expect(bench.read(\.removed) == 2)
             let server = try #require(bench.read(\.started).last)
             #expect(server.environment[try .init("DATABASE_URL")] == "postgres://postgres@check-product-c1-database:5432/site?sslmode=disable")
@@ -147,7 +146,7 @@
         func `a request with another status than expected fails, names itself and the server's last lines`() async throws {
             let bench = Bench { $0.answers = ["/missing": 200] }
             await #expect(throws: Release.Server.Failure.unchecked("the server's last lines:\nlistening on 8080\nGET /missing answers 200, not 404")) {
-                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             }
             #expect(bench.read(\.removed) == 2)
         }
@@ -160,7 +159,7 @@
             }
             let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [.init(path: ["missing"], status: .init(404))], map: ["sitemap.xml"])
             await #expect(throws: Release.Server.Failure.unchecked("the server's last lines:\nlistening on 8080\nGET /gone answers 500, not 200")) {
-                _ = try await check.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
+                try await check.run(Bench.image, after: nil, platform: Bench.platform, name: "product-c1", bench.machine(World()))
             }
         }
 
@@ -170,12 +169,12 @@
                 $0.creations = 5
                 $0.answers = ["/missing": 404]
             }
-            _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", late.machine(World()))
+            try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", late.machine(World()))
             #expect(late.read(\.created) == 5)
 
             let never = Bench { $0.creations = 1000 }
             await #expect(throws: Release.Server.Failure.self) {
-                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", never.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", never.machine(World()))
             }
             #expect(never.read(\.started).count == 1)
         }
@@ -186,14 +185,14 @@
                 $0.healthy = 4
                 $0.answers = ["/missing": 404]
             }
-            _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", late.machine(World()))
+            try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", late.machine(World()))
 
             let stopped = Bench {
                 $0.healthy = 1000
                 $0.running = false
             }
             await #expect(throws: Release.Server.Failure.unchecked("the server stopped before /health answered\nthe server's last lines:\nlistening on 8080")) {
-                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", stopped.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", stopped.machine(World()))
             }
         }
 
@@ -201,7 +200,7 @@
         func `a server not published on its port is reported so, unless it stopped`() async throws {
             let unpublished = Bench { $0.published = false }
             await #expect(throws: Release.Server.Failure.unchecked("the image does not answer on port 8080\nthe server's last lines:\nlistening on 8080")) {
-                _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", unpublished.machine(World()))
+                try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", unpublished.machine(World()))
             }
         }
 
@@ -232,7 +231,7 @@
                 $0.resident = [100, 200, 200]
                 $0.secret = "invented"
             }
-            _ = try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
+            try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
             let pages = bench.read(\.asked).filter { "\($0.address.path)" == "/pages" }
             #expect(pages.count == 8)
             #expect(pages.last?.timeout == Release.Server.Replay.cut)
@@ -248,7 +247,7 @@
         @Test
         func `without the secret a replay posts nothing and the check still passes`() async throws {
             let bench = Bench { $0.resident = [100, 200, 200] }
-            _ = try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
+            try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
             #expect(!bench.read(\.asked).contains { $0.body != nil })
             #expect(bench.read(\.log).contains { $0.contains("holds no item of service census reading, account census") })
         }
@@ -263,31 +262,26 @@
 
         static var before: OCI.Distribution.Reference { get throws { try .init("image:b1") } }
 
-        func migrations(_ bench: Bench) async throws -> Release.Server.Check.Migrations {
-            try await Release.Server.Check.example.run(Bench.image, after: Self.before, platform: Bench.platform, name: "p", asking: false, bench.machine(World()))
+        func after(_ bench: Bench) async throws {
+            try await Release.Server.Check.example.run(Bench.image, after: Self.before, platform: Bench.platform, name: "p", bench.machine(World()))
         }
 
         @Test
-        func `the image runs over the database that the image before it migrated, and the migrations it adds are named`() async throws {
-            let bench = Bench { $0.migrations = ["a: 1\na: 2\n", "a: 1\na: 2\nb: 1\n"] }
-            #expect(try await migrations(bench) == .added(["b: 1"]))
+        func `the image runs over the database that the image before it migrated`() async throws {
+            let bench = Bench { $0.answers = ["/missing": 404] }
+            try await after(bench)
             #expect(bench.read(\.started).map(\.name.rawValue) == ["check-p-database", "check-p-before", "check-p-server"])
-            #expect(bench.read(\.asked).count == 2)
         }
 
         @Test
-        func `migrations are unknown when the image before does not start, or no migration is found, and never passed over`() async throws {
-            let unstarted = try Self.before
-            let missing = Bench {
-                $0.failing = unstarted
-                $0.migrations = ["a: 1\n"]
+        func `an image before that does not start is named, and the check goes on`() async throws {
+            let before = try Self.before
+            let bench = Bench {
+                $0.failing = before
+                $0.answers = ["/missing": 404]
             }
-            guard case .unknown(let why) = try await migrations(missing) else {
-                Issue.record("the migrations are known")
-                return
-            }
-            #expect(why.contains("did not start here"))
-            #expect(try await migrations(Bench()) == .unknown("the new image's database names no migration"))
+            try await after(bench)
+            #expect(bench.read(\.log).contains { $0.hasPrefix("check: the image before, image:b1, did not start here") })
         }
 
         func failure(_ bench: Bench, of check: Release.Server.Check) async throws -> Release.Server.Failure? {
@@ -319,13 +313,6 @@
         }
 
         @Test
-        func `migrations that cannot be read are logged and stay unknown`() async throws {
-            let bench = Bench { $0.broken = ["information_schema"] }
-            #expect(try await migrations(bench) == .unknown("the new image's database names no migration"))
-            #expect(bench.read(\.log).contains("check: the migrations of the throwaway database could not be read:\nno information_schema"))
-        }
-
-        @Test
         func `a sitemap that names no address fails the check`() async throws {
             let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: [], map: ["sitemap.xml"])
             #expect(try await failure(Bench(), of: check) == .unchecked("the server's last lines:\nlistening on 8080\n/sitemap.xml names no address"))
@@ -336,7 +323,7 @@
             let bench = Bench { $0.sitemap = "<loc>https://product.example/a</loc><loc>https://product.example/b</loc><loc>https://product.example/c</loc>" }
             let requests: [Release.Server.Check.Request] = [.init(path: ["a"], query: try .init("x=1")), .init(path: ["b"], host: .registeredName("other.example")), .init(path: ["c"])]
             let check = Release.Server.Check(database: .init("site"), variable: try .init("DATABASE_URL"), requests: requests, map: ["sitemap.xml"])
-            _ = try await check.run(Bench.image, after: nil, platform: Bench.platform, name: "p", bench.machine(World()))
+            try await check.run(Bench.image, after: nil, platform: Bench.platform, name: "p", bench.machine(World()))
             let paths = bench.read(\.asked).map { "\($0.address.path)" }
             #expect(["/a", "/b", "/c"].map { path in paths.filter { $0 == path }.count } == [2, 2, 1])
         }
@@ -356,7 +343,7 @@
         @Test
         func `the check removes each container it may have started, and says how many requests answered`() async throws {
             let bench = Bench { $0.answers = ["/missing": 404] }
-            _ = try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", bench.machine(World()))
+            try await Release.Server.Check.example.run(Bench.image, after: nil, platform: Bench.platform, name: "p", bench.machine(World()))
             #expect(bench.read(\.cleared) == ["check-p-server", "check-p-before", "check-p-database"])
             #expect(bench.read(\.log) == ["check: 3 requests answer as expected"])
         }
@@ -387,7 +374,7 @@
                 $0.secret = "invented"
             }
             let world = World()
-            _ = try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(world))
+            try await Self.replaying.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(world))
             #expect(world.read(\.pauses) == [.seconds(10)])
             #expect(
                 bench.read(\.log).suffix(2) == [
@@ -398,7 +385,7 @@
         }
 
         static func posted(_ bench: Bench, _ check: Release.Server.Check) async throws -> Swift.Bool {
-            _ = try await check.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
+            try await check.run(Bench.image, after: nil, platform: Bench.platform, name: "p", replaying: Self.subject, bench.machine(World()))
             return bench.read(\.asked).contains { $0.body != nil }
         }
 

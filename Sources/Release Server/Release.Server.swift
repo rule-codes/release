@@ -15,6 +15,8 @@
 
             public let platform: OCI.Image.Platform
 
+            public let database: Database?
+
             @Default(nil) public let folder: Path::Path?
 
             @Default(nil) public let check: Check?
@@ -200,9 +202,114 @@
         }
 
         private func printed(_ arguments: [Swift.String], by image: OCI.Distribution.Reference, _ machine: Machine) throws(Cause) -> Swift.String {
-            let text = try machine.engine.run(product, arguments, in: image, platform: platform)
+            let text = try machine.engine.run(product, arguments, in: image, platform: platform, environment: [:], reaching: .nothing)
             guard !text.allSatisfy(\.isWhitespace) else { throw .init("\(product.underlying) \(arguments.joined(separator: " ")) printed nothing") }
             return text
+        }
+    }
+#endif
+
+#if Server
+    extension Release.Server {
+        public func backup(_ machine: Machine) throws(Failure) -> Backup {
+            guard let database else { throw .unsaved("the release of \(product.underlying) states that it has no database") }
+            let backup: Backup
+            do throws(Cause) {
+                backup = try machine.vault.dump(database.schemas, at: try machine.host.address(of: database.addon))
+            } catch { throw .unsaved(error.text) }
+            machine.log("backup \(backup.file)")
+            return backup
+        }
+
+        public func restore(_ machine: Machine, _ commit: Git.Object.ID? = nil) async throws(Failure) -> Proof {
+            guard let database else { throw .unrestored("the release of \(product.underlying) states that it has no database") }
+            let ticket = machine.ticket()
+            defer { if let ticket { machine.queue.give(back: ticket) } }
+            do throws(Failure) {
+                let mode: Mode = commit.map { .back($0) } ?? .normal
+                if let ticket { try await turn(ticket, mode, machine) }
+                let checkout: Checkout
+                do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
+                for line in checkout.lines { machine.log(line) }
+                if let commit { try admit(commit, over: checkout.head, mode, machine) }
+                let running = machine.registry.healthy().first ?? machine.host.running()
+                let made = try made(checkout, ticket, mode, running, machine) { _ in }
+                try machine.current(ticket)
+                let newest: Backup?
+                do throws(Cause) { newest = try machine.vault.newest() } catch { throw .unrestored(error.text) }
+                guard let newest else { throw .unrestored("there is no backup in \(database.backup); the order backup makes one") }
+                return try prove(newest, of: database, commit: made.commit, tag: made.tag, machine)
+            } catch {
+                try machine.current(ticket)
+                throw error
+            }
+        }
+
+        func secure(_ commit: Commit, _ tag: OCI.Distribution.Reference, migrating named: [Migration], _ machine: Machine) throws(Failure) -> Backup? {
+            guard let database else {
+                guard named.isEmpty else { throw .unexpected("the release of \(product.underlying) states that it has no database, so it runs none") }
+                return nil
+            }
+            let backup = try backup(machine)
+            let proof = try prove(backup, of: database, commit: commit, tag: tag, machine)
+            if let refusal = Migration.refusal(running: proof.migrations, named: named) { throw .unexpected(refusal) }
+            try fresh(backup, machine)
+            return backup
+        }
+
+        func fresh(_ backup: Backup, _ machine: Machine) throws(Failure) {
+            let age = machine.now() - backup.made
+            guard age <= Backup.life else { throw .outdated("\(backup.file) was made \(age.components.seconds / 60) minutes ago") }
+        }
+
+        private func prove(
+            _ backup: Backup,
+            of database: Database,
+            commit: Commit,
+            tag: OCI.Distribution.Reference,
+            _ machine: Machine
+        ) throws(Failure) -> Proof {
+            do throws(Cause) {
+                let scratch = try machine.vault.restore(backup, schemas: database.schemas)
+                let migrations: [Migration]
+                do throws(Cause) {
+                    migrations = try migrated(scratch, database, tag, machine)
+                } catch {
+                    do throws(Cause) { try machine.vault.drop(scratch) } catch {
+                        machine.log("the scratch database \(scratch.name.name) was not dropped, and holds a copy of the data:\n\(error.text)")
+                    }
+                    throw error
+                }
+                try machine.vault.drop(scratch)
+                let proof = Proof(backup: backup, commit: commit.id, made: machine.now(), migrations: migrations)
+                try machine.vault.record(proof)
+                let said = migrations.isEmpty ? "none" : migrations.map(\.name).joined(separator: "; ")
+                machine.log("the restore of \(backup.file) is proved; migrations that \(commit.short) runs on it: \(said)")
+                return proof
+            } catch {
+                throw .unrestored(error.text)
+            }
+        }
+
+        private func migrated(_ scratch: Scratch, _ database: Database, _ tag: OCI.Distribution.Reference, _ machine: Machine) throws(Cause) -> [Migration] {
+            let before = Swift.Set(try machine.vault.migrations(in: scratch))
+            let shape = try machine.vault.objects(in: scratch)
+            do throws(Cause) {
+                _ = try machine.engine.run(
+                    product,
+                    database.migrating,
+                    in: tag,
+                    platform: platform,
+                    environment: [database.variable: "\(scratch.address)"],
+                    reaching: .machine
+                )
+            } catch {
+                throw .init("the migrations of \(tag) failed on the restored backup:\n\(Cause.closed(error.text))")
+            }
+            let after = try machine.vault.migrations(in: scratch)
+            guard !after.isEmpty else { throw .init("no migration is recorded in the restored database after \(tag) migrated it, so it is not known what a release would run") }
+            let recorded = after.filter { !before.contains($0) }
+            return recorded.isEmpty ? Migration.unrecorded(from: shape, to: try machine.vault.objects(in: scratch)) : recorded
         }
     }
 #endif

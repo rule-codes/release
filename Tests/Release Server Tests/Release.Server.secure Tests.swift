@@ -1,0 +1,194 @@
+#if Server
+    import Testing
+    import Time
+    @testable import Release_Server
+
+    @Suite
+    struct `Release.Server.secure Tests` {
+        static let first: Release.Server.Migration = .init("app.migrations: Version 1")
+
+        static let second: Release.Server.Migration = .init("app.migrations: Version 2")
+
+        static let both = [[Self.first.name], [Self.first.name, Self.second.name]]
+
+        static var server: Release.Server {
+            get throws {
+                let example = try Release.Server.example
+                return Release.Server(
+                    product: example.product,
+                    repository: example.repository,
+                    image: example.image,
+                    health: example.health,
+                    toolchain: example.toolchain,
+                    platform: example.platform,
+                    database: .init(addon: "product-db", schemas: [.init("app"), .init("mail")], backup: "backup", variable: try .init("DATABASE_URL"))
+                )
+            }
+        }
+
+        static func refusal(_ world: World, _ mode: Release.Server.Mode = .normal, migrating: [Release.Server.Migration] = []) async throws -> Release.Server.Failure? {
+            let server = try Self.server
+            return await #expect(throws: Release.Server.Failure.self) { try await server.run(world.machine, mode, migrating: migrating) }
+        }
+
+        @Test(arguments: [Release.Server.Mode.normal, .founder(newest: [])])
+        func `a release makes a backup and proves it with its own image before it pushes`(_ mode: Release.Server.Mode) async throws {
+            let world = World { $0.migrations = Self.both }
+            _ = try await Self.server.run(world.machine, mode, migrating: [Self.second])
+            let events = world.read(\.events)
+            #expect(events == ["prepare", "commit", "build", "image", "address", "dump app,mail", "restore", "migrate", "drop", "proof", "push", "deploy", "record"])
+            let ran = try #require(world.read(\.ran).first)
+            #expect(ran.environment == [try .init("DATABASE_URL"): "postgres://swift@host.docker.internal:5432/scratch"])
+            #expect(ran.reach == .machine)
+            #expect(world.read(\.proofs) == [.init(backup: World.backup, commit: World.id("c1"), made: .init(secondsSinceUnixEpoch: 0), migrations: [Self.second])])
+        }
+
+        @Test
+        func `the migrations are exactly those the order names, and the refusal gives the words to order them`() async throws {
+            let unnamed = World { $0.migrations = Self.both }
+            #expect(
+                try await Self.refusal(unnamed)
+                    == .unexpected(
+                        """
+                        the order does not name 1 that the release would run: app.migrations: Version 2
+                        To release with exactly these, end the order with: migrating 'app.migrations: Version 2'
+                        """
+                    )
+            )
+            #expect(unnamed.read(\.events).last == "proof")
+
+            let idle = World { $0.migrations = [[Self.first.name], [Self.first.name]] }
+            #expect(
+                try await Self.refusal(idle, migrating: [Self.second])
+                    == .unexpected("the order names 1 that the release would not run: app.migrations: Version 2\nThe release runs none, so its order names none.")
+            )
+            #expect(idle.read(\.handovers).isEmpty)
+            #expect(Release.Server.Migration.quoted([.init("a: it's")]) == #"'a: it'\''s'"#)
+        }
+
+        @Test
+        func `a change of the tables that no migration records must be named too`() async throws {
+            let change = { (state: inout World.State) in
+                state.migrations = [[Self.first.name], [Self.first.name]]
+                state.shapes = [["app.people.age integer", "app.people.email text"], ["app.people.email text", "app.people.name text"]]
+            }
+            let added: Release.Server.Migration = .init("unrecorded, added: app.people.name text")
+            let removed: Release.Server.Migration = .init("unrecorded, removed: app.people.age integer")
+            #expect(try await Self.refusal(World(change))?.reason.contains("does not name 2 that the release would run: \(added.name); \(removed.name)") == true)
+            let named = World(change)
+            _ = try await Self.server.run(named.machine, migrating: [removed, added])
+            #expect(named.read(\.handovers).count == 1)
+        }
+
+        @Test(arguments: ["address", "dump app,mail"])
+        func `a backup that is not made stops the release`(_ step: String) async throws {
+            let world = World { $0.failing = [step: "refused"] }
+            #expect(try await Self.refusal(world) == .unsaved("refused"))
+            #expect(world.read(\.events).last == step)
+        }
+
+        @Test(arguments: ["restore", "migrate", "drop", "proof"])
+        func `a step of the proof that fails stops the release, and no step but the removal of the copy follows it`(_ step: String) async throws {
+            let world = World {
+                $0.failing = [step: "error: no\nDETAIL:  Key (email)=(a@b.example) exists."]
+                $0.migrations = Self.both
+            }
+            let failure = try await Self.refusal(world, migrating: [Self.second])
+            guard case .unrestored = failure else {
+                Issue.record("\(failure.map(\.reason) ?? "released")")
+                return
+            }
+            #expect(world.read(\.events).last == (step == "migrate" ? "drop" : step))
+            if step == "migrate" { #expect(failure?.reason.contains("a@b.example") == false) }
+            #expect(world.read(\.proofs).isEmpty)
+        }
+
+        @Test
+        func `a copy that could not be removed after a failed migration is named`() async throws {
+            let world = World { $0.failing = ["migrate": "no", "drop": "busy"] }
+            _ = try await Self.refusal(world)
+            #expect(world.logged.contains("the scratch database scratch was not dropped, and holds a copy of the data:\nbusy"))
+        }
+
+        @Test
+        func `a database in which no migration is recorded is not proved`() async throws {
+            let failure = try await Self.refusal(World())
+            #expect(failure?.reason.contains("no migration is recorded in the restored database") == true)
+        }
+
+        @Test
+        func `a backup older than 90 minutes at the deploy stops it, and one of 90 minutes does not`() async throws {
+            let old = World {
+                $0.migrations = [[Self.first.name], [Self.first.name]]
+                $0.clock = [0, 60, 5_401]
+            }
+            #expect(try await Self.refusal(old) == .outdated("/backup/product-0.dump was made 90 minutes ago"))
+            #expect(old.read(\.events).last == "push")
+            #expect(old.read(\.handovers).isEmpty)
+
+            let fresh = World {
+                $0.migrations = [[Self.first.name], [Self.first.name]]
+                $0.clock = [5_400]
+            }
+            _ = try await Self.server.run(fresh.machine)
+            #expect(fresh.read(\.handovers).count == 1)
+        }
+
+        @Test
+        func `a dry run says what would be refused, and what would not`() async throws {
+            let refused = World { $0.migrations = Self.both }
+            guard case .stopped(let said) = try await Self.refusal(refused, .dry) else {
+                Issue.record("the dry run did not end before the push")
+                return
+            }
+            #expect(said.contains("A release of it would be refused: the migrations are not exactly those the order names"))
+            #expect(!refused.read(\.events).contains("push"))
+
+            let passed = World { $0.migrations = Self.both }
+            let failure = try await Self.refusal(passed, .dry, migrating: [Self.second])
+            #expect(failure?.reason.contains("refused") == false)
+            #expect(passed.read(\.proofs).count == 1)
+        }
+
+        @Test
+        func `the order backup makes a backup alone, and needs a database`() throws {
+            let world = World()
+            #expect(try Self.server.backup(world.machine) == World.backup)
+            #expect(world.read(\.events) == ["address", "dump app,mail"])
+            #expect(throws: Release.Server.Failure.unsaved("the release of product states that it has no database")) {
+                try Release.Server.example.backup(world.machine)
+            }
+        }
+
+        @Test
+        func `the order restore proves the newest backup with the commit it is given, and deploys nothing`() async throws {
+            let commit = World.id("a7")
+            let world = World {
+                $0.holding = [World.id("e1"): [commit]]
+                $0.pinned = [commit: World.resolved(["json": "a1"])]
+                $0.migrations = Self.both
+            }
+            let proof = try await Self.server.restore(world.machine, commit)
+            #expect(proof.commit == commit)
+            #expect(proof.migrations == [Self.second])
+            #expect(world.read(\.events) == ["prepare", "checkout a700000", "build", "image", "restore", "migrate", "drop", "proof"])
+            #expect(world.read(\.given) == [2])
+
+            let empty = World { $0.newest = nil }
+            await #expect(throws: Release.Server.Failure.unrestored("there is no backup in backup; the order backup makes one")) {
+                try await Self.server.restore(empty.machine)
+            }
+        }
+
+        @Test
+        func `a server without a database makes no backup, and its order names no migration`() async throws {
+            let world = World()
+            _ = try await Release.Server.example.run(world.machine)
+            #expect(!world.read(\.events).contains("address"))
+            await #expect(throws: Release.Server.Failure.unexpected("the release of product states that it has no database, so it runs none")) {
+                try await Release.Server.example.run(World().machine, migrating: [Self.first])
+            }
+            #expect(throws: Release.Server.Cause("this machine keeps no backups")) { try Release.Server.Vault.none.newest() }
+        }
+    }
+#endif

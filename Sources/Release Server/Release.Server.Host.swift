@@ -10,6 +10,8 @@
                 func deploy(_ image: OCI.Distribution.Reference) throws(Release.Server.Cause) -> Release.Server.Handover
 
                 func deployments() throws(Release.Server.Cause) -> [Release.Server.Deployment]
+
+                func address(of addon: Release.Server.Database.Addon) throws(Release.Server.Cause) -> Release.Server.Database.Address
             }
         }
     }

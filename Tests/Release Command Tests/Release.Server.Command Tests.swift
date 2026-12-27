@@ -39,24 +39,46 @@
 
         @Test
         func `the first argument is the order, and founder takes the packages that may move`() {
-            #expect(Release.Server.Command.order([]) == .release(.normal))
-            #expect(Release.Server.Command.order(["dry-run"]) == .release(.dry))
+            #expect(Release.Server.Command.order([]) == .release(.normal, migrating: []))
+            #expect(Release.Server.Command.order(["dry-run"]) == .release(.dry, migrating: []))
             #expect(Release.Server.Command.order(["rollback"]) == .rollback)
-            #expect(Release.Server.Command.order(["founder"]) == .release(.founder(newest: [])))
-            #expect(Release.Server.Command.order(["founder", "identity", "census"]) == .release(.founder(newest: ["identity", "census"])))
+            #expect(Release.Server.Command.order(["founder"]) == .release(.founder(newest: []), migrating: []))
+            #expect(Release.Server.Command.order(["founder", "identity", "census"]) == .release(.founder(newest: ["identity", "census"]), migrating: []))
             #expect(Release.Server.Command.order(["founder", "--help"]) == nil)
-            #expect(Release.Server.Command.order(["without", "coordination"]) == .release(.without(["coordination"])))
+            #expect(Release.Server.Command.order(["without", "coordination"]) == .release(.without(["coordination"]), migrating: []))
             #expect(Release.Server.Command.order(["without"]) == nil)
             #expect(Release.Server.Command.order(["update"]) == .update)
             #expect(Release.Server.Command.order(["update", "census"]) == nil)
             #expect(Release.Server.Command.order(["rollback", "now"]) == nil)
             let commit = Swift.String(repeating: "a1", count: 20)
-            #expect(Release.Server.Command.order(["at", commit]) == Release.Server.Command.object(commit).map { .release(.at($0)) })
-            #expect(Release.Server.Command.order(["back", commit]) == Release.Server.Command.object(commit).map { .release(.back($0)) })
+            #expect(Release.Server.Command.order(["at", commit]) == Release.Server.Command.object(commit).map { .release(.at($0), migrating: []) })
+            #expect(Release.Server.Command.order(["back", commit]) == Release.Server.Command.object(commit).map { .release(.back($0), migrating: []) })
             #expect(Release.Server.Command.object(commit) != nil)
             #expect(Release.Server.Command.order(["at"]) == nil)
             #expect(Release.Server.Command.order(["at", "main"]) == nil)
             #expect(Release.Server.Command.order(["at", commit, "now"]) == nil)
+        }
+
+        @Test
+        func `an order names its migrations at its end, each as one argument, and only a release has them`() {
+            let named: [Release.Server.Migration] = [.init("app.migrations: Version 2"), .init("app.migrations: Version 3")]
+            let words = ["migrating"] + named.map(\.name)
+            #expect(Release.Server.Command.order(words) == .release(.normal, migrating: named))
+            #expect(Release.Server.Command.order(["dry-run"] + words) == .release(.dry, migrating: named))
+            #expect(Release.Server.Command.order(["without", "json"] + words) == .release(.without(["json"]), migrating: named))
+            for refused in [["migrating"], ["dry-run", "migrating"], ["migrating", ""], words + words, ["rollback"] + words, ["update"] + words, ["backup"] + words, ["restore"] + words] {
+                #expect(Release.Server.Command.order(refused) == nil)
+            }
+        }
+
+        @Test
+        func `backup stands alone, and restore takes at most one commit`() {
+            let commit = Swift.String(repeating: "ab", count: 20)
+            #expect(Release.Server.Command.order(["backup"]) == .backup)
+            #expect(Release.Server.Command.order(["backup", "now"]) == nil)
+            #expect(Release.Server.Command.order(["restore"]) == .restore(nil))
+            #expect(Release.Server.Command.order(["restore", commit]) == Release.Server.Command.object(commit).map { .restore($0) })
+            #expect(Release.Server.Command.order(["restore", "main"]) == nil)
         }
 
         @Test
@@ -322,7 +344,8 @@
                     image: try OCI.Distribution.Reference("ghcr.io/owner/product"),
                     health: try IETF.RFC.`3986`.URI("https://product.example/health"),
                     toolchain: try .static644,
-                    platform: try OCI.Image.Platform("linux/amd64")
+                    platform: try OCI.Image.Platform("linux/amd64"),
+                    database: nil
                 ),
                 clone: clone
             )
@@ -401,7 +424,7 @@
         @Test
         func `the search path adds the standard tool directories without duplicates`() {
             let path = Release.Server.Command.path(existing: "/usr/bin:/custom", home: "/home/me")
-            #expect(path.map(\.string).joined(separator: ":") == "/usr/bin:/custom:/opt/homebrew/bin:/usr/local/bin:/home/me/.local/bin:/bin:/usr/sbin:/sbin")
+            #expect(path.map(\.string).joined(separator: ":") == "/usr/bin:/custom:/opt/homebrew/bin:/opt/homebrew/opt/postgresql@18/bin:/usr/local/bin:/home/me/.local/bin:/bin:/usr/sbin:/sbin")
         }
 
         @Test

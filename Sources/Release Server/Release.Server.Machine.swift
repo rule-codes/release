@@ -1,5 +1,6 @@
 #if Server
     import Product_Macro
+    public import Time
     extension Release.Server {
         @Memberwise
         public struct Machine: Sendable {
@@ -12,7 +13,9 @@
             public let publisher: Publisher
             public let queue: Queue
             @Default(Ledger.unknown) public let ledger: Ledger
+            @Default(Vault.none) public let vault: Vault
             @Default({ (_: Keychain.Item) throws(Release.Server.Cause) -> Swift.String? in nil }) public let secret: @Sendable (Keychain.Item) throws(Release.Server.Cause) -> Swift.String?
+            public let now: @Sendable () -> Time.Instant
             public let pause: @Sendable (Swift.Duration) async -> Void
             public let log: @Sendable (Swift.String) -> Void
             @Default({ () -> Swift.Duration in .zero }) public let elapsed: @Sendable () -> Swift.Duration
