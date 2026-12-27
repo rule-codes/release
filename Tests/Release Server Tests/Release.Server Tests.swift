@@ -802,7 +802,7 @@
                 $0.pinned = [World.id("e3"): World.resolved(["json": "a9"])]
             }
             #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
-            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records + .one)
+            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records.add.saturating(.one))
             #expect(world.logged.contains("main's own pins changed in \(World.short("e3"))"))
         }
 
@@ -835,7 +835,7 @@
         func `an update whose main keeps moving stops trying`() async throws {
             let world = World { $0.record = .moved(World.id("e3")) }
             #expect(try await Release.Server.example.update(world.machine) == .unrecorded)
-            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records + Release.Server.Waits.records)
+            #expect(Cardinal(UInt(world.read(\.records).count)) == Release.Server.Waits.records.add.saturating(Release.Server.Waits.records))
         }
 
         @Test
@@ -895,7 +895,7 @@
             }
             #expect(world.read(\.handovers).count == 2)
             #expect(world.read(\.records).isEmpty)
-            #expect(Cardinal(UInt(world.read(\.pauses).count)) == Release.Server.Waits.start + Release.Server.Waits.start)
+            #expect(Cardinal(UInt(world.read(\.pauses).count)) == Release.Server.Waits.start.add.saturating(Release.Server.Waits.start))
         }
 
         @Test

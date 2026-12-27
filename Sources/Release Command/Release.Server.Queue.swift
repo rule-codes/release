@@ -24,7 +24,12 @@
             return Self(
                 take: { _ in
                     for _ in 0..<100 {
-                        let ticket = (tickets().lazy.map(\.number).max() ?? .zero) + .one
+                        let ticket: Cardinal
+                        do throws(Cardinal.Error) {
+                            ticket = try (tickets().lazy.map(\.number).max() ?? .zero).add.exact(.one)
+                        } catch {
+                            return nil
+                        }
                         guard let path = file(ticket, .building) else { return nil }
                         do {
                             try writing.write(process.utf8.map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init(strategy: .noClobber))

@@ -26,5 +26,13 @@
             }
             #expect(!left)
         }
+
+        @Test
+        func `a folder whose newest ticket has the largest number gives no ticket after it`() throws {
+            let tools = Tools()
+            let queue = Release.Server.Queue.files(tools.folder, program: tools.program())
+            try tools.write("\(UInt.max)", "")
+            #expect(queue.take() == nil)
+        }
     }
 #endif

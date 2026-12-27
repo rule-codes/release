@@ -61,11 +61,11 @@
                 var time: Cardinal = .zero
                 while time < replay.repeats {
                     for request in load { _ = await ask(request, at: address, machine) }
-                    time += .one
+                    time = time.add.saturating(.one)
                 }
                 guard let after = self.resident(names, machine) else { return }
                 resident.append(after)
-                pass += .one
+                pass = pass.add.saturating(.one)
             }
             for request in load { await cut(request, at: address, machine) }
             await machine.pause(replay.settle)

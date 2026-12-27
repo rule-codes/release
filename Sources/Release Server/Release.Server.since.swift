@@ -33,7 +33,7 @@
                         throw .unended("release \(stuck.number), process \(stuck.process.map { "\($0)" } ?? "unknown"), still runs and holds the clone")
                     }
                 }
-                looks += .one
+                looks = looks.add.saturating(.one)
                 await machine.pause(Waits.turn)
             }
         }
@@ -242,7 +242,7 @@
                     guard attempt < Waits.pushes, !said.contains("denied"), !said.contains("unauthorized") else { throw .unpushed(error.text) }
                     machine.log("the push of \(tag) failed; trying again after \(Self.seconds(Waits.interval)) s:\n\(error.text)")
                     await machine.pause(Waits.interval)
-                    attempt += .one
+                    attempt = attempt.add.saturating(.one)
                 }
             }
         }
@@ -297,7 +297,7 @@
                         return .unrecorded
                     }
                     target = carried
-                    tries += .one
+                    tries = tries.add.saturating(.one)
 
                 case .refused(let cause):
                     machine.log("main refused the pins commit \(commit.short):\n\(cause.text)")
@@ -347,7 +347,7 @@
         func preserve(_ commit: Commit, _ machine: Machine) -> Swift.Bool {
             var tries: Cardinal = 0
             while tries < Waits.records {
-                tries += .one
+                tries = tries.add.saturating(.one)
                 do throws(Cause) {
                     let checkout = try machine.source.prepare()
                     if machine.source.contains(commit.id, in: checkout.head) { return true }

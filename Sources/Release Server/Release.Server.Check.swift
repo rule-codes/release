@@ -127,7 +127,7 @@
                 } catch {
                     guard attempt < Self.creations else { return "the database \(database.name) was not created in \(Self.creations) tries:\n\(error.text)" }
                 }
-                attempt += .one
+                attempt = attempt.add.saturating(.one)
                 await machine.pause(.seconds(1))
             }
         }
@@ -168,7 +168,7 @@
             while await ask(Request(path: health), at: address, machine).status?.code != 200 {
                 guard engine.state(of: container) == .running else { return .failure(.init("\(stopped)\n\(log(of: container, machine))")) }
                 guard waits < Self.waits else { return .failure(.init("\(health) did not answer 200 in \(Self.waits) tries\n\(log(of: container, machine))")) }
-                waits += .one
+                waits = waits.add.saturating(.one)
                 await machine.pause(.seconds(1))
             }
             return .success(address)

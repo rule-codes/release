@@ -23,7 +23,7 @@
                         return deployment
                     }
                     await machine.pause(Waits.interval)
-                    looks += .one
+                    looks = looks.add.saturating(.one)
                 }
                 if attempt == 1 {
                     machine.log("the host started no deployment of \(Self.abbreviated(handover.commit)) in \(Waits.start) looks; handing it over once more")
@@ -51,7 +51,7 @@
             while state == .working, looks < Waits.deployment {
                 await machine.pause(Waits.interval)
                 try machine.current(ticket)
-                looks += .one
+                looks = looks.add.saturating(.one)
                 if let now = Self.deployments(machine)?.last(where: { $0.id == deployment.id }) { state = now.state }
             }
             switch state {
@@ -68,7 +68,7 @@
                 await machine.pause(Waits.interval)
                 try machine.current(ticket)
                 answer = await machine.web.ask(Question(address: health))
-                asks += .one
+                asks = asks.add.saturating(.one)
             }
             guard answer.status?.code == 200 else {
                 return ["\(health) answers \(answer.code)\(answer.failure.isEmpty ? "" : " (\(answer.failure))"), not 200, after \(asks) asks"]
@@ -120,7 +120,7 @@
             while answer.status?.code != request.status.code, asks < Waits.answers {
                 await machine.pause(Waits.interval)
                 answer = await machine.web.ask(question)
-                asks += .one
+                asks = asks.add.saturating(.one)
             }
             guard answer.status?.code == request.status.code else {
                 let body = Swift.String((answer.body.isEmpty ? answer.failure : answer.body).trimming(where: \.isWhitespace))
