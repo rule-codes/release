@@ -47,5 +47,29 @@
             #expect(Release.App.example.store == nil)
             #expect(Release.App.listed([.iOS]).store?.platforms == [.iOS])
         }
+
+        @Test
+        func `a store release is refused by its gates, without version numbers, and without a key`() async throws {
+            let closed = try Rehearsal(.listed()) { $0.settings["ENABLE_APP_SANDBOX"] = "NO" }.store()
+            #expect(throws: Release.App.Failure("refused:\nApp Sandbox matches the distribution: ENABLE_APP_SANDBOX is NO, its distribution says YES")) {
+                try closed.prepare()
+            }
+            let unversioned = try Self.rehearsal()
+            unversioned.write("Hosts/Listed/Listed.xcodeproj/project.xcproj", "{}")
+            let run = try unversioned.store()
+            #expect(throws: Release.App.Failure("Hosts/Listed/Listed.xcodeproj/project.xcproj has no MARKETING_VERSION or CURRENT_PROJECT_VERSION")) {
+                try run.prepare()
+            }
+            unversioned.state.withLock { $0.upload = "no key" }
+            await #expect(throws: Release.App.Failure("refused:\nApp Store Connect key: no key")) { try await run.publish() }
+        }
+
+        @Test
+        func `a store release is published only from the commit it was prepared at`() async throws {
+            let rehearsal = try Self.rehearsal()
+            rehearsal.world.state.withLock { $0.answers["git tag --points-at HEAD"] = "v0.9\n" }
+            let run = try rehearsal.store()
+            await #expect(throws: Release.App.Failure("HEAD is not the prepared v1.0; prepare first")) { try await run.publish() }
+        }
     }
 #endif

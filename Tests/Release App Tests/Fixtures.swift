@@ -29,6 +29,48 @@
         }
     }
 
+    extension Release.App {
+        static func sold(
+            at url: Swift.String = "https://example.com/example",
+            named name: Swift.String = "Example",
+            sandbox: Release.App.Direct.Sandbox = .off,
+            updates: Swift.String = ""
+        ) throws -> Release.App {
+            let site = Release.App.Direct.example.site
+            let sold = try Release.App.Direct(
+                identifier: "example",
+                name: "Example",
+                sandbox: sandbox,
+                keychain: "com.example",
+                zap: [],
+                site: .init(
+                    url: IETF.RFC.`3986`.URI(url),
+                    downloads: site.downloads,
+                    product: site.product,
+                    pages: site.pages,
+                    requirements: site.requirements,
+                    claims: site.claims,
+                    notices: site.notices,
+                    updates: updates
+                )
+            )
+            return Release.App(
+                identifier: "example",
+                name: name,
+                team: "TEAM000000",
+                distribution: .direct(sold),
+                bundle: "com.example.app",
+                summary: "An example.",
+                unlicensed: ["own": .own, "open": .pending("asked for on 1 May")],
+                host: "Hosts/Example",
+                workspace: "Example.xcworkspace",
+                scheme: "Example",
+                settings: "Hosts/Example/Example.xcodeproj/project.xcproj",
+                proofs: ["thing"]
+            )
+        }
+    }
+
     extension Release.App.Direct {
         static let example: Release.App.Direct = {
             let url: IETF.RFC.`3986`.URI

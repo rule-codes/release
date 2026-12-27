@@ -20,7 +20,7 @@
 
         static func failure(expiry: Time.Instant?, now: Time.Instant) -> Swift.String? {
             guard let expiry else { return "its expiry could not be read" }
-            guard now + margin < expiry else {
+            guard now.duration(to: expiry) > margin else {
                 var day = "\(expiry.seconds)"
                 do { day = "\(try ISO.`8601`.`1`.CalendarDate(expiry, in: .utc))" } catch {}
                 return "it expires on \(day); reissue it first"

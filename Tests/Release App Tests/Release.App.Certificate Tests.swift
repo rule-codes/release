@@ -46,5 +46,23 @@
             #expect(gates.count == 1)
             #expect(gates[0].failure == "no Developer ID Application certificate for TEAM000000 in the keychain")
         }
+
+        static func failure(expiry: Int64, now: Int64) -> Swift.String? {
+            let identity = Release.App.Signing.Identity(name: "Developer ID", team: "TEAM000000", expiry: Time.Instant(secondsSinceUnixEpoch: expiry))
+            return Release.App.Certificate.gates([identity], team: "TEAM000000", now: Time.Instant(secondsSinceUnixEpoch: now)).last?.failure
+        }
+
+        @Test
+        func `a certificate with exactly 30 days left refuses, and with a second more passes`() {
+            #expect(Self.failure(expiry: 2_592_000, now: 0) == "it expires on 1970-01-31; reissue it first")
+            #expect(Self.failure(expiry: 2_592_001, now: 0) == nil)
+        }
+
+        @Test
+        func `an instant at the end of time is judged and does not crash`() {
+            #expect(Self.failure(expiry: .max, now: .max) == "it expires on 9223372036854775807; reissue it first")
+            #expect(Self.failure(expiry: .max, now: .min) == nil)
+            #expect(Self.failure(expiry: .min, now: .max) == "it expires on -9223372036854775808; reissue it first")
+        }
     }
 #endif

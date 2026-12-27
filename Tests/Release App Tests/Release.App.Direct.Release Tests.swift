@@ -107,5 +107,83 @@
             #expect(throws: Release.App.Failure("the live appcast lacks 20261102")) { try run.publish() }
             #expect(rehearsal.world.state.withLock { $0.published }.isEmpty)
         }
+
+        @Test(arguments: [
+            ("Hosts/Example/Example.xcodeproj/project.xcproj", "could not read "),
+            ("app-release/Example-1.0.zip", "could not read "),
+            ("Contents/MacOS/Example", "the exported app must not ship:\nExample could not be read"),
+            ("claims.jsonl", "a public claim is not proven:\nswift test reported no tests"),
+        ])
+        func `a file that cannot be read stops the release`(_ file: Swift.String, says: Swift.String) async throws {
+            let rehearsal = try Rehearsal()
+            let run = try rehearsal.direct()
+            rehearsal.world.state.withLock { $0.sealed = file }
+            let error = await #expect(throws: Release.App.Failure.self) { try await run.prepare() }
+            #expect(error?.description.hasPrefix(says) == true, "\(error?.description ?? "")")
+            rehearsal.world.state.withLock { $0.sealed = nil }
+        }
+
+        @Test
+        func `a release stops where a step gives nothing, and says which`() async throws {
+            let unnamed = try Rehearsal { $0.cask = nil }
+            #expect(try await Self.refusal(unnamed) == "the tap has no name for macOS 15.0")
+            let unsigned = try Rehearsal { $0.signature = .init(authority: nil, team: "TEAM000000", runtime: true, timestamped: true, entitlements: []) }
+            #expect(try await Self.refusal(unsigned) == "the exported app has no signing identity")
+            let lost = try Rehearsal { $0.changes["git tag"] = [("repository/Package.resolved", nil)] }
+            #expect(try await Self.refusal(lost) == "the acknowledgements could not be gathered")
+            let addressed = try Rehearsal(.sold(updates: " a"))
+            #expect(try await Self.refusal(addressed) == "the update address https://example.com/example/Example-1.0.zip a is not a URI")
+        }
+
+        @Test
+        func `a project without version numbers is left as it is`() async throws {
+            let rehearsal = try Rehearsal()
+            rehearsal.write("Hosts/Example/Example.xcodeproj/project.xcproj", "{}")
+            #expect(
+                try await Self.refusal(rehearsal)?.hasSuffix("project.xcproj has no MARKETING_VERSION, CURRENT_PROJECT_VERSION or MACOSX_DEPLOYMENT_TARGET") == true
+            )
+            #expect(rehearsal.text(rehearsal.world.repository / rehearsal.app.settings) == "{}")
+        }
+
+        @Test
+        func `a command that fails, or a file that cannot be written, stops the release and is named`() async throws {
+            let failed = try Rehearsal(world: { $0.failing.insert("lipo -archs") })
+            #expect(try await Self.refusal(failed)?.hasPrefix("lipo -archs /tmp/") == true)
+            let blocked = try Rehearsal()
+            blocked.world.write("a file", blocked.world.site / ("Sources/example" as Path::Path))
+            let said = try await Self.refusal(blocked)
+            #expect(said?.hasPrefix("could not write ") == true)
+            #expect(said?.contains("Sources/example/acknowledgements.md: ") == true)
+        }
+
+        @Test
+        func `claims that have no folder to be proven in are not proven`() async throws {
+            let rehearsal = try Rehearsal()
+            let folder = "mkdir -p \(rehearsal.world.root)/temporary/app-release-claims"
+            rehearsal.world.state.withLock { _ = $0.failing.insert(folder) }
+            #expect(try await Self.refusal(rehearsal)?.hasPrefix("a public claim is not proven:\n\(folder)") == true)
+        }
+
+        @Test
+        func `a release is published only from the commit it was prepared at, and past its gates`() async throws {
+            let rehearsal = try Rehearsal()
+            let run = try rehearsal.direct()
+            try await run.prepare()
+            rehearsal.world.state.withLock { $0.answers["git tag --points-at HEAD"] = "v0.9\nv1.0.1\n" }
+            #expect(throws: Release.App.Failure("HEAD is not the prepared v1.0; prepare first")) { try run.publish() }
+            rehearsal.world.state.withLock { _ = $0.failing.insert("git ls-files") }
+            #expect(throws: Release.App.Failure("refused:\nPackage.resolved is committed: Package.resolved is not tracked")) { try run.publish() }
+            #expect(!rehearsal.commands.contains { $0.contains("push") })
+        }
+
+        @Test
+        func `a site that changed nothing is not committed again`() async throws {
+            let rehearsal = try Rehearsal(world: { $0.failing = [] })
+            let run = try rehearsal.direct()
+            try await run.prepare()
+            try run.publish()
+            #expect(!rehearsal.commands.contains { $0.hasPrefix("git commit -qm") })
+            #expect(rehearsal.world.state.withLock { $0.published } == ["1.0 15.0"])
+        }
     }
 #endif

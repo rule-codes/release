@@ -22,85 +22,89 @@
 
         static func failure(_ app: Release.App, _ rule: Release.App.Rule, _ facts: Facts) -> Swift.String? {
             switch rule {
-            case .feed, .signedFeed, .verifyBeforeExtraction, .publicKey:
-                guard let info = facts.info else { return "Info.plist could not be read" }
-                return failure(app, rule, info: info)
-
-            case .hardenedRuntime, .sandbox, .team, .bundle:
-                guard let settings = facts.settings else { return "the project's build settings could not be read" }
-                return failure(app, rule, settings: settings)
-
-            case .deploymentTarget:
-                guard let settings = facts.settings else { return "the project's build settings could not be read" }
-                return failure(deployment: settings["MACOSX_DEPLOYMENT_TARGET"], package: facts.platform)
-
-            case .resolved:
-                return facts.resolved ? nil : "Package.resolved is missing"
-
-            case .workspaceResolved:
-                return facts.workspace
-
-            case .claims:
-                return facts.claims
-
-            case .version:
-                guard let settings = facts.settings else { return "the project's build settings could not be read" }
-                guard settings["MARKETING_VERSION"] != nil else { return "MARKETING_VERSION is unset" }
-                return settings["CURRENT_PROJECT_VERSION"] == nil ? "CURRENT_PROJECT_VERSION is unset" : nil
-            }
-        }
-
-        static func failure(_ app: Release.App, _ rule: Release.App.Rule, info: Release.App.Info) -> Swift.String? {
-            switch rule {
             case .feed:
-                let found = info["SUFeedURL"]
-                let feed = app.direct?.site.feed ?? "no feed"
-                return found == feed && feed.hasPrefix("https://") ? nil : "SUFeedURL is \(found ?? "missing"), not \(feed)"
+                app.direct.flatMap { direct in of(facts.info) { feed($0["SUFeedURL"], declared: direct.site.feed) } }
 
             case .signedFeed:
-                return info.flag("SURequireSignedFeed") ? nil : "SURequireSignedFeed is not true"
+                of(facts.info) { $0.flag("SURequireSignedFeed") ? nil : "SURequireSignedFeed is not true" }
 
             case .verifyBeforeExtraction:
-                return info.flag("SUVerifyUpdateBeforeExtraction") ? nil : "SUVerifyUpdateBeforeExtraction is not true"
+                of(facts.info) { $0.flag("SUVerifyUpdateBeforeExtraction") ? nil : "SUVerifyUpdateBeforeExtraction is not true" }
 
             case .publicKey:
-                let key = info["SUPublicEDKey"].flatMap { IETF.RFC.`4648`.Base64.decode($0) }
-                return key?.count == 32 ? nil : "SUPublicEDKey is missing or not a base64 32-byte key"
+                of(facts.info) { key($0["SUPublicEDKey"]) }
 
-            default:
-                return nil
+            case .hardenedRuntime:
+                of(facts.settings) { $0["ENABLE_HARDENED_RUNTIME"] == "YES" ? nil : "ENABLE_HARDENED_RUNTIME is not YES" }
+
+            case .sandbox:
+                of(facts.settings) { sandbox($0["ENABLE_APP_SANDBOX"] ?? "unset", app.distribution) }
+
+            case .team:
+                of(facts.settings) { team($0["DEVELOPMENT_TEAM"] ?? "unset", app.team) }
+
+            case .bundle:
+                of(facts.settings) { bundle($0["PRODUCT_BUNDLE_IDENTIFIER[config=Release]"] ?? $0["PRODUCT_BUNDLE_IDENTIFIER"] ?? "unset", app.bundle) }
+
+            case .deploymentTarget:
+                of(facts.settings) { failure(deployment: $0["MACOSX_DEPLOYMENT_TARGET"], package: facts.platform) }
+
+            case .version:
+                of(facts.settings) { settings in
+                    ["MARKETING_VERSION", "CURRENT_PROJECT_VERSION"].first { settings[$0] == nil }.map { "\($0) is unset" }
+                }
+
+            case .resolved:
+                facts.resolved ? nil : "Package.resolved is missing"
+
+            case .workspaceResolved:
+                facts.workspace
+
+            case .claims:
+                facts.claims
             }
         }
 
-        static func failure(_ app: Release.App, _ rule: Release.App.Rule, settings: [Swift.String: Swift.String]) -> Swift.String? {
-            switch rule {
-            case .hardenedRuntime:
-                return settings["ENABLE_HARDENED_RUNTIME"] == "YES" ? nil : "ENABLE_HARDENED_RUNTIME is not YES"
+        private static func of(_ info: Release.App.Info?, _ failure: (Release.App.Info) -> Swift.String?) -> Swift.String? {
+            guard let info else { return "Info.plist could not be read" }
+            return failure(info)
+        }
 
-            case .sandbox:
-                let expected: Swift.String
-                switch app.distribution {
-                case .direct(let direct):
-                    expected = direct.sandbox == .on ? "YES" : "NO"
+        private static func of(
+            _ settings: [Swift.String: Swift.String]?,
+            _ failure: ([Swift.String: Swift.String]) -> Swift.String?
+        ) -> Swift.String? {
+            guard let settings else { return "the project's build settings could not be read" }
+            return failure(settings)
+        }
 
-                case .store(let store):
-                    guard store.platforms.contains(.macOS) else { return nil }
-                    expected = "YES"
-                }
-                let found = settings["ENABLE_APP_SANDBOX"] ?? "unset"
-                return found == expected ? nil : "ENABLE_APP_SANDBOX is \(found), its distribution says \(expected)"
+        private static func feed(_ found: Swift.String?, declared feed: Swift.String) -> Swift.String? {
+            found == feed && feed.hasPrefix("https://") ? nil : "SUFeedURL is \(found ?? "missing"), not \(feed)"
+        }
 
-            case .team:
-                let found = settings["DEVELOPMENT_TEAM"] ?? "unset"
-                return found == app.team ? nil : "DEVELOPMENT_TEAM is \(found), not \(app.team)"
+        private static func key(_ text: Swift.String?) -> Swift.String? {
+            text.flatMap { IETF.RFC.`4648`.Base64.decode($0) }?.count == 32 ? nil : "SUPublicEDKey is missing or not a base64 32-byte key"
+        }
 
-            case .bundle:
-                let found = settings["PRODUCT_BUNDLE_IDENTIFIER[config=Release]"] ?? settings["PRODUCT_BUNDLE_IDENTIFIER"] ?? "unset"
-                return found == app.bundle ? nil : "PRODUCT_BUNDLE_IDENTIFIER is \(found), not \(app.bundle)"
+        private static func sandbox(_ found: Swift.String, _ distribution: Release.App.Distribution) -> Swift.String? {
+            let expected: Swift.String
+            switch distribution {
+            case .direct(let direct):
+                expected = direct.sandbox == .on ? "YES" : "NO"
 
-            default:
-                return nil
+            case .store(let store):
+                guard store.platforms.contains(.macOS) else { return nil }
+                expected = "YES"
             }
+            return found == expected ? nil : "ENABLE_APP_SANDBOX is \(found), its distribution says \(expected)"
+        }
+
+        private static func team(_ found: Swift.String, _ team: Swift.String) -> Swift.String? {
+            found == team ? nil : "DEVELOPMENT_TEAM is \(found), not \(team)"
+        }
+
+        private static func bundle(_ found: Swift.String, _ bundle: Swift.String) -> Swift.String? {
+            found == bundle ? nil : "PRODUCT_BUNDLE_IDENTIFIER is \(found), not \(bundle)"
         }
 
         static func failure(deployment target: Swift.String?, package: Swift.String?) -> Swift.String? {

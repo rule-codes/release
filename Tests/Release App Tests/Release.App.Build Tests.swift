@@ -116,5 +116,26 @@
             let universal = Release.App.Requirements(minimum: "27.2", architectures: ["x86_64", "arm64"])
             #expect(universal.sentence == "macOS 27.2 or later. Tested on Apple silicon.")
         }
+
+        @Test
+        func `a build whose Info.plist lacks its numbers is refused, and says which are missing`() throws {
+            let build = try #require(Release.App.Build.of(.listed()))
+            let empty = Release.App.Info(plist: .dictionary([]))
+            #expect(build.refusals(.good, info: nil) == ["CFBundleVersion is missing, not 20261101"])
+            #expect(
+                build.refusals(store: empty) == [
+                    "CFBundleIdentifier is missing, not com.example.listed", "CFBundleVersion is missing, not 20261101",
+                    "CFBundleShortVersionString is missing, not 1.0",
+                ]
+            )
+        }
+
+        @Test
+        func `only builds of the same day, with a count of at most seven digits, count on`() {
+            func number(_ released: Swift.String...) -> Swift.String? { Release.App.Build.of(.example, "1.0", "2026-11-03", released: released)?.number }
+            #expect(number("20261103.9999999") == "20261103.10000000")
+            #expect(number("20261103.10000000") == "20261103")
+            #expect(number("20261103.0", "20261103.01", "20261103.x", "202611031") == "20261103")
+        }
     }
 #endif

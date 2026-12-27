@@ -145,5 +145,59 @@
             #expect(build.refusals(store: info).count == 3)
             #expect(build.refusals(store: nil) == ["its Info.plist could not be read"])
         }
+
+        static func failure(_ rule: Release.App.Rule, _ facts: Release.App.Check.Facts, _ app: Release.App = .example) -> Swift.String? {
+            Release.App.Check.all(app, facts).first { $0.rule == rule }?.failure
+        }
+
+        @Test(arguments: [
+            (Release.App.Rule.hardenedRuntime, "ENABLE_HARDENED_RUNTIME is not YES"),
+            (.sandbox, "ENABLE_APP_SANDBOX is unset, its distribution says NO"),
+            (.team, "DEVELOPMENT_TEAM is unset, not TEAM000000"),
+            (.deploymentTarget, "MACOSX_DEPLOYMENT_TARGET is unset"),
+        ])
+        func `a project without a setting says that it is unset`(rule: Release.App.Rule, says: Swift.String) {
+            #expect(Self.failure(rule, Self.facts(settings: [:])) == says)
+            #expect(Self.failure(rule, Self.facts(settings: nil)) == "the project's build settings could not be read")
+        }
+
+        @Test
+        func `a store app states its bundle identifier, its version and its build`() {
+            let listed = Release.App.listed()
+            #expect(Self.failure(.bundle, Self.facts(settings: [:]), listed) == "PRODUCT_BUNDLE_IDENTIFIER is unset, not com.example.listed")
+            #expect(Self.failure(.version, Self.facts(settings: nil), listed) == "the project's build settings could not be read")
+            #expect(Self.failure(.version, Self.facts(settings: [:]), listed) == "MARKETING_VERSION is unset")
+            #expect(Self.failure(.version, Self.facts(settings: ["MARKETING_VERSION": "1.0"]), listed) == "CURRENT_PROJECT_VERSION is unset")
+            #expect(Self.failure(.sandbox, Self.facts(settings: [:]), listed) == "ENABLE_APP_SANDBOX is unset, its distribution says YES")
+        }
+
+        @Test(arguments: [
+            (Release.App.Rule.feed, "SUFeedURL is missing, not https://example.com/example/appcast.xml"),
+            (.signedFeed, "SURequireSignedFeed is not true"),
+            (.verifyBeforeExtraction, "SUVerifyUpdateBeforeExtraction is not true"),
+            (.publicKey, "SUPublicEDKey is missing or not a base64 32-byte key"),
+        ])
+        func `an Info.plist without a key says what is missing`(rule: Release.App.Rule, says: Swift.String) {
+            #expect(Self.failure(rule, Self.facts(plist: [])) == says)
+        }
+
+        @Test
+        func `a feed that is declared without https is refused though the app states the same`() throws {
+            let app = try Release.App.sold(at: "http://example.com/example", sandbox: .on)
+            let plist = Self.plist.map { $0.0 == "SUFeedURL" ? ($0.0, Plist.string("http://example.com/example/appcast.xml")) : $0 }
+            #expect(
+                Self.failure(.feed, Self.facts(plist: plist), app)
+                    == "SUFeedURL is http://example.com/example/appcast.xml, not http://example.com/example/appcast.xml"
+            )
+            #expect(Self.failure(.sandbox, Self.facts(), app) == "ENABLE_APP_SANDBOX is NO, its distribution says YES")
+        }
+
+        @Test
+        func `a manifest without a macOS version states none`() {
+            #expect(Release.App.Project.platform(manifest: "platforms: [.iOS(.v27)]") == nil)
+            #expect(Release.App.Project.version("27.2.0.0") == [27, 2])
+            #expect(Release.App.Project.version("0") == [0, 0])
+            #expect(Release.App.Project.version("") == [])
+        }
     }
 #endif

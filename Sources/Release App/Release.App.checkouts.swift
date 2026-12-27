@@ -23,10 +23,9 @@
                 throw .init("\(name) links \(shipped.missing.map(\.underlying).joined(separator: ", ")), which the root package does not declare")
             }
             var entries: [Licensing.Acknowledgements.Entry] = []
-            for identity in shipped.packages {
+            for (identity, checkout) in checkouts where shipped.packages.contains(identity) {
                 let reason = unlicensed[identity]
                 if reason == .own { continue }
-                guard let checkout = checkouts[identity] else { continue }
                 let found = machine.list(checkout).map { "\($0.name)" }.sorted()
                 func texts(_ pattern: Regex<Substring>) -> [Swift.String] {
                     found.filter { $0.lowercased().wholeMatch(of: pattern) != nil }.compactMap { file in
@@ -64,7 +63,11 @@
         }
 
         static func evaluation(_ directory: Path::Path, on machine: Machine) -> Package.Manifest.Evaluation? {
-            do { return try Package.Manager().evaluation(at: File.Directory(directory), timeout: .seconds(180)) } catch { return nil }
+            do {
+                return try Package.Manager().evaluation(at: File.Directory(directory), timeout: .seconds(180)) { configuration throws(Process.Error) in
+                    try machine.program.running(configuration)
+                }
+            } catch { return nil }
         }
 
         public func acknowledged(repository: Path::Path, on machine: Machine) -> (notices: Licensing.Acknowledgements?, failure: Swift.String?) {

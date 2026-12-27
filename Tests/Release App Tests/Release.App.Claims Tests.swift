@@ -134,5 +134,43 @@
             let claims = Release.App.Claims(list: [.init(id: "c", says: "Holds", tests: ["Inner/holds"]), .init(id: "d", says: "Holds", tests: ["Outer/holds"])])
             #expect(claims.failures(events: events) == ["d: Outer/holds: no such test"])
         }
+
+        @Test
+        func `a claims file that breaks a rule names the claim and the rule`() {
+            func said(_ toml: Swift.String) -> Swift.String? {
+                #expect(throws: Release.App.Claims.Unreadable.self) { try Release.App.Claims(toml: toml) }?.description
+            }
+            let claim = "[[claim]]\nid = \"x\"\nsays = \"y\"\ntests = [\"a/b\"]\n"
+            #expect(said(claim + "other = 1") == "x has a key that a claim does not know: other")
+            #expect(said(claim + claim) == "x is claimed twice")
+            #expect(said(claim + "[[claim]]\nsays = \"y\"") == "claim 2 has no id")
+            #expect(said("claim = [1]") == "claim 1 is not a table")
+        }
+
+        @Test
+        func `lines that are no test record are passed over, and an end without a message is no pass`() throws {
+            let events = """
+                no record
+                {"kind":"test"}
+                {"kind":"test","payload":{"kind":"function","id":"M/nameless()"}}
+                {"kind":"test","payload":{"id":"M/x()","kind":"function","name":"x()"}}
+                {"kind":"event","payload":{"kind":"testEnded","testID":"M/x()"}}
+                {"kind":"event","payload":{"kind":"testStarted","testID":"M/y()","messages":[{"symbol":"pass"}]}}
+                {"kind":"test","payload":{"id":"M/y()","kind":"function","name":"y()"}}
+                """
+            let claims = Release.App.Claims(list: [.init(id: "c", says: "Holds", tests: ["/x()", "/y()"])])
+            #expect(claims.failures(events: events) == ["c: /x(): did not pass", "c: /y(): did not finish"])
+        }
+
+        @Test
+        func `two tests of one name prove nothing, and the same test told twice is one`() {
+            func events(_ ids: Swift.String...) -> Swift.String {
+                ids.map { #"{"kind":"test","payload":{"id":"\#($0)","kind":"function","name":"x()"}}"# }.joined(separator: "\n")
+                    + "\n" + #"{"kind":"event","payload":{"kind":"testEnded","testID":"A/x()","messages":[{"symbol":"pass"}]}}"#
+            }
+            let claims = Release.App.Claims(list: [.init(id: "c", says: "Holds", tests: ["/x()"])])
+            #expect(claims.failures(events: events("A/x()", "B/x()")) == ["c: /x(): more than one test has this name"])
+            #expect(claims.failures(events: events("A/x()", "A/x()")).isEmpty)
+        }
     }
 #endif

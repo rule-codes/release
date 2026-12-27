@@ -71,5 +71,87 @@
             #expect(!world.commands.contains { $0.contains("push") })
             #expect(world.state.withLock { $0.published }.isEmpty)
         }
+
+        static func refused(_ change: (inout World.State) -> Void = { _ in }, files: [Swift.String: Swift.String?] = [:]) throws -> [Swift.String: Swift.String] {
+            let rehearsal = try Rehearsal(world: change)
+            let run = try rehearsal.direct()
+            for (file, text) in files { rehearsal.write(file, text ?? "") }
+            let failed = run.gates(for: .preparing).compactMap { gate in gate.failure.map { (gate.name, $0) } }
+            return Swift.Dictionary(uniqueKeysWithValues: failed)
+        }
+
+        @Test
+        func `a project that is ready passes every gate`() throws {
+            #expect(try Self.refused().isEmpty)
+        }
+
+        @Test
+        func `a repository that is dirty, not pushed or without tracked pins is refused by its own gate`() throws {
+            let dirty = try Self.refused { $0.answers["git status --porcelain"] = " M file\n" }
+            #expect(dirty.count == 2)
+            #expect(dirty["nothing uncommitted"] == "uncommitted changes")
+            #expect(dirty.first { $0.key.hasSuffix("site is clean") }?.value.hasSuffix("site is missing or dirty") == true)
+            #expect(try Self.refused { $0.failing.insert("git fetch") } == ["main is pushed": "main is not origin/main"])
+            #expect(try Self.refused { $0.answers["git rev-parse origin/main"] = "7654321\n" } == ["main is pushed": "main is not origin/main"])
+            #expect(try Self.refused { $0.failing.insert("git ls-files") } == ["Package.resolved is committed": "Package.resolved is not tracked"])
+        }
+
+        @Test
+        func `a workspace that pins packages of its own, and an Info.plist that is none, are refused`() throws {
+            let refused = try Self.refused(files: [
+                "Example.xcworkspace/xcshareddata/swiftpm/Package.resolved": "{}", "Hosts/Example/Info.plist": "no property list",
+            ])
+            #expect(
+                refused[Release.App.Rule.workspaceResolved.rawValue]
+                    == "Example.xcworkspace pins packages of its own, which the archive would build instead of Package.resolved's; delete xcshareddata/swiftpm/Package.resolved"
+            )
+            #expect(refused[Release.App.Rule.feed.rawValue] == "Info.plist could not be read")
+        }
+
+        @Test
+        func `an app of the store has no direct release, and one sold directly no store release`() throws {
+            let rehearsal = try Rehearsal()
+            let store = try #require(Release.App.Build.of(.listed()))
+            let sold = try #require(Release.App.Build.of())
+            let direct = Release.App.Direct.Run(
+                build: store,
+                repository: rehearsal.world.repository,
+                tap: "example/tap",
+                publisher: .init(site: "/site", forbidden: [], build: [], deploy: [], acknowledge: "", product: { page, _ in page }),
+                notes: nil,
+                machine: rehearsal.machine,
+                signing: rehearsal.signing,
+                notarization: .init(ready: { _ in nil }, notarize: { _ in }, staple: { _ in }),
+                archive: rehearsal.archive(store),
+                feed: rehearsal.feed,
+                cask: .init(ready: { _ in nil }, render: { _ in nil }, publish: { _ in })
+            )
+            #expect(direct == nil)
+            let listed = Release.App.Store.Run(
+                build: sold,
+                repository: rehearsal.world.repository,
+                machine: rehearsal.machine,
+                signing: rehearsal.signing,
+                archive: rehearsal.archive(sold),
+                upload: .init(ready: { _ in nil }, send: { _ in })
+            )
+            #expect(listed == nil)
+        }
+
+        @Test
+        func `an app without its command is refused, and names the command's place`() {
+            let world = World()
+            #expect(world.run().refusals(command: world.root / ("Example.app" as Path::Path)) == ["Contents/Helpers/example is missing"])
+        }
+
+        @Test
+        func `an app whose name fits in no path still has its built copies unregistered`() throws {
+            let world = World()
+            world.write("", world.repository / (".build/app-release/export/Example.app/binary" as Path::Path))
+            try world.run(of: .sold(named: "Ex\0ample")).unregister()
+            #expect(
+                world.commands == [[Release.App.Direct.Run.lsregister, "-u", "\(world.repository)/.build/app-release/export/Example.app"]]
+            )
+        }
     }
 #endif

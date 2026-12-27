@@ -106,13 +106,12 @@
             do { return try reading.list(at: File.Directory(directory)) } catch { return [] }
         }
 
-        func walk(_ directory: Path::Path) -> [(path: Path::Path, kind: File.Directory.Entry.Kind)] {
-            var found: [(path: Path::Path, kind: File.Directory.Entry.Kind)] = []
+        func walk(_ directory: Path::Path) -> [(name: Swift.String, path: Path::Path, kind: File.Directory.Entry.Kind)] {
+            var found: [(name: Swift.String, path: Path::Path, kind: File.Directory.Entry.Kind)] = []
             var pending = [directory]
             while let next = pending.popLast() {
-                for entry in list(next) {
-                    guard let path = entry.validPath else { continue }
-                    found.append((path, entry.type))
+                for (entry, path) in list(next).compactMap({ entry in entry.validPath.map { (entry, $0) } }) {
+                    found.append(("\(entry.name)", path, entry.type))
                     if entry.type == .directory { pending.append(path) }
                 }
             }

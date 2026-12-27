@@ -1,5 +1,6 @@
 #if App
     import Release_App
+    import Synchronization
     import Testing
 
     @Suite
@@ -33,11 +34,42 @@
         @Test
         func `a product that the root package does not declare is named`() throws {
             let rehearsal = try Rehearsal()
-            rehearsal.write("Package.swift", Rehearsal.manifest.replacing(#", .executable(name: "example", targets: ["example"])"#, with: ""))
+            rehearsal.state.withLock { $0.manifests["repository"] = Rehearsal.manifest(of: Array(Rehearsal.products.prefix(1))) }
             #expect(
                 rehearsal.app.acknowledged(repository: rehearsal.world.repository, on: rehearsal.machine).failure
                     == "Example links example, which the root package does not declare"
             )
+        }
+
+        static func said(_ app: Release.App = .proven, _ change: (Rehearsal) -> Void) throws -> Swift.String? {
+            let rehearsal = try Rehearsal(app)
+            change(rehearsal)
+            return app.acknowledged(repository: rehearsal.world.repository, on: rehearsal.machine).failure
+        }
+
+        @Test
+        func `acknowledgements that cannot be gathered say why`() throws {
+            #expect(try Self.said(.listed()) { _ in } == "Listed declares no acknowledgements file")
+            let listed = try Rehearsal(.listed())
+            #expect(throws: Release.App.Failure("Listed declares no acknowledgements file")) {
+                try listed.app.acknowledgements(repository: listed.world.repository, on: listed.machine)
+            }
+            #expect(try Self.said { $0.world.state.withLock { $0.sealed = "Package.resolved" } } == "Package.resolved has no pins")
+            #expect(try Self.said { $0.state.withLock { $0.manifests["repository"] = "{}" } }?.hasPrefix("swift package dump-package failed in /tmp/") == true)
+            let world = World()
+            let said = Release.App.example.acknowledged(repository: world.repository, on: world.machine).failure
+            #expect(said?.hasSuffix("Hosts/Example/Example.xcodeproj/project.xcproj has no target Example") == true)
+        }
+
+        @Test
+        func `pins that cannot be read, or whose address names no folder, give no texts`() throws {
+            let state = #""state":{"revision":"0123456789012345678901234567890123456789","version":"1.0.0"}"#
+            for resolved in ["no pins", #"{"originHash":"x","pins":[{"identity":"thing","kind":"remoteSourceControl","location":"/",\#(state)}],"version":3}"#] {
+                let rehearsal = try Rehearsal()
+                rehearsal.write("Package.resolved", resolved)
+                let notices = try rehearsal.app.acknowledgements(repository: rehearsal.world.repository, on: rehearsal.machine)
+                #expect(notices.entries.isEmpty)
+            }
         }
     }
 #endif

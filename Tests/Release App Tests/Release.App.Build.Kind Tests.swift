@@ -1,5 +1,6 @@
 #if App
     import Release_App
+    import Synchronization
     import Testing
 
     @Suite
@@ -23,6 +24,15 @@
             rehearsal.write(settings, "{}")
             #expect(try Self.build(rehearsal, .feature).number == "20261102")
             #expect(throws: Release.App.Failure("\(settings) states no build to fix")) { try Self.build(rehearsal, .fix) }
+        }
+
+        @Test
+        func `a release without a day, or a fix of features that are not older, is refused`() throws {
+            let rehearsal = try Rehearsal()
+            rehearsal.write("Hosts/Example/Example.xcodeproj/project.xcproj", #"{"CURRENT_PROJECT_VERSION": "20261102"}"#)
+            #expect(throws: Release.App.Failure("a fix must fix features released before today")) { try Self.build(rehearsal, .fix) }
+            rehearsal.world.state.withLock { $0.now = Time.Instant(secondsSinceUnixEpoch: .max) }
+            #expect(throws: Release.App.Failure("today could not be read from the clock")) { try Self.build(rehearsal, .feature) }
         }
     }
 #endif

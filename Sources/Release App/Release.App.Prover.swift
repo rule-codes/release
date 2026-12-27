@@ -12,21 +12,22 @@
 
     extension Release.App.Prover {
         func prove() -> Release.App.Claims.Proof {
-            let text = machine.text(repository / app.claims)
-            let parent: Path::Path
             do throws(Release.App.Failure) {
-                parent = try machine.scratch("claims")
+                return try proof(in: machine.scratch("claims"))
             } catch {
                 return .init(succeeded: false, said: error.description, proven: .zero, failures: [error.description], limits: [])
             }
+        }
+
+        private func proof(in parent: Path::Path) throws(Release.App.Failure) -> Release.App.Claims.Proof {
             defer { machine.remove(parent) }
+            let text = try machine.read(repository / app.claims)
             let stream = parent / ("claims.jsonl" as Path::Path)
             var run = machine.run(["swift", "test", "--event-stream-output-path", stream.string], in: repository)
             var events = machine.text(stream) ?? ""
             for (index, package) in app.proofs.enumerated() {
-                guard let copy = Path::Path(checking: "\(parent.string)/proof-\(index)"),
-                    let proof = Path::Path(checking: "\(parent.string)/proof-\(index).jsonl")
-                else { continue }
+                let copy = try Release.App.path("\(parent.string)/proof-\(index)")
+                let proof = try Release.App.path("\(parent.string)/proof-\(index).jsonl")
                 let checkout = repository / (".build/checkouts" as Path::Path) / package
                 let copied = machine.run(["cp", "-c", "-R", checkout.string, copy.string])
                 let result = copied.succeeded ? machine.run(["swift", "test", "--event-stream-output-path", proof.string], in: copy) : copied
@@ -34,7 +35,6 @@
                 if run.succeeded { run = result }
             }
             do throws(Release.App.Claims.Unreadable) {
-                guard let text else { throw .init("\(app.claims) could not be read") }
                 let claims = try Release.App.Claims(toml: text)
                 guard !events.allSatisfy(\.isWhitespace) else { throw .init("swift test reported no tests: \(run.exit) \(run.error)") }
                 return .init(

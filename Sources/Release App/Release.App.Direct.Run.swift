@@ -158,14 +158,11 @@
 
             machine.log("versioning \(build.version) (\(build.number))")
             let project = repository / app.settings
-            guard let versioned = build.versioned(project: try machine.read(project)) else {
-                throw .init("\(project) has no MARKETING_VERSION or CURRENT_PROJECT_VERSION")
+            let settings = machine.project.settings(app, repository: repository, read: machine.text)
+            guard let versioned = build.versioned(project: try machine.read(project)), let minimum = settings?["MACOSX_DEPLOYMENT_TARGET"] else {
+                throw .init("\(project) has no MARKETING_VERSION, CURRENT_PROJECT_VERSION or MACOSX_DEPLOYMENT_TARGET")
             }
             try machine.write(versioned, to: project)
-            guard let minimum = machine.project.settings(app, repository: repository, read: machine.text)?["MACOSX_DEPLOYMENT_TARGET"] else {
-                throw .init("MACOSX_DEPLOYMENT_TARGET is unset")
-            }
-
             machine.log("testing")
             let proof = Release.App.Prover(app: app, repository: repository, machine: machine).prove()
             guard proof.failures.isEmpty else { throw .init("a public claim is not proven:\n" + proof.failures.joined(separator: "\n")) }
@@ -269,9 +266,12 @@
         func verify(_ bundle: Path::Path) throws(Release.App.Failure) {
             let info = machine.bytes(bundle / ("Contents/Info.plist" as Path::Path)).flatMap { Release.App.Info(bytes: $0.map(\.bitPattern)) }
             var refusals = build.refusals(signing.read(bundle), info: info)
-            for (path, kind) in machine.walk(bundle) where kind == .file {
-                guard let bytes = machine.bytes(path) else { continue }
-                for found in publisher.forbidden(in: bytes) { refusals.append("\(path.lastComponent.map { "\($0)" } ?? path.string) contains \(found)") }
+            for (name, path, kind) in machine.walk(bundle) where kind == .file {
+                guard let bytes = machine.bytes(path) else {
+                    refusals.append("\(name) could not be read")
+                    continue
+                }
+                for found in publisher.forbidden(in: bytes) { refusals.append("\(name) contains \(found)") }
             }
             refusals += self.refusals(command: bundle)
             guard refusals.isEmpty else { throw .init("the exported app must not ship:\n" + refusals.joined(separator: "\n")) }
@@ -294,7 +294,7 @@
                 }
             }
             for folder in searched {
-                for (path, kind) in machine.walk(folder) where kind == .directory && path.string.hasSuffix(".app") {
+                for (_, path, kind) in machine.walk(folder) where kind == .directory && path.string.hasSuffix(".app") {
                     _ = machine.run([lsregister, "-u", path.string])
                 }
             }

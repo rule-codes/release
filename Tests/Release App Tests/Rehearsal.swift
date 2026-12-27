@@ -20,7 +20,10 @@
             var symbol = "pass"
             var live = true
             var shipped = "app"
-            var updated = true
+            var upload: Swift.String?
+            var cask: Swift.String? = "cask"
+            var changes: [Swift.String: [(path: Swift.String, text: Swift.String?)]] = [:]
+            var manifests: [Swift.String: Swift.String] = [:]
         }
 
         static let settings = [
@@ -62,7 +65,7 @@
                     : #"{"MARKETING_VERSION": "0.9", "CURRENT_PROJECT_VERSION": "20261001"}"#
             )
             write("claims.toml", Self.claims)
-            write("Package.swift", Self.manifest)
+            write("Package.swift", "platforms: [.macOS(.v15)]")
             write(
                 "Package.resolved",
                 #"""
@@ -73,15 +76,11 @@
                 ],"version":3}
                 """#
             )
-            for (name, module) in [("thing", "Thing"), ("own", "Own"), ("open", "Open")] {
-                write(
-                    ".build/checkouts/\(name)/Package.swift",
-                    """
-                    // swift-tools-version: 6.0
-                    import PackageDescription
-                    let package = Package(name: "\(name)", products: [.library(name: "\(module)", targets: ["\(module)"])], targets: [.target(name: "\(module)")])
-                    """
-                )
+            self.state.withLock { state in
+                state.manifests["repository"] = state.manifests["repository"] ?? Self.manifest(of: Self.products)
+                for (name, module) in [("thing", "Thing"), ("own", "Own"), ("open", "Open")] {
+                    state.manifests[name] = Self.manifest(of: module)
+                }
             }
             write(".build/checkouts/thing/LICENSE.txt", "Permission is hereby granted, free of charge, to everyone.\r\n")
             write(".build/checkouts/thing/NOTICE", "The notice of thing.\n")
@@ -96,27 +95,32 @@
 
             """
 
-        static let manifest = """
-            // swift-tools-version: 6.0
-            import PackageDescription
-            let package = Package(
-                name: "example-app",
-                platforms: [.macOS(.v15)],
-                products: [.library(name: "Example Core", targets: ["Example Core"]), .executable(name: "example", targets: ["example"])],
-                dependencies: [
-                    .package(url: "https://example.com/thing.git", from: "1.0.0"),
-                    .package(url: "https://example.com/own", from: "1.0.0"),
-                    .package(url: "https://example.com/open", from: "1.0.0"),
-                ],
-                targets: [
-                    .target(
-                        name: "Example Core",
-                        dependencies: [.product(name: "Thing", package: "thing"), .product(name: "Own", package: "own"), .product(name: "Open", package: "open")]
-                    ),
-                    .executableTarget(name: "example", dependencies: ["Example Core"]),
-                ]
-            )
+        static let products = [("Example Core", #""library":["automatic"]"#), ("example", #""executable":null"#)]
+
+        static func manifest(of module: Swift.String) -> Swift.String {
             """
+            {"name":"\(module)","toolsVersion":{"_version":"6.0.0"},"dependencies":[],
+            "products":[{"name":"\(module)","settings":[],"targets":["\(module)"],"type":{"library":["automatic"]}}],
+            "targets":[{"name":"\(module)","dependencies":[],"exclude":[],"packageAccess":true,"resources":[],"settings":[],"type":"regular"}]}
+            """
+        }
+
+        static func manifest(of products: [(name: Swift.String, type: Swift.String)]) -> Swift.String {
+            let listed = products.map { #"{"name":"\#($0.name)","settings":[],"targets":["\#($0.name)"],"type":{\#($0.type)}}"# }.joined(separator: ",")
+            let dependencies = ["thing.git", "own", "open"].map { name in
+                #"""
+                {"sourceControl":[{"identity":"\#(name.prefix { $0 != "." })","location":{"remote":[{"urlString":"https://example.com/\#(name)"}]},
+                "productFilter":null,"requirement":{"range":[{"lowerBound":"1.0.0","upperBound":"2.0.0"}]},"traits":[{"name":"default"}]}]}
+                """#
+            }
+            let linked = [("Thing", "thing"), ("Own", "own"), ("Open", "open")].map { #"{"product":["\#($0)","\#($1)",null,null]}"# }
+            return #"""
+                {"name":"example-app","toolsVersion":{"_version":"6.0.0"},"dependencies":[\#(dependencies.joined(separator: ","))],
+                "products":[\#(listed)],"targets":[
+                {"name":"Example Core","dependencies":[\#(linked.joined(separator: ","))],"exclude":[],"packageAccess":true,"resources":[],"settings":[],"type":"regular"},
+                {"name":"example","dependencies":[{"byName":["Example Core",null]}],"exclude":[],"packageAccess":true,"resources":[],"settings":[],"type":"executable"}]}
+                """#
+        }
 
         static func info(_ strings: [Swift.String: Swift.String], flags: Bool = false) -> Swift.String {
             let entries = strings.sorted { $0.key < $1.key }.map { "<key>\($0.key)</key><string>\($0.value)</string>" }.joined()
@@ -142,8 +146,13 @@
             _ = Process.Program(running: .spawn, path: ["/usr/bin", "/bin"]).run(arguments)
         }
 
-        private func act(_ arguments: [Swift.String]) -> Swift.String? {
+        private func act(_ arguments: [Swift.String], in directory: Path::Path?) -> Swift.String? {
             let last = arguments.last ?? ""
+            let line = arguments.joined(separator: " ")
+            for change in state.withLock({ state in state.changes.filter { line.hasPrefix($0.key) }.flatMap(\.value) }) {
+                let place = path("\(world.root)/\(change.path)")
+                if let text = change.text { world.write(text, place) } else { shell(["rm", "-rf", place.string]) }
+            }
             switch arguments.first {
             case "mkdir": shell(arguments)
             case "ditto" where arguments.contains("-c"): world.write("zip", path(last))
@@ -159,6 +168,10 @@
                 let symbol = state.withLock { $0.symbol }
                 let events = symbol.isEmpty ? "" : `Release.App.Claims Tests`.events([("Report Tests", "names it", symbol)])
                 world.write(last.contains("proof-") ? "" : events, path(last))
+
+            case "package" where last == "dump-package":
+                let folder = directory?.string.split(separator: "/").last.map(Swift.String.init) ?? ""
+                return state.withLock { $0.manifests[folder] }
 
             case "curl":
                 let live = state.withLock { state in
@@ -178,12 +191,12 @@
                 running: Process.Running { input throws(Process.Error) in
                     let arguments = Array(input.configuration.arguments.dropFirst())
                     let output = try answered(input.configuration)
-                    guard let text = self.act(arguments) else { return output }
+                    guard let text = self.act(arguments, in: input.configuration.directory) else { return output }
                     return Process.Output(status: output.status, stdout: Array(text.utf8), stderr: [])
                 },
                 path: ["/usr/bin"],
-                reading: .system,
-                writing: .system,
+                reading: world.reading,
+                writing: world.writing,
                 project: .init(settings: { _ in self.state.withLock { $0.settings } }, products: { _ in ["Example Core"] }),
                 screen: .unlocked,
                 home: world.root / ("home" as Path::Path),
@@ -265,7 +278,7 @@
                     feed: feed,
                     cask: .init(
                         ready: { _ in nil },
-                        render: { input in "\(input.entry.build.version) \(input.entry.requirements.minimum)" },
+                        render: { input in self.state.withLock { $0.cask }.map { _ in "\(input.entry.build.version) \(input.entry.requirements.minimum)" } },
                         publish: { input in self.world.state.withLock { $0.published.append(input.cask) } }
                     )
                 )
@@ -281,7 +294,7 @@
                     machine: machine,
                     signing: signing,
                     archive: archive(build),
-                    upload: .init(ready: { _ in nil }, send: { input in self.state.withLock { $0.uploaded.append(input.platform) } })
+                    upload: .init(ready: { _ in self.state.withLock { $0.upload } }, send: { input in self.state.withLock { $0.uploaded.append(input.platform) } })
                 )
             )
         }
