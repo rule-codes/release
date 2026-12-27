@@ -71,6 +71,27 @@
 
         var clean: Swift.String { "\(site) is clean" }
 
+        var shared: Swift.Bool { site == repository }
+
+        var beside: [Swift.String] { ["--", "."] + (direct.site.paths + ["Package.resolved" as Path::Path]).map { ":(exclude)\($0)" } }
+
+        func unrelated() -> Release.App.Gate {
+            let status = machine.run(["git", "status", "--porcelain"] + beside, in: repository)
+            return .init(
+                name: "only the site's files are uncommitted",
+                failure: status.succeeded && status.output.isEmpty ? nil : "uncommitted changes outside the site's files"
+            )
+        }
+
+        func tagged() throws(Release.App.Failure) -> Swift.Bool {
+            guard shared else {
+                let tags = try machine.execute(["git", "tag", "--points-at", "HEAD"], in: repository)
+                return tags.split(separator: "\n").contains(Substring(build.tag))
+            }
+            return machine.succeeds(["git", "merge-base", "--is-ancestor", "refs/tags/\(build.tag)", "HEAD"], in: repository)
+                && machine.succeeds(["git", "diff", "--quiet", "refs/tags/\(build.tag)", "HEAD"] + beside, in: repository)
+        }
+
         func kept() throws(Release.App.Failure) -> Path::Path {
             try Release.App.path("\(machine.home.string)/Library/Developer/Xcode/Archives/\(build.day)/\(app.name) \(build.version).xcarchive")
         }
@@ -132,7 +153,7 @@
             gates += publisher.ready()
             gates.append(.init(name: clean, failure: machine.clean(site) ? nil : "\(site) is missing or dirty"))
             gates.append(.init(name: "the tap is clean", failure: cask.ready()))
-            gates.append(.init(name: "acknowledgements are current", failure: app.acknowledged(repository: repository, on: machine).failure))
+            gates.append(.init(name: "acknowledgements are current", failure: app.acknowledged(repository: repository, on: machine, command: publisher.acknowledge).failure))
             switch stage {
             case .preparing:
                 let released = machine.text(appcast)?.contains("<item>") ?? false
@@ -142,6 +163,7 @@
                 )
 
             case .publishing:
+                if shared { gates.append(unrelated()) }
                 gates += publisher.sale()
             }
             return gates
@@ -202,7 +224,7 @@
             guard let notices = app.acknowledged(repository: repository, on: machine).notices else {
                 throw .init("the acknowledgements could not be gathered")
             }
-            try machine.write(notices.page, to: site / direct.site.notices)
+            try machine.write(publisher.notices(notices), to: site / direct.site.notices)
             try machine.write(requirements.json + "\n", to: site / direct.site.requirements)
             try machine.write(try machine.read(repository / app.claims), to: site / direct.site.claims)
             let update = direct.site.download(app.name, build.version) + direct.site.updates
@@ -333,7 +355,9 @@
 
     extension Release.App.Direct.Run {
         public func publish() throws(Release.App.Failure) {
-            let gates = gates(for: .publishing).filter { !["main is pushed", clean].contains($0.name) }
+            var later = ["main is pushed", clean]
+            if shared { later.append("nothing uncommitted") }
+            let gates = gates(for: .publishing).filter { !later.contains($0.name) }
             if let refusal = Release.App.Gate.refusal(gates) { throw refusal }
             try ship()
         }
@@ -341,22 +365,21 @@
         public func ship() throws(Release.App.Failure) {
             let prepared = try file("\(app.identifier).rb", in: out)
             guard let text = machine.text(prepared) else { throw .init("nothing prepared; prepare first") }
-            let tags = try machine.execute(["git", "tag", "--points-at", "HEAD"], in: repository)
-            guard tags.split(separator: "\n").contains(Substring(build.tag)) else {
-                throw .init("HEAD is not the prepared \(build.tag); prepare first")
-            }
+            guard try tagged() else { throw .init("HEAD is not the prepared \(build.tag); prepare first") }
             try buildSite()
 
             machine.log("pushing \(build.tag)")
             try machine.execute(["git", "push", "-q", "origin", "main", build.tag], in: repository)
 
             machine.log("publishing \(site)")
-            let product = site / direct.site.product
-            try machine.write(publisher.product(try machine.read(product), build), to: product)
+            if let page = direct.site.product {
+                let product = site / page
+                try machine.write(publisher.product(try machine.read(product), build), to: product)
+            }
             for page in direct.site.pages {
                 try machine.write(publisher.page(try machine.read(site / page)), to: site / page)
             }
-            for path in [direct.site.downloads] + direct.site.pages + [direct.site.product, direct.site.requirements, direct.site.claims, direct.site.notices] {
+            for path in direct.site.paths {
                 try machine.execute(["git", "add", path.string], in: site)
             }
             try machine.commit("\(app.name) \(build.version)", in: site)

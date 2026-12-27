@@ -18,6 +18,8 @@
             public let helper: Path::Path
 
             public let acknowledgements: Path::Path
+
+            public let sbom: Path::Path
         }
     }
 
@@ -41,7 +43,8 @@
                 notary: identifier,
                 command: identifier,
                 helper: try Release.App.path("Contents/Helpers/\(identifier)"),
-                acknowledgements: try Release.App.path("\(prefix)Hosts/\(name)/\(name)/Acknowledgements.txt")
+                acknowledgements: try Release.App.path("\(prefix)Hosts/\(name)/\(name)/Acknowledgements.txt"),
+                sbom: try Release.App.path("\(prefix)Hosts/\(name)/sbom.cdx.json")
             )
         }
     }

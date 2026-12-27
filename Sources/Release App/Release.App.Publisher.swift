@@ -20,6 +20,9 @@
             public let product: @Sendable (_ page: Swift.String, _ build: Build) -> Swift.String
 
             @Default({ (page: Swift.String) -> Swift.String in page }) public let page: @Sendable (_ page: Swift.String) -> Swift.String
+
+            @Default({ (notices: Licensing.Acknowledgements) -> Swift.String in notices.page })
+            public let notices: @Sendable (_ notices: Licensing.Acknowledgements) -> Swift.String
         }
     }
 

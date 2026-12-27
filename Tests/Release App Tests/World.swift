@@ -114,13 +114,13 @@
             )
         }
 
-        func run(of app: Release.App = .example, notes: Swift.String? = nil) -> Release.App.Direct.Run {
+        func run(of app: Release.App = .example, site: Path::Path? = nil, notes: Swift.String? = nil) -> Release.App.Direct.Run {
             guard let build = Release.App.Build.of(app) else { fatalError("no build") }
             let run = Release.App.Direct.Run(
                 build: build,
                 repository: repository,
                 tap: "example/tap",
-                publisher: .init(site: site, forbidden: [], build: ["make"], deploy: ["deploy"], acknowledge: "acknowledge", product: { page, _ in page }),
+                publisher: .init(site: site ?? self.site, forbidden: [], build: ["make"], deploy: ["deploy"], acknowledge: "acknowledge", product: { page, _ in page }),
                 notes: notes,
                 machine: machine,
                 signing: .init(identities: { _ in [] }, sign: { _ in }, read: { _ in nil }, assess: { _ in }),

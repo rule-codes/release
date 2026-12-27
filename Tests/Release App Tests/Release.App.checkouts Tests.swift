@@ -15,6 +15,19 @@
         }
 
         @Test
+        func `the acknowledgements and the bill of materials are written where the app keeps them`() throws {
+            let rehearsal = try Rehearsal()
+            let notices = try rehearsal.app.acknowledgements(repository: rehearsal.world.repository, on: rehearsal.machine)
+            try rehearsal.app.write(notices, repository: rehearsal.world.repository, on: rehearsal.machine)
+            let repository = rehearsal.world.repository
+            #expect(rehearsal.text(repository / ("Hosts/Example/Example/Acknowledgements.txt" as Path::Path)) == notices.text)
+            let bom = try #require(rehearsal.text(repository / ("Hosts/Example/sbom.cdx.json" as Path::Path)))
+            #expect(bom.contains("CycloneDX"))
+            #expect(notices.entries.last?.purl != nil)
+            #expect(rehearsal.app.acknowledged(repository: repository, on: rehearsal.machine).failure == nil)
+        }
+
+        @Test
         func `every usual name of a licence file is read, and no other file`() throws {
             let rehearsal = try Rehearsal()
             for name in ["COPYING", "Licence.md", "license", "licenses.txt", "NOTICES", "unlicense"] {

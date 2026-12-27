@@ -64,6 +64,45 @@
             #expect(copies.contains { $0.hasSuffix("public/example/Example-latest.zip") })
         }
 
+        static let unrelated = "only the site's files are uncommitted"
+
+        @Test
+        func `an app that holds its own site lets only the site's files be uncommitted when publishing`() {
+            let dirty = World { $0.answers["git status --porcelain -- ."] = " M Sources/App.swift\n" }
+            let own = dirty.run(site: dirty.repository)
+            #expect(Self.gate(own, Self.unrelated, .publishing) == "uncommitted changes outside the site's files")
+            #expect(Self.gate(own, Self.unrelated, .preparing) == nil)
+            #expect(!dirty.run().gates(for: .publishing).contains { $0.name == Self.unrelated })
+            #expect(dirty.commands.contains { $0.last == ":(exclude)Package.resolved" && $0.contains(":(exclude)public/example") })
+        }
+
+        @Test
+        func `a tag that a later commit changed outside the site's files is not the prepared release`() {
+            let world = World { $0.failing.insert("git diff --quiet refs/tags/v1.0 HEAD") }
+            world.write("cask", world.repository / (".build/app-release/example.rb" as Path::Path))
+            #expect(throws: Release.App.Failure("HEAD is not the prepared v1.0; prepare first")) {
+                try world.run(site: world.repository).ship()
+            }
+            #expect(!world.commands.contains { $0.contains("push") })
+        }
+
+        @Test
+        func `a site's paths name each file once, the notices and product page among them`() {
+            let site = Release.App.Direct.example.site
+            #expect(site.paths.map(\.string).contains("Sources/Example.md"))
+            #expect(site.paths.map(\.string).contains("Sources/example/acknowledgements.md"))
+            #expect(Swift.Set(site.paths).count == site.paths.count)
+            let bare = Release.App.Direct.Site(
+                url: site.url,
+                downloads: site.downloads,
+                pages: [site.notices],
+                requirements: site.requirements,
+                claims: site.claims,
+                notices: site.notices
+            )
+            #expect(bare.paths == [site.downloads, site.notices, site.requirements, site.claims])
+        }
+
         @Test
         func `publishing an unprepared release pushes nothing`() {
             let world = World()

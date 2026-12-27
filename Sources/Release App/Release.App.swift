@@ -123,3 +123,16 @@
         }
     }
 #endif
+
+#if App
+    import Kernel_File
+    extension Release.App {
+        public func checks(repository: Path::Path, on machine: Machine) -> [Check] {
+            Check.all(self, Direct.Run.facts(self, repository: repository, on: machine))
+        }
+
+        public func proof(repository: Path::Path, on machine: Machine) -> Claims.Proof {
+            Prover(app: self, repository: repository, machine: machine).prove()
+        }
+    }
+#endif

@@ -70,6 +70,8 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/iso-8601-1", branch: "main"),
         .package(url: "https://github.com/rule-codes/time", branch: "main"),
         .package(url: "https://github.com/rule-codes/ietf-rfc-4648", branch: "main"),
+        .package(url: "https://github.com/rule-codes/ecma-424", branch: "main"),
+        .package(url: "https://github.com/rule-codes/ecma-427", branch: "main"),
     ],
     targets: [
         .target(
@@ -148,6 +150,8 @@ let package = Package(
                 .target(name: "Release"),
                 .product(name: "Cardinal", package: "cardinal", condition: .when(traits: ["App"])),
                 .product(name: "NIST FIPS 180", package: "nist-fips-180", condition: .when(traits: ["App"])),
+                .product(name: "ECMA 424", package: "ecma-424", condition: .when(traits: ["App"])),
+                .product(name: "ECMA 427", package: "ecma-427", condition: .when(traits: ["App"])),
                 .product(name: "File System", package: "file-system", condition: .when(traits: ["App"])),
                 .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["App"])),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986", condition: .when(traits: ["App"])),

@@ -16,6 +16,10 @@
         }
     }
 
+    extension Release.App.Rule: CustomStringConvertible {
+        public var description: Swift.String { rawValue }
+    }
+
     extension Release.App.Rule {
         public static func applying(to distribution: Release.App.Distribution) -> [Self] {
             switch distribution {

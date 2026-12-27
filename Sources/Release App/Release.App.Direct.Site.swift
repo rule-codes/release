@@ -7,7 +7,7 @@
 
             public let downloads: Path::Path
 
-            public let product: Path::Path
+            @Default(nil) public let product: Path::Path?
 
             public let pages: [Path::Path]
 
@@ -29,6 +29,14 @@
         public var feed: Swift.String { "\(url)/appcast.xml" }
 
         public var live: Swift.String { "\(url)/appcast.xml\(probe)" }
+
+        public var paths: [Path::Path] {
+            var paths: [Path::Path] = []
+            for path in [downloads] + pages + [product].compactMap({ $0 }) + [requirements, claims, notices] where !paths.contains(path) {
+                paths.append(path)
+            }
+            return paths
+        }
 
         public func download(_ name: Swift.String, _ version: Version.Tools) -> Swift.String {
             "\(url)/\(name)-\(version).zip"
