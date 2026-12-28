@@ -566,6 +566,24 @@
             let cause = #expect(throws: Release.Server.Cause.self) { try Release.Server.Command.write("text", path) }
             #expect(cause?.text.hasPrefix("\(path) was not written: ") == true)
         }
+
+        static func shown(_ ended: ExitTest.Result?) throws -> Swift.String { Swift.String(decoding: try #require(ended).standardOutputContent, as: UTF8.self) }
+
+        @Test
+        func `words that are no order are answered with the help, or with what is wrong with them`() async throws {
+            let help = await #expect(processExitsWith: .exitCode(0), observing: [\.standardOutputContent]) {
+                Release.Server.Command.end(Release.Server.Command.refused(["--help"]), nil, .init(file: nil))
+            }
+            #expect(try Self.shown(help).contains(Release.Server.Command.help))
+            let option = await #expect(processExitsWith: .exitCode(64), observing: [\.standardOutputContent]) {
+                Release.Server.Command.end(Release.Server.Command.refused(["--force"]), nil, .init(file: nil))
+            }
+            #expect(try Self.shown(option).contains("--force"))
+            let nothing = await #expect(processExitsWith: .exitCode(64), observing: [\.standardOutputContent]) {
+                Release.Server.Command.end(Release.Server.Command.refused(["--"]), nil, .init(file: nil))
+            }
+            #expect(try Self.shown(nothing).contains("error: -- names no order of a release\n"))
+        }
     }
 
     extension Swift.String {

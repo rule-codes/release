@@ -44,5 +44,15 @@
             #expect(try tools.text("product-100.dump.part") == nil)
             #expect(try tools.text("product-101.dump.part") != nil)
         }
+
+        @Test
+        func `older backups that cannot be removed are said`() async throws {
+            let ended = await #expect(processExitsWith: .exitCode(0), observing: [\.standardOutputContent]) {
+                Release.Server.Vault.Shelf(folder: "/no/such/folder", product: "product").prune(keeping: 7, at: .init(secondsSinceUnixEpoch: 7))
+                Release.Server.Command.end(0, nil, .init(file: nil))
+            }
+            let shown = Swift.String(decoding: try #require(ended).standardOutputContent, as: UTF8.self)
+            #expect(shown.contains("the older backups in /no/such/folder were not removed: /no/such/folder/made was not written: "))
+        }
     }
 #endif

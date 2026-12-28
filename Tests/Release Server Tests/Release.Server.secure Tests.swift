@@ -190,5 +190,70 @@
             }
             #expect(throws: Release.Server.Cause("this machine keeps no backups")) { try Release.Server.Vault.none.newest() }
         }
+
+        static let ended = Release.Server.Failure.replaced("a rollback or a founder release that was started after it")
+
+        @Test
+        func `a release that was ended makes no backup, and one ended during the proof pushes nothing`() async throws {
+            for step in ["image", "proof"] {
+                let world = World {
+                    $0.ending = step
+                    $0.migrations = Self.both
+                }
+                #expect(try await Self.refusal(world, migrating: [Self.second]) == Self.ended)
+                #expect(world.read(\.events).last == step)
+            }
+        }
+
+        @Test
+        func `the backup and the migrations its restore ran are named in the log`() async throws {
+            let world = World { $0.migrations = Self.both }
+            _ = try await Self.server.restore(world.machine)
+            let proved = "the restore of /backup/product-0.dump is proved; migrations that \(World.short("c1")) runs on it: "
+            #expect(world.read(\.log).last == proved + "app.migrations: Version 2")
+            let none = World { $0.migrations = [[Self.first.name], [Self.first.name]] }
+            _ = try await Self.server.restore(none.machine)
+            #expect(none.read(\.log).last == proved + "none")
+            _ = try Self.server.backup(none.machine)
+            #expect(none.read(\.log).last == "backup /backup/product-0.dump")
+        }
+
+        @Test
+        func `the order restore waits for an older release, and says what it changed in the clone`() async throws {
+            let world = World {
+                $0.others = [.init(number: 1, process: .init(4242))]
+                $0.leaves = true
+                $0.discarded = ["Package.swift"]
+                $0.healthy = []
+                $0.migrations = Self.both
+            }
+            _ = try await Self.server.restore(world.machine)
+            #expect(world.read(\.pauses) == [Release.Server.Waits.turn])
+            #expect(world.read(\.log).contains("discarded a local change in the clone: Package.swift"))
+        }
+
+        @Test
+        func `the order restore ends at the step that fails, before it touches a copy`() async throws {
+            let server = try Self.server
+            func failure(_ commit: Git.Object.ID? = nil, _ change: (inout World.State) -> Void) async -> (failure: Release.Server.Failure?, last: String?) {
+                let world = World(change)
+                let failure = await #expect(throws: Release.Server.Failure.self) { try await server.restore(world.machine, commit) }
+                return (failure, world.read(\.events).last)
+            }
+            #expect(await failure { $0.failing = ["prepare": "no network"] } == (.unfetched("no network"), "prepare"))
+            #expect(await failure { $0.failing = ["newest": "the list is unreadable"] } == (.unrestored("the list is unreadable"), "image"))
+            #expect(await failure { $0.ending = "image" } == (Self.ended, "image"))
+            let unknown = await failure(World.id("a7")) { _ in }
+            guard case .unreleasable = unknown.failure else {
+                Issue.record("a commit that main does not hold was taken")
+                return
+            }
+            #expect(unknown.last == "prepare")
+            let stopped = await failure {
+                $0.ending = "restore"
+                $0.failing = ["restore": "cut short"]
+            }
+            #expect(stopped == (Self.ended, "restore"))
+        }
     }
 #endif

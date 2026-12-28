@@ -323,7 +323,10 @@
                         try self.attempt("dump \(input.schemas.map(\.name).joined(separator: ","))")
                         return World.backup
                     },
-                    newest: { _ in self.read(\.newest) },
+                    newest: { _ throws(Release.Server.Cause) in
+                        if let cause = self.read({ $0.failing["newest"] }) { throw .init(cause) }
+                        return self.read(\.newest)
+                    },
                     restore: { _ throws(Release.Server.Cause) in
                         try self.attempt("restore")
                         return .init(name: .init("scratch"), address: World.uri("postgres://swift@host.docker.internal:5432/scratch"))
@@ -759,6 +762,7 @@
 
         @Test(arguments: [
             "/clone/.build/checkouts/json/Sources/A.swift:1:1: error: no such module 'WHATWG_Mimesniff'",
+            "[3 / 4] /clone/.build/checkouts/census/\n/clone/.build/checkouts/json/Sources/A.swift:1:1: error: no such module 'WHATWG_Mimesniff'",
             "error: 'x': product 'JSON Path' required by package 'x' target 'X' not found in package 'json'.",
         ])
         func `a package that is not the server's own and breaks the build is named with the order that moves it`(_ said: String) async throws {
