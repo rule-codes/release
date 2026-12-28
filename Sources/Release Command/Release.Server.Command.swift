@@ -218,12 +218,21 @@
                 vault: vault,
                 secret: Release.Server.Publisher.keychain,
                 now: now,
-                pause: { duration in
-                    do { try await clock.sleep(for: duration) } catch {}
-                },
+                pause: { await wait($0) },
                 log: { log($0) },
                 elapsed: { began.duration(to: clock.now) }
             )
+        }
+
+        static let day: Swift.Duration = .seconds(86_400)
+
+        static func wait(_ duration: Swift.Duration) async {
+            var left = duration
+            while left > .zero {
+                let part = min(left, day)
+                do { try await _Concurrency.ContinuousClock().sleep(for: part) } catch { return }
+                left -= part
+            }
         }
 
         static func write(_ text: Swift.String, _ path: Path::Path, _ writing: File.System.Writing = .system) throws(Release.Server.Cause) {

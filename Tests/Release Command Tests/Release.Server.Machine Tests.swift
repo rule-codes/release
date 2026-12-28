@@ -86,12 +86,19 @@
             #expect(command == Release.Server.Command())
         }
 
-        @Test
-        func `a pause ends at once when its release is cancelled`() async throws {
+        @Test(arguments: [Swift.Duration.seconds(3600), .seconds(Int64.max), .init(attoseconds: .max)])
+        func `a pause of any length ends at once when its release is cancelled`(_ duration: Swift.Duration) async throws {
             let machine = try machine()
-            let pause = Task { await machine.pause(.seconds(3600)) }
+            let pause = Task { await machine.pause(duration) }
             pause.cancel()
             await pause.value
+            #expect(machine.elapsed() < .seconds(3600))
+        }
+
+        @Test
+        func `a pause of less than nothing is none`() async throws {
+            let machine = try machine()
+            await machine.pause(.init(attoseconds: .min))
             #expect(machine.elapsed() < .seconds(3600))
         }
     }

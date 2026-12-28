@@ -201,8 +201,8 @@
             for error in (named.isEmpty ? errors : named).prefix(40) {
                 shown.append(error.element)
                 guard error.element.contains(" recorded an issue ") else { continue }
-                for line in lines.drop(while: { $0.offset <= error.offset }).prefix(Self.details.each) {
-                    guard taken.count < Self.details.all, Self.detail(line.element) else { break }
+                for line in lines.drop(while: { $0.offset <= error.offset }).prefix(Self.each) {
+                    guard taken.count < Self.all, Self.detail(line.element) else { break }
                     taken.insert(line.offset)
                     shown.append(line.element)
                 }
@@ -216,7 +216,9 @@
 
         static let echoes = ["error: Build failed", "error: fatalError"]
 
-        static let details = (each: 12, all: 40)
+        static let each = 12
+
+        static let all = 40
 
         static func detail(_ line: Swift.String) -> Swift.Bool {
             line.hasPrefix("↳") || line.hasPrefix("±") || line.hasPrefix("  ")
