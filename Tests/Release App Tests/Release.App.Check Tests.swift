@@ -199,5 +199,14 @@
             #expect(Release.App.Project.version("0") == [0, 0])
             #expect(Release.App.Project.version("") == [])
         }
+
+        @Test
+        func `the checks of an app are those of its project as it stands`() throws {
+            let rehearsal = try Rehearsal()
+            func failed() -> [Release.App.Rule] { rehearsal.app.checks(repository: rehearsal.world.repository, on: rehearsal.machine).filter { $0.failure != nil }.map(\.rule) }
+            #expect(failed().isEmpty)
+            rehearsal.write("Example.xcworkspace/xcshareddata/swiftpm/Package.resolved", "{}")
+            #expect(failed() == [.workspaceResolved])
+        }
     }
 #endif

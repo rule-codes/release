@@ -136,6 +136,7 @@
             let added = try #require(commands.firstIndex(of: "git add --force Package.resolved"))
             let commit = try #require(commands.firstIndex { $0.hasPrefix("git commit -qam") })
             #expect(update < added)
+            #expect(logged.contains("pinning every dependency to its latest"))
             #expect(added < commit)
         }
 
@@ -281,9 +282,10 @@
             }
         }
 
-        func direct(notes: Swift.String? = "<p>Fixed</p>", forbidden: [Swift.String] = []) throws -> Release.App.Direct.Run {
-            world.write("the product", world.site / ("Sources/Example.md" as Path::Path))
-            world.write("the index", world.site / ("Sources/index.md" as Path::Path))
+        func direct(notes: Swift.String? = "<p>Fixed</p>", forbidden: [Swift.String] = [], site: Path::Path? = nil) throws -> Release.App.Direct.Run {
+            let site = site ?? world.site
+            world.write("the product", site / ("Sources/Example.md" as Path::Path))
+            world.write("the index", site / ("Sources/index.md" as Path::Path))
             let build = try build
             let notices = try app.acknowledgements(repository: world.repository, on: machine)
             write("Hosts/Example/Example/Acknowledgements.txt", notices.text)
@@ -293,7 +295,7 @@
                     repository: world.repository,
                     tap: "example/tap",
                     publisher: .init(
-                        site: world.site,
+                        site: site,
                         forbidden: forbidden,
                         build: ["make"],
                         deploy: ["deploy"],

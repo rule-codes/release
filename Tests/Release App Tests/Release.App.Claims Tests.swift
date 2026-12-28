@@ -172,5 +172,17 @@
             #expect(claims.failures(events: events("A/x()", "B/x()")) == ["c: /x(): more than one test has this name"])
             #expect(claims.failures(events: events("A/x()", "A/x()")).isEmpty)
         }
+
+        @Test
+        func `the proof of an app counts the claims its tests prove`() throws {
+            let proven = try Rehearsal()
+            let proof = proven.app.proof(repository: proven.world.repository, on: proven.machine)
+            #expect(proof.succeeded)
+            #expect(proof.proven == 1)
+            #expect(proof.failures.isEmpty)
+            #expect(proof.limits == ["names-it: only on a Mac"])
+            let failing = try Rehearsal { $0.symbol = "fail" }
+            #expect(failing.app.proof(repository: failing.world.repository, on: failing.machine).failures == ["names-it: Report Tests/names it: did not pass"])
+        }
     }
 #endif

@@ -225,5 +225,21 @@
             try await run.prepare()
             try rehearsal.expectPinned()
         }
+
+        @Test
+        func `an app that holds its own site is published from it, with the site's files still uncommitted`() throws {
+            let rehearsal = try Rehearsal(world: {
+                $0.answers["git status --porcelain"] = " M Sources/Example.md\n"
+                $0.answers["git status --porcelain -- ."] = ""
+            })
+            let world = rehearsal.world
+            let run = try rehearsal.direct(site: world.repository)
+            rehearsal.write(".build/app-release/example.rb", "cask")
+            rehearsal.write("\(rehearsal.app.settings)", #"{"MARKETING_VERSION": "1.0", "CURRENT_PROJECT_VERSION": "20261102"}"#)
+            #expect(Self.gate(run, Self.unrelated, .publishing) == nil)
+            try run.publish()
+            #expect(rehearsal.commands.contains("git push -q origin main v1.0"))
+            #expect(world.state.withLock { $0.published } == ["cask"])
+        }
     }
 #endif

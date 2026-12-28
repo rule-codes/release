@@ -102,5 +102,30 @@
             _ = try rehearsal.app.acknowledgements(repository: rehearsal.world.repository, on: rehearsal.machine)
             #expect(rehearsal.commands.first == "swift package resolve")
         }
+
+        @Test
+        func `a package pinned to a branch is named in the bill of materials by its commit`() throws {
+            let rehearsal = try Rehearsal()
+            let commit = "0123456789012345678901234567890123456789"
+            rehearsal.write("Package.resolved", Rehearsal.pins.replacing(#""version":"1.0.0""#, with: #""branch":"main""#))
+            let notices = try rehearsal.app.acknowledgements(repository: rehearsal.world.repository, on: rehearsal.machine)
+            #expect(notices.entries.count == 2)
+            for entry in notices.entries { #expect(entry.purl.map { "\($0)" }?.contains("@\(commit)") == true) }
+        }
+
+        @Test
+        func `an app of the store keeps no acknowledgements, and packages named twice make no bill of materials`() throws {
+            let rehearsal = try Rehearsal()
+            let notices = try rehearsal.app.acknowledgements(repository: rehearsal.world.repository, on: rehearsal.machine)
+            #expect(throws: Release.App.Failure("Listed declares no acknowledgements file")) {
+                try Release.App.listed().write(notices, repository: rehearsal.world.repository, on: rehearsal.machine)
+            }
+            let twice = Licensing.Acknowledgements(name: "Example", entries: notices.entries + notices.entries)
+            let failure = #expect(throws: Release.App.Failure.self) {
+                try rehearsal.app.write(twice, repository: rehearsal.world.repository, on: rehearsal.machine)
+            }
+            #expect(failure?.description.hasPrefix("the bill of materials of Example could not be written: ") == true)
+            #expect(rehearsal.text(rehearsal.world.repository / ("Hosts/Example/sbom.cdx.json" as Path::Path)) == nil)
+        }
     }
 #endif
