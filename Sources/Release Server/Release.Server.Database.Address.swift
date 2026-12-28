@@ -34,9 +34,11 @@
 
         package func withheld(from text: Swift.String) -> Swift.String {
             let parts = ["PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"].compactMap { settings[$0] }.filter { !$0.isEmpty }
-            return text.split(separator: "\n")
-                .map { line in parts.contains { line.contains($0) } ? "(a line that names the database's address is not shown)" : Swift.String(line) }
-                .joined(separator: "\n")
+            let lines = text.split(separator: "\n").map { Swift.String($0) }
+            return parts.reduce(lines) { lines, part in
+                lines.map { $0.contains(part) ? "(a line that names the database's address is not shown)" : $0 }
+            }
+            .joined(separator: "\n")
         }
     }
 
