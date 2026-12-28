@@ -201,7 +201,7 @@
             for error in (named.isEmpty ? errors : named).prefix(40) {
                 shown.append(error.element)
                 guard error.element.contains(" recorded an issue ") else { continue }
-                for line in lines.drop(while: { $0.offset <= error.offset }).prefix(Self.each) {
+                for line in lines.drop(while: { $0.offset <= error.offset }).prefix(12) {
                     guard taken.count < Self.all, Self.detail(line.element) else { break }
                     taken.insert(line.offset)
                     shown.append(line.element)
@@ -215,8 +215,6 @@
         }
 
         static let echoes = ["error: Build failed", "error: fatalError"]
-
-        static let each = 12
 
         static let all = 40
 
