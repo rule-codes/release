@@ -231,12 +231,14 @@
             let rehearsal = try Rehearsal(world: {
                 $0.answers["git status --porcelain"] = " M Sources/Example.md\n"
                 $0.answers["git status --porcelain -- ."] = ""
+                $0.answers["git status --porcelain -- . :(exclude)Package.resolved"] = " M Sources/Example.md\n"
             })
             let world = rehearsal.world
             let run = try rehearsal.direct(site: world.repository)
             rehearsal.write(".build/app-release/example.rb", "cask")
             rehearsal.write("\(rehearsal.app.settings)", #"{"MARKETING_VERSION": "1.0", "CURRENT_PROJECT_VERSION": "20261102"}"#)
             #expect(Self.gate(run, Self.unrelated, .publishing) == nil)
+            #expect(Self.gate(run, "nothing uncommitted", .publishing) == "uncommitted changes")
             try run.publish()
             #expect(rehearsal.commands.contains("git push -q origin main v1.0"))
             #expect(world.state.withLock { $0.published } == ["cask"])
