@@ -134,7 +134,7 @@
         static func code(_ status: Process.Status) -> Int32 {
             switch status {
             case .exited(let code): code
-            case .signaled(let signal), .stopped(let signal): 128 + signal
+            case .signaled(let signal), .stopped(let signal): 128 | signal & 0x7F
             }
         }
     }

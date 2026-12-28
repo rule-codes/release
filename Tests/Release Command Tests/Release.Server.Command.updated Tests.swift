@@ -123,6 +123,8 @@
         func `a program that a signal ended exits as a shell says it`() {
             #expect(Release.Server.Command.code(.exited(code: 3)) == 3)
             #expect(Release.Server.Command.code(.signaled(signal: 15)) == 143)
+            #expect(Release.Server.Command.code(.stopped(signal: 19)) == 147)
+            #expect(Release.Server.Command.code(.signaled(signal: .max)) == 255)
         }
     }
 #endif

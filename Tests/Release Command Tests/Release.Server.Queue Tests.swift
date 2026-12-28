@@ -28,6 +28,13 @@
         }
 
         @Test
+        func `a list of processes whose parents go round in a circle ends`() {
+            let listed = "10 12 /b/release\n11 10 /bin/a\n12 11 /bin/b\n20 20 /b/release\n21 20 /bin/c\n"
+            #expect(Release.Server.Queue.beneath("10", whole: false, like: "20", in: listed) == ["11", "12"])
+            #expect(Release.Server.Queue.beneath("20", whole: true, like: "10", in: listed) == ["21", "20"])
+        }
+
+        @Test
         func `a folder whose newest ticket has the largest number gives no ticket after it`() throws {
             let tools = Tools()
             let queue = Release.Server.Queue.files(tools.folder, program: tools.program())

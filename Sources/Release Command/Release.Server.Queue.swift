@@ -98,7 +98,7 @@
             var found: [Swift.String] = []
             var next = [process]
             while let parent = next.popLast() {
-                let children = (beneath[parent] ?? []).map { $0[0] }
+                let children = (beneath[parent] ?? []).map { $0[0] }.filter { $0 != process && !found.contains($0) }
                 found += children
                 next += children
             }
