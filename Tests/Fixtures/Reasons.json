@@ -8,16 +8,37 @@
   },
   {
     "place": "Sources/Release App/Release.App.Build.swift stating unseen",
-    "digest": "d6ecb6474612a9e2-e36e58e30f77735a",
+    "digest": "d6ecb6474612a9e2-dbfa1b1a7f4b6cdb",
     "claim": "safe",
     "reason": "replacing(_:with:) of the standard library takes every string and every regex and states no condition. stating hands it a project's text, which may be any string, and one of the two regex literals of versioned(project:), which the compiler checks; its closure only joins the text it matched and the new value.",
     "writer": 10816
   },
   {
     "place": "Sources/Release App/Release.App.swift first unseen",
-    "digest": "6ae9d4f231a341fd-015ab83790e9f79b",
+    "digest": "6ae9d4f231a341fd-c28b49376d00f1fa",
     "claim": "safe",
     "reason": "firstMatch(of:) of the standard library takes every string and every regex, states no condition and gives nil where nothing matches. first hands on a text, which may be any string, and the regex literals written in its callers in Release.App.Build and Release.App.Project, which the compiler checks.",
     "writer": 10816
+  },
+  {
+    "place": "Sources/Release Command/Release.Server.Command.swift wait unseen",
+    "digest": "155e32b53b29b44a-bd8d6da8c4789641",
+    "claim": "safe",
+    "reason": "ContinuousClock.sleep(for:) stops the process only for a wait so long that its end does not fit in 64 bits of seconds. wait hands it part, which is the smaller of left and day: the loop runs only while left is above zero, and day is the constant of 86,400 seconds, so part is above zero and at most a day.",
+    "writer": 10132
+  },
+  {
+    "place": "Sources/Release Command/Release.Server.Command.swift wait arithmetic",
+    "digest": "59fa56e6471aa08e-bd8d6da8c4789641",
+    "claim": "safe",
+    "reason": "The loop of wait runs only while left is above zero, and part is min(left, day), with day the constant of 86,400 seconds. So part lies above zero and at most at left, and left - part lies between zero and left, which a Duration holds.",
+    "writer": 10132
+  },
+  {
+    "place": "Sources/Release Command/Release.Server.Source.swift Release.Server.Source.refs unrun",
+    "digest": "bfcd6d5ebf9ce04e",
+    "claim": "unreachable",
+    "reason": "A Git.Branch is made only from a text that Git.Ref.Name.components accepts. refs puts refs/heads/ or refs/remotes/origin/ before it, and that check begins anew after each slash, so it accepts the longer text too. The compiler asks for the catch because Git.Ref.Name.branch and remote throw, and Git has no form of them that cannot.",
+    "writer": 10132
   }
 ]
