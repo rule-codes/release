@@ -53,8 +53,8 @@
             #expect(log.hasPrefix("the packages were not fetched side by side"))
             #expect(log.hasSuffix("after it\n"))
             let before = machine.elapsed()
-            await machine.pause(.milliseconds(1))
-            #expect(machine.elapsed() > before)
+            await machine.pause(.milliseconds(20))
+            #expect(machine.elapsed() - before >= .milliseconds(20))
         }
 
         @Test

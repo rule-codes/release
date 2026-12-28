@@ -348,5 +348,27 @@
                 try Release.Server.Source.exact("\(origin.server.repository)", Release.Server.Source.main(), at: clone, Git.Client(), writing: writing)
             }
         }
+
+        @Test
+        func `the clone holds exactly the commit it was brought to, without what was changed in it`() throws {
+            let origin = try Origin()
+            func held() throws -> [Swift.String?] {
+                [try origin.tools.text("clone/file"), "\(try Git.Client().head(at: origin.tools.path("clone")))"]
+            }
+            try origin.tools.write("clone/file", "changed")
+            try #require(origin.shell("git -C origin.git update-ref refs/heads/main \(origin.second)"))
+            #expect(try origin.source.prepare().head == origin.second)
+            #expect(try held() == ["two\n", "\(origin.second)"])
+            try origin.tools.write("clone/file", "changed")
+            try origin.source.checkout(origin.first)
+            #expect(try held() == ["one\n", "\(origin.first)"])
+
+            try #require(origin.shell("git -C clone config user.name t; git -C clone config user.email t@example.com; git -C clone fetch -q origin refs/kept/other"))
+            try origin.tools.write("clone/file", "changed")
+            try origin.source.join(origin.other, to: origin.second)
+            #expect(try origin.tools.text("clone/file") == "two\n")
+            let parents = Tools.shell.run(["git", "log", "-1", "--format=%P"], in: try origin.tools.path("clone")).output
+            #expect(parents == "\(origin.second) \(origin.other)\n")
+        }
     }
 #endif

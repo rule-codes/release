@@ -224,5 +224,27 @@
             #expect(lines.filter { $0.hasPrefix("↳") }.count == 40)
             #expect(lines.last == "✘ Test t6() recorded an issue at T.swift:6:1: failed")
         }
+
+        @Test
+        func `an update says each time it leaves the fast way, or waits for the network`() throws {
+            tools.answer("git checkout", Tools.output())
+            tools.answer("sh -c", Tools.output())
+            tools.answer("/tools/bin/swift package", Tools.output(1, error: "error: Could not resolve host: github.com"))
+            #expect(throws: Release.Server.Cause.self) { try builder().resolve(only: ["census"]) }
+            #expect(
+                said.lines.withLock { $0 } == [
+                    "SwiftPM did not resolve the packages fetched for it, so it fetches them itself:\nexit status 1\nerror: Could not resolve host: github.com",
+                    "the update met a network fault; waiting 30 s, then trying again",
+                    "the update met a network fault; waiting 60 s, then trying again",
+                    "the update met a network fault; waiting 120 s, then trying again",
+                ]
+            )
+        }
+
+        @Test
+        func `a detail line under an issue at the end is said once`() {
+            let issue = "✘ Test t() recorded an issue at T.swift:1:1: failed"
+            #expect(Release.Server.Builder.tail(Tools.output(1, "before\n\(issue)\n↳ detail\nafter")) == "before\nafter\nexit status 1\n\(issue)\n↳ detail")
+        }
     }
 #endif

@@ -32,6 +32,12 @@
 
         func pins(_ revision: Swift.String) -> Swift.String { Tools.pins(["release": revision], at: "file://\(tools.folder)") }
 
+        func log() throws -> Swift.String {
+            try #require(try tools.text("log")).split(separator: "\n", omittingEmptySubsequences: false)
+                .map { line in line.hasPrefix("time: ") ? line.split(separator: " ").prefix { $0 != "took" }.joined(separator: " ") + " took" : Swift.String(line) }
+                .joined(separator: "\n")
+        }
+
         func update(logging: Bool = true, _ act: @escaping @Sendable (Swift.String) -> Void = { _ in }) throws -> Int32? {
             let log = Release.Server.Command.Log.opened(logging ? try tools.path("log") : nil, continuing: false)
             return Release.Server.Command.update(package: tools.folder, swift: "/tools/bin/swift", home: "/home/me", program: tools.program(act), log: log)
@@ -42,7 +48,13 @@
             try tools.write("Package.resolved", pins(head))
             #expect(try update() == nil)
             #expect(tools.ran.isEmpty)
-            #expect(try tools.text("log")?.hasPrefix("the release command is built from main's head of rule-codes/release, \(head.prefix(7))") == true)
+            #expect(
+                try log() == """
+                    the release command is built from main's head of rule-codes/release, \(head.prefix(7)); it does not update itself
+                    time: the release command's own update took
+
+                    """
+            )
         }
 
         @Test
@@ -51,7 +63,9 @@
             tools.answer("sh -c", Tools.output(1))
             tools.answer("/tools/bin/swift package", Tools.output(1, error: "error: Could not resolve host: github.com"))
             #expect(try update() == nil)
-            #expect(try tools.text("log")?.contains("the release command could not update itself; it runs as it was built") == true)
+            let log = try log()
+            #expect(log.contains("the release command could not update itself; it runs as it was built"))
+            #expect(log.hasSuffix("\ntime: the release command's own update took\n"))
         }
 
         @Test
@@ -59,6 +73,7 @@
             try tools.write("Package.resolved", pins(Self.other))
             #expect(try update() == nil)
             #expect(!tools.ran.contains { $0.hasPrefix("/tools/bin/swift build") })
+            #expect(try log() == "time: the release command's own update took\n")
         }
 
         @Test
@@ -72,7 +87,13 @@
             }
             #expect(code == 3)
             #expect(tools.ran.last?.hasPrefix("RELEASE_COMMAND_UPDATED=1 RELEASE_COMMAND_LOG=\(tools.folder)/log /rebuilt/bin/") == true)
-            #expect(try tools.text("log")?.contains("rule-codes/release moved from nothing to \(head.prefix(7))") == true)
+            #expect(
+                try log() == """
+                    rule-codes/release moved from nothing to \(head.prefix(7)); the release command builds itself again
+                    time: the release command's own update and build took
+
+                    """
+            )
 
             try tools.write("Package.resolved", pins(Self.other))
             let quiet = try update(logging: false) { [tools] line in
@@ -99,7 +120,10 @@
             }
             #expect(code == nil)
             #expect(try tools.text("Package.resolved") == before)
-            #expect(try tools.text("log")?.contains("own update, which failed, took") == true)
+            let log = try #require(try tools.text("log"))
+            #expect(log.contains("the release command did not build with only rule-codes/release moved, so every package it uses moves:\nexit status 1\nerror: no member"))
+            #expect(log.contains("WARNING: the release command did not build on the new rule-codes/release:\nexit status 1\nerror: no member"))
+            #expect(log.contains("own update, which failed, took"))
         }
 
         @Test

@@ -37,5 +37,22 @@
             let continued = Release.Server.Command.log(for: server, home: tools.folder, continuing: "\(tools.folder)/before.log")
             #expect(continued.file == (try tools.path("before.log")))
         }
+
+        @Test
+        func `each line is shown too, with what kept it from the log, and the last line names the log`() async throws {
+            let ended = await #expect(processExitsWith: .exitCode(3), observing: [\.standardOutputContent]) {
+                let tools = Tools()
+                try tools.write("file", "")
+                let none = Log.opened(try tools.path("file/release.log"), continuing: false)
+                Log(file: try tools.path("no/folder.log"))("one")
+                Release.Server.Command.end(3, "two", none)
+            }
+            let lines = Swift.String(decoding: try #require(ended).standardOutputContent, as: UTF8.self).split(separator: "\n").map(Swift.String.init)
+            let first = try #require(lines.firstIndex { $0.hasPrefix("the release log ") && $0.contains("file/release.log was not made; this release logs only here: ") })
+            let shown = lines[first...].dropFirst()
+            #expect(shown.first == "one")
+            #expect(shown.dropFirst().first?.contains("no/folder.log was not written: ") == true)
+            #expect(shown.dropFirst(2).prefix(2) == ["two", "log: none was written"])
+        }
     }
 #endif
