@@ -11,17 +11,19 @@
 
     extension Release.Server.Web {
         static var network: Self {
-            Self(ask: { input in
-                let question = input.question
+            asking { question in
                 let limit: Cardinal = 16_777_216
-                let client =
-                    switch question.route {
-                    case .loopback: HTTP.Client.network(at: .v4(IETF.RFC.`791`.IPv4.Address(rawValue: 0x7F00_0001)), limit: limit, timeout: question.timeout)
-                    case .network: HTTP.Client.network(limit: limit, timeout: question.timeout)
-                    }
+                return switch question.route {
+                case .loopback: .network(at: .v4(IETF.RFC.`791`.IPv4.Address(rawValue: 0x7F00_0001)), limit: limit, timeout: question.timeout)
+                case .network: .network(limit: limit, timeout: question.timeout)
+                }
+            }
+        }
+
+        static func asking(_ client: @escaping @Sendable (Release.Server.Question) -> HTTP.Client) -> Self {
+            Self(ask: { input in
                 do throws(HTTP.Client.Error) {
-                    let response = try await client.send(request(question))
-                    return answer(response)
+                    return answer(try await client(input.question).send(request(input.question)))
                 } catch {
                     return .init(status: nil, failure: "\(error)")
                 }

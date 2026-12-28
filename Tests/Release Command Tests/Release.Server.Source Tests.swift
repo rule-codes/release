@@ -322,6 +322,8 @@
             let without = Release.Server.Source.git(origin.server, clone: try origin.tools.path("other"), client: .init(executable: "/no/such/git"))
             let cause = #expect(throws: Release.Server.Cause.self) { try without.prepare() }
             #expect(cause?.text.contains("/no/such/git") == true)
+            #expect(without.resolved(at: origin.first) == nil)
+            #expect(without.manifest(at: origin.first) == nil)
             try #require(origin.shell("rm -rf origin.git"))
             guard case .refused = origin.source.record(origin.second, over: origin.first) else {
                 Issue.record("a repository that is gone recorded a commit")

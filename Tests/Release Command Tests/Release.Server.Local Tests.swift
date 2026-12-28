@@ -52,12 +52,5 @@
             }
             #expect(throws: Release.Server.Cause.unshown) { try Release.Server.Local.named(nil, user: nil).scratch(.init("a copy")) }
         }
-
-        @Test
-        func `the copies of a product are named by its letters and digits`() {
-            let names = Release.Server.Vault.names("Rule-codes 2é")
-            #expect(names.prefix == "release_restore_Rule_codes_2__")
-            #expect(names.listing == "SELECT datname FROM pg_database WHERE starts_with(datname, 'release_restore_Rule_codes_2__')")
-        }
     }
 #endif

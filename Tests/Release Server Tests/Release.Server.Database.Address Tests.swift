@@ -18,7 +18,7 @@
             )
         }
 
-        @Test(arguments: ["", "s3cret", "https://me:s3cret@db.example/data", "postgres://db.example/s3cret", "postgres://me:%FFs3cret@db.example/data"])
+        @Test(arguments: ["", "s3cret", "postgres://a s3cret@db.example/data", "https://me:s3cret@db.example/data", "postgres://db.example/s3cret", "postgres://me:%FFs3cret@db.example/data"])
         func `what is no address of PostgreSQL is refused, and not shown`(_ text: String) {
             let cause = #expect(throws: Release.Server.Cause.self) { try Release.Server.Database.Address(text) }
             #expect(cause?.text.contains("s3cret") == false)

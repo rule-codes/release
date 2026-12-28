@@ -205,6 +205,7 @@ let package = Package(
                 .product(name: "File System", package: "file-system", condition: .when(traits: ["Command"])),
                 .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["Command"])),
                 .product(name: "HTTP", package: "http", condition: .when(traits: ["Command"])),
+                .product(name: "HTTP Client", package: "http-client", condition: .when(traits: ["Command"])),
                 .product(name: "Kernel", package: "kernel", condition: .when(traits: ["Command"])),
             ]
         ),

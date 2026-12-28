@@ -1,6 +1,7 @@
 #if Command
     import Byte
     import HTTP
+    import HTTP_Client
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -24,6 +25,17 @@
             let answer = await Release.Server.Web.network.ask(.init(address: try .init("http://127.0.0.1:1/"), route: route, timeout: .seconds(5)))
             #expect(answer.status == nil)
             #expect(!answer.failure.isEmpty)
+        }
+
+        @Test
+        func `the answer of a server is the one its client received to the question`() async throws {
+            let web = Release.Server.Web.asking { question in
+                HTTP.Client { request throws(HTTP.Client.Error) in
+                    .init(status: .init(200), content: "\(request.method) \(question.body ?? "")".utf8.map(Byte.init(bitPattern:)))
+                }
+            }
+            let answer = await web.ask(.init(method: .post, address: try .init("https://product.example/mcp"), body: "{}"))
+            #expect(answer == .init(status: .init(200), body: "POST {}"))
         }
     }
 #endif

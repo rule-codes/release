@@ -1,4 +1,6 @@
 #if Command
+    import File_System_Interface
+    import File_System
     import Kernel
     import Process
     import Testing
@@ -80,6 +82,23 @@
             tools.answer("ps", Tools.output(0, "\(own) 1 /b/release\n999999 1 /b/release\nx 999999 /bin/a\n999998 999999 /bin/b\n"))
             Release.Server.Queue.files(tools.folder, program: tools.program()).end(.init(number: 1, process: .init(999_999)), whole: true)
             #expect(tools.ran.count == 1)
+        }
+
+        @Test
+        func `the ticket of a release that is gone is waited for by no one, though its file cannot be removed`() throws {
+            let tools = Tools()
+            let system = File.System.Writing.system
+            let none = try tools.path("none")
+            let writing = File.System.Writing(
+                write: { input throws(File.System.Write.Atomic.Error) in try system.write(input.bytes, to: input.path, intermediates: input.intermediates, options: input.options) },
+                delete: { _ throws(File.System.Delete.Error) in try system.delete(at: none, contents: .kept) },
+                copy: { _ throws(File.System.Copy.Error) in },
+                move: { _ throws(File.System.Move.Error) in }
+            )
+            try tools.write("releases/1", "999999")
+            let queue = Release.Server.Queue.files(try tools.path("releases"), program: tools.program(), writing: writing)
+            #expect(queue.others(than: 2).isEmpty)
+            #expect(try tools.text("releases/1") == "999999")
         }
     }
 #endif
