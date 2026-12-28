@@ -159,5 +159,14 @@
             #expect(stage.dumps().sorted() == (names + names.map { $0 + ".proof" } + ["made", "note.txt", "release-1.dump", "\(stage.word)-5.dump"]).sorted())
             #expect(try vault.newest() == made.last)
         }
+
+        @Test
+        func `a dump that cannot be removed stays in the list, for the next release to remove`() throws {
+            let shelf = Release.Server.Vault.Shelf(folder: stage.folder, product: stage.word)
+            try stage.tools.write("backup/\(stage.word)-7.dump/taken", "")
+            try stage.tools.write("backup/made", "7\n8\n9\n")
+            shelf.prune(keeping: 0, at: .init(secondsSinceUnixEpoch: 9))
+            #expect(try stage.tools.text("backup/made") == "7\n")
+        }
     }
 #endif

@@ -41,5 +41,45 @@
             try tools.write("\(UInt.max)", "")
             #expect(queue.take() == nil)
         }
+
+        @Test
+        func `a line of the process list that is no process is passed over`() {
+            let listed = "PID\n10 1 /b/release\n11 10\n12 10 /bin/a\n20 1 /b/release\n"
+            #expect(Release.Server.Queue.beneath("10", whole: false, like: "20", in: listed) == ["12"])
+        }
+
+        @Test
+        func `a folder that cannot be made has no tickets and gives none`() throws {
+            let tools = Tools()
+            try tools.write("file", "")
+            let queue = Release.Server.Queue.files(try tools.path("file/releases"), program: tools.program())
+            #expect(queue.others(than: 1).isEmpty)
+            #expect(queue.take() == nil)
+        }
+
+        @Test
+        func `the ticket of a release that is gone is removed, and one that names no process stays`() throws {
+            let tools = Tools()
+            let queue = Release.Server.Queue.files(try tools.path("releases"), program: tools.program())
+            let own = Kernel.Process.current
+            try tools.write("releases/1", "999999\n")
+            try tools.write("releases/2.handing", " \(own)\n")
+            try tools.write("releases/3/unreadable", "")
+            try tools.write("releases/note.txt", "")
+            let others = queue.others(than: 4).sorted { $0.number < $1.number }
+            #expect(others == [.init(number: 2, process: own, phase: .handing), .init(number: 3, process: nil)])
+            #expect(try tools.text("releases/1") == nil)
+            #expect(queue.take() == 4)
+            #expect(try tools.text("releases/4") == "\(own)")
+        }
+
+        @Test
+        func `a program that is gone or has no number does not stop the end of the others`() {
+            let tools = Tools()
+            let own = "\(Kernel.Process.current)"
+            tools.answer("ps", Tools.output(0, "\(own) 1 /b/release\n999999 1 /b/release\nx 999999 /bin/a\n999998 999999 /bin/b\n"))
+            Release.Server.Queue.files(tools.folder, program: tools.program()).end(.init(number: 1, process: .init(999_999)), whole: true)
+            #expect(tools.ran.count == 1)
+        }
     }
 #endif

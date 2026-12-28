@@ -5,17 +5,23 @@
         public struct Address: Sendable {
             package let settings: [Swift.String: Swift.String]
 
+            package let host: IETF.RFC.`3986`.URI.Host
+
+            package let mode: Swift.String
+
             public init(_ text: Swift.String) throws(Release.Server.Cause) {
                 let uri: IETF.RFC.`3986`.URI
                 do throws(IETF.RFC.`3986`.Error) { uri = try IETF.RFC.`3986`.URI(text) } catch { throw Self.unreadable }
                 guard uri.scheme.map({ ["postgres", "postgresql"].contains("\($0)") }) == true, let host = uri.host, let user = uri.userinfo?.user, !user.isEmpty else {
                     throw Self.unreadable
                 }
+                self.host = host
+                mode = uri.query?.first(for: "sslmode") ?? "require"
                 var settings = [
                     "PGHOST": Swift.String(ascii: host).filter { !"[]".contains($0) },
                     "PGPORT": "\(uri.port?.value ?? 5432)",
                     "PGUSER": try Self.plain(user),
-                    "PGSSLMODE": uri.query?.first(for: "sslmode") ?? "require",
+                    "PGSSLMODE": mode,
                 ]
                 if let password = uri.userinfo?.password { settings["PGPASSWORD"] = try Self.plain(password) }
                 if let database = uri.path.first(where: { !$0.isEmpty }) { settings["PGDATABASE"] = try Self.plain(database) }

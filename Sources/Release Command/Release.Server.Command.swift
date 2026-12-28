@@ -28,17 +28,7 @@
             services: (Workspace) -> Services
         ) async -> Never {
             let given = arguments ?? Array(CommandLine.arguments.dropFirst())
-            let order = Self.order(given)
-            do throws(Command::Command.Error) {
-                _ = try parse(order == nil ? given : [])
-            } catch {
-                if case .helpRequested = error {
-                    print(help, terminator: "")
-                } else {
-                    print(Command::Command.Diagnostic.message(for: error))
-                }
-                Process.Exit.normal(Command::Command.Diagnostic.exit(for: error).code)
-            }
+            guard let order = Self.order(given) else { Process.Exit.normal(refused(given)) }
             let release: Release.Server
             do throws(Release.Server.Cause) { release = try server() } catch {
                 print("error: the server's release names a value that is not valid: \(error.text)")
@@ -50,7 +40,7 @@
             }
             let program = Process.Program(running: .spawn, path: path(existing: Environment.read("PATH"), home: home))
             let log = Self.log(for: release, home: home, continuing: Environment.read(Log.continued))
-            if order?.renews == true, let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
+            if order.renews, !Environment.read.isSet(updated), let package = Path::Path(checking: file).flatMap(Self.package(of:)) {
                 let code = update(package: package, swift: swift(release.toolchain.version, home: home), home: home, program: program, log: log)
                 if let code { Process.Exit.normal(code) }
             }
@@ -58,26 +48,45 @@
             do throws(Release.Server.Cause) { machine = try Self.machine(for: release, home: home, program: program, log: log, services: services) } catch {
                 Self.end(1, "error: " + error.text, log)
             }
+            let (code, words) = await Self.carried(out: order, by: release, on: machine)
+            Self.end(code, words, log)
+        }
+
+        static func refused(_ arguments: [Swift.String]) -> Int32 {
+            do throws(Command::Command.Error) {
+                _ = try parse(arguments)
+            } catch {
+                if case .helpRequested = error {
+                    print(help, terminator: "")
+                } else {
+                    print(Command::Command.Diagnostic.message(for: error))
+                }
+                return Command::Command.Diagnostic.exit(for: error).code
+            }
+            print("error: \(arguments.joined(separator: " ")) names no order of a release")
+            return 64
+        }
+
+        static func carried(out order: Order, by server: Release.Server, on machine: Release.Server.Machine) async -> (code: Int32, words: Swift.String?) {
             do throws(Release.Server.Failure) {
                 switch order {
                 case .release(let mode, let migrations):
-                    let held = try await release.run(machine, mode, migrating: migrations).held
-                    if !held.isEmpty { Self.end(0, "released WITHOUT the newest \(Release.Server.names(held)), as ordered", log) }
+                    let held = try await server.run(machine, mode, migrating: migrations).held
+                    return (0, held.isEmpty ? nil : "released WITHOUT the newest \(Release.Server.names(held)), as ordered")
 
-                case .rollback: _ = try await release.rollback(machine)
-                case .backup: _ = try release.backup(machine)
-                case .restore(let commit): _ = try await release.restore(machine, commit)
+                case .rollback: _ = try await server.rollback(machine)
+                case .backup: _ = try server.backup(machine)
+                case .restore(let commit): _ = try await server.restore(machine, commit)
 
                 case .update:
-                    if try await release.update(machine) == .unrecorded { Self.end(1, "error: the tested pins were not recorded on main", log) }
-
-                case nil: break
+                    if try await server.update(machine) == .unrecorded { return (1, "error: the tested pins were not recorded on main") }
                 }
-                Self.end(0, nil, log)
+                return (0, nil)
             } catch {
-                if case .replaced = error { Self.end(0, "not released: " + error.reason, log) }
-                if case .stopped = error { Self.end(0, "not released: " + error.reason, log) }
-                Self.end(1, "error: " + error.reason + "\nfailed: " + error.step, log)
+                switch error {
+                case .replaced, .stopped: return (0, "not released: " + error.reason)
+                default: return (1, "error: " + error.reason + "\nfailed: " + error.step)
+                }
             }
         }
 
@@ -118,10 +127,10 @@
             case "without" where !rest.isEmpty && !rest.contains(where: { $0.hasPrefix("-") }):
                 return release(.without(rest.map { .init($0) }))
 
-            case "at" where rest.count == 1: return object(words[1]).map { release(.at($0)) }
-            case "back" where rest.count == 1: return object(words[1]).map { release(.back($0)) }
+            case "at" where rest.count == 1: return rest.first.flatMap(object).map { release(.at($0)) }
+            case "back" where rest.count == 1: return rest.first.flatMap(object).map { release(.back($0)) }
             case "dry-run" where rest.isEmpty: return release(.dry)
-            case "restore" where rest.count == 1 && names.isEmpty: return object(words[1]).map { .restore($0) }
+            case "restore" where rest.count == 1 && names.isEmpty: return rest.first.flatMap(object).map { .restore($0) }
             case "restore" where rest.isEmpty && names.isEmpty: return .restore(nil)
             case "backup" where rest.isEmpty && names.isEmpty: return .backup
             case "rollback" where rest.isEmpty && names.isEmpty: return .rollback
@@ -159,31 +168,22 @@
         ) throws(Release.Server.Cause) -> Release.Server.Machine {
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now
-            guard let name = clone(of: server.repository) else { throw .init("\(server.repository) names no repository to clone") }
-            let clone = home / ("Library/Caches" as Path::Path) / name
+            guard let name = clone(of: server.repository), let deploy = Path::Path(checking: "\(name).deploy"), let releases = Path::Path(checking: "\(name).releases"),
+                let ledger = Path::Path(checking: "\(name).images")
+            else { throw .init("\(server.repository) names no repository to clone") }
+            let caches = home / ("Library/Caches" as Path::Path)
+            let clone = caches / name
             let package = server.folder.map { clone / $0 } ?? clone
-            let deploy: Path::Path
-            let releases: Path::Path
-            do throws(Path::Path.Error) {
-                deploy = try Path::Path(validating: clone.string + ".deploy")
-                releases = try Path::Path(validating: clone.string + ".releases")
-            } catch {
-                throw .init("the folders beside the clone \(clone): \(error)")
-            }
             let chosen = services(
                 Workspace(
                     server: server,
                     package: package,
-                    deploy: deploy,
+                    deploy: caches / deploy,
                     program: program,
                     write: { text, path throws(Release.Server.Cause) in try write(text, path) },
                     read: { read($0) }
                 )
             )
-            let ledger: Path::Path
-            do throws(Path::Path.Error) { ledger = try Path::Path(validating: clone.string + ".images") } catch {
-                throw .init("the file beside the clone \(clone): \(error)")
-            }
             let now: @Sendable () -> Time.Instant = { Time.Instant.realtime() }
             let vault: Release.Server.Vault =
                 if let database = server.database {
@@ -213,8 +213,8 @@
                 web: .network,
                 host: chosen.host,
                 publisher: .git(in: home / Self.publications, token: Release.Server.Publisher.keychain),
-                queue: .files(releases, program: program),
-                ledger: .file(ledger),
+                queue: .files(caches / releases, program: program),
+                ledger: .file(caches / ledger),
                 vault: vault,
                 secret: Release.Server.Publisher.keychain,
                 now: now,
@@ -266,9 +266,9 @@
 
         public static func swift(_ version: Version.Semantic, home: Path::Path) -> Path::Path {
             let installed = home / ("Library/Developer/Toolchains" as Path::Path)
-            guard let toolchain = installed.appended("swift-\(version)-RELEASE.xctoolchain") else { return "/usr/bin/swift" }
-            let swift = toolchain / ("usr/bin/swift" as Path::Path)
-            guard File.System.Reading.system.exists(at: swift) else { return "/usr/bin/swift" }
+            guard let swift = installed.appended("swift-\(version)-RELEASE.xctoolchain").map({ $0 / ("usr/bin/swift" as Path::Path) }), File.System.Reading.system.exists(at: swift) else {
+                return "/usr/bin/swift"
+            }
             return swift
         }
     }

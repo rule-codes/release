@@ -74,7 +74,7 @@
                 drop: { input throws(Release.Server.Cause) in try tools.run(Self.dropping(input.scratch.name.name), at: local.address) },
                 record: { input throws(Release.Server.Cause) in
                     let proof = input.proof
-                    let lines = ["dump \(proof.backup.file.lastComponent.map { "\($0)" } ?? "")", "commit \(proof.commit)", "proved \(proof.made.seconds)"]
+                    let lines = [proof.backup.file.lastComponent.map { "dump \($0)" }, "commit \(proof.commit)", "proved \(proof.made.seconds)"].compactMap { $0 }
                     try shelf.write((lines + proof.migrations.map { "migration \($0.name)" }).joined(separator: "\n") + "\n", try shelf.beside(proof.backup, "proof"))
                 }
             )

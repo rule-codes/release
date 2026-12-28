@@ -42,12 +42,7 @@
                         say: log
                     )
                     guard updated.succeeded else { throw .init(Self.tail(updated)) }
-                    var text = ""
-                    do {
-                        let bytes = try File.System.Reading.system.bytes(at: package / ("Package.resolved" as Path::Path))
-                        text = Swift.String(decoding: bytes.map(\.bitPattern), as: UTF8.self)
-                    } catch {}
-                    return Release.Server.Pin.pins(in: text)
+                    return Release.Server.Pin.pins(in: Release.Server.Command.read(package / ("Package.resolved" as Path::Path)) ?? "")
                 },
                 build: { _ throws(Release.Server.Cause) in
                     if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring("\(toolchain.sdk)")) {
@@ -195,29 +190,26 @@
         }
 
         package static func tail(_ output: Process.Output) -> Swift.String {
-            let lines = (output.output.split(separator: "\n") + output.error.split(separator: "\n")).map { plain($0) }
+            let lines = Swift.Array((output.output.split(separator: "\n") + output.error.split(separator: "\n")).map { plain($0) }.enumerated())
             var seen: Swift.Set<Swift.String> = []
-            let errors = lines.indices.filter {
-                let line = lines[$0]
-                return (line.contains("error:") || line.contains(" recorded an issue ")) && !Self.echoes.contains(line) && seen.insert(line).inserted
+            let errors = lines.filter { line in
+                (line.element.contains("error:") || line.element.contains(" recorded an issue ")) && !Self.echoes.contains(line.element) && seen.insert(line.element).inserted
             }
-            let named = errors.filter { !lines[$0].contains("failed with a nonzero exit code") }
+            let named = errors.filter { !$0.element.contains("failed with a nonzero exit code") }
             var shown: [Swift.String] = []
             var taken: Swift.Set<Swift.Int> = []
-            var room = Self.details.all
-            for index in (named.isEmpty ? errors : named).prefix(40) {
-                var under: Swift.ArraySlice<Swift.String> = []
-                if lines[index].contains(" recorded an issue ") {
-                    under = lines[(index + 1)...].prefix(Swift.min(Self.details.each, room)).prefix(while: Self.detail)
+            for error in (named.isEmpty ? errors : named).prefix(40) {
+                shown.append(error.element)
+                guard error.element.contains(" recorded an issue ") else { continue }
+                for line in lines.drop(while: { $0.offset <= error.offset }).prefix(Self.details.each) {
+                    guard taken.count < Self.details.all, Self.detail(line.element) else { break }
+                    taken.insert(line.offset)
+                    shown.append(line.element)
                 }
-                room -= under.count
-                taken.formUnion(under.indices)
-                shown.append(lines[index])
-                shown.append(contentsOf: under)
             }
-            let last = lines.indices.suffix(20)
-                .filter { !taken.contains($0) && !seen.contains(lines[$0]) && !Self.echoes.contains(lines[$0]) }
-                .map { lines[$0] }
+            let last = lines.suffix(20)
+                .filter { !taken.contains($0.offset) && !seen.contains($0.element) && !Self.echoes.contains($0.element) }
+                .map(\.element)
             let status = output.status == .signaled(signal: 9) ? "\(output.exit): the process was killed, most often because it ran out of memory" : output.exit
             return (last + [status] + shown).joined(separator: "\n")
         }

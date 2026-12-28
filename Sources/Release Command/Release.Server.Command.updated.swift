@@ -1,5 +1,4 @@
 #if Command
-    import Environment
     import Git
     import Git_Client
     import Kernel_File
@@ -30,19 +29,20 @@
 
         static func head(of resolved: Swift.String?) -> Git.Object.ID? {
             guard let resolved else { return nil }
-            let file: Package.Resolved
-            do { file = try Package.Resolved(parsing: resolved) } catch { return nil }
-            guard let remote = file.pin(for: "release")?.location else { return nil }
-            do throws(Release.Server.Cause) {
-                let main = try Release.Server.Source.main()
-                do throws(Git.Client.Error) { return try Git.Client().probe(remote, ref: main.branch).object } catch { return nil }
-            } catch {
-                return nil
-            }
+            do {
+                guard let remote = try Package.Resolved(parsing: resolved).pin(for: "release")?.location else { return nil }
+                return try Git.Client().probe(remote, ref: Release.Server.Source.main().branch).object
+            } catch { return nil }
         }
 
-        static func update(package: Path::Path, swift: Path::Path, home: Path::Path, program: Process.Program, log: Log) -> Int32? {
-            guard Environment.read(updated) == nil else { return nil }
+        static func update(
+            package: Path::Path,
+            swift: Path::Path,
+            home: Path::Path,
+            program: Process.Program,
+            log: Log,
+            arguments: [Swift.String] = CommandLine.arguments
+        ) -> Int32? {
             let clock = _Concurrency.ContinuousClock()
             let began = clock.now
             func took(_ phase: Swift.String = "own update") -> Swift.String {
@@ -80,7 +80,7 @@
                 return nil
             }
             log("rule-codes/release moved from \(before.map(Release.Server.abbreviated) ?? "nothing") to \(Release.Server.abbreviated(after)); the release command builds itself again")
-            guard let executable = CommandLine.arguments.first.flatMap({ Path::Path(checking: $0) }), let product = executable.lastComponent else {
+            guard let executable = arguments.first.flatMap({ Path::Path(checking: $0) }), let product = executable.lastComponent else {
                 return closed(1, "error: the release command does not know its own program", log)
             }
             func build() -> Process.Output { program.run(tools + [swift.string, "build"] + caching + ["--product", "\(product)"], in: package) }
@@ -105,7 +105,7 @@
             log(took("own update and build"))
             let continued = log.file.map { ["\(Log.continued)=\($0)"] } ?? []
             let ran = program.run(
-                ["\(updated)=1"] + continued + [Self.rebuilt(executable, in: bin).string] + CommandLine.arguments.dropFirst(),
+                ["\(updated)=1"] + continued + [Self.rebuilt(executable, in: bin).string] + arguments.dropFirst(),
                 in: package,
                 streams: .inherit
             )

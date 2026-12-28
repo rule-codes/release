@@ -85,5 +85,14 @@
             try await command.run()
             #expect(command == Release.Server.Command())
         }
+
+        @Test
+        func `a pause ends at once when its release is cancelled`() async throws {
+            let machine = try machine()
+            let pause = Task { await machine.pause(.seconds(3600)) }
+            pause.cancel()
+            await pause.value
+            #expect(machine.elapsed() < .seconds(3600))
+        }
     }
 #endif

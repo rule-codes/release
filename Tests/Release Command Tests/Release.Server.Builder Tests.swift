@@ -159,5 +159,70 @@
             tools.answer("/tools/bin/swift test", Tools.output(1, error: "error: a test failed"))
             #expect(cause()?.hasSuffix("error: a test failed") == true)
         }
+
+        @Test
+        func `a resolution that leaves no pin file gives no pins`() throws {
+            #expect(try builder().resolve(only: []).isEmpty)
+        }
+
+        @Test
+        func `a build stops at the program that fails, and names what it said`() throws {
+            try tools.write("sdk/usr/libexec/swift/linux-static/swift-backtrace-static", "backtracer")
+            tools.answer("/tools/bin/swift build", Tools.output(0, "/bin\n"))
+            tools.answer("/tools/bin/swift sdk configure", Tools.output(0, "sdkRootPath: \(tools.folder)/sdk\n"))
+            tools.answer("find", Tools.output(1, error: "no copy"))
+            #expect(throws: Release.Server.Cause("no copy\nexit status 1")) { try builder().build() }
+            tools.answer("mkdir", Tools.output(1, error: "no folder"))
+            #expect(throws: Release.Server.Cause("no folder\nexit status 1")) { try builder().build() }
+            tools.answer("/tools/bin/llvm-objcopy", Tools.output(1, error: "no binary"))
+            #expect(throws: Release.Server.Cause("no binary\nexit status 1")) { try builder().build() }
+        }
+
+        @Test
+        func `a product whose name is no file name is not built`() throws {
+            tools.answer("/tools/bin/swift build", Tools.output(0, "/bin\n"))
+            tools.answer("/tools/bin/swift sdk configure", Tools.output(0, "sdkRootPath: /sdk\n"))
+            let plain = try Tools.server()
+            let server = Release.Server(
+                product: "",
+                repository: plain.repository,
+                image: plain.image,
+                health: plain.health,
+                toolchain: plain.toolchain,
+                platform: plain.platform,
+                database: nil
+            )
+            let builder = Release.Server.Builder.swift(
+                server,
+                package: tools.folder,
+                home: "/home/me",
+                swift: "/tools/bin/swift",
+                cache: "/cache",
+                program: tools.program(),
+                log: { _ in }
+            )
+            let cause = #expect(throws: Release.Server.Cause.self) { try builder.build() }
+            #expect(cause?.text.hasPrefix("the product  is no file name") == true)
+        }
+
+        @Test
+        func `the stripping program is looked for beside swift, or on the search path when swift names no folder`() {
+            #expect(Release.Server.Builder.objcopy(beside: "/tools/bin/swift") == "/tools/bin/llvm-objcopy")
+            #expect(Release.Server.Builder.objcopy(beside: "swift") == "llvm-objcopy")
+        }
+
+        @Test
+        func `a program the machine killed is said to have run out of memory`() {
+            let tail = Release.Server.Builder.tail(.init(status: .signaled(signal: 9)))
+            #expect(tail.hasSuffix(": the process was killed, most often because it ran out of memory"))
+        }
+
+        @Test
+        func `the detail lines of all issues together stop at forty`() {
+            let said = (1...6).flatMap { issue in ["✘ Test t\(issue)() recorded an issue at T.swift:\(issue):1: failed"] + (1...10).map { "↳ \(issue).\($0)" } }
+            let lines = Release.Server.Builder.tail(Tools.output(1, (said + (1...20).map { "end \($0)" }).joined(separator: "\n"))).split(separator: "\n")
+            #expect(lines.filter { $0.hasPrefix("↳") }.count == 40)
+            #expect(lines.last == "✘ Test t6() recorded an issue at T.swift:6:1: failed")
+        }
     }
 #endif

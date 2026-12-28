@@ -34,7 +34,7 @@
             at address: Release.Server.Database.Address,
             in database: Swift.String?
         ) throws(Release.Server.Cause) -> Swift.String {
-            let name = arguments.first { !["sh", "-c"].contains($0) && !$0.contains(" ") } ?? ""
+            let name = arguments.drop { ["sh", "-c"].contains($0) || $0.contains(" ") }.prefix(1).joined()
             var configuration = Process.Spawn.Configuration(
                 executable: "/usr/bin/env",
                 arguments: ["PATH=\(program.path.map(\.string).joined(separator: ":"))"] + arguments,

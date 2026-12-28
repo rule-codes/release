@@ -126,5 +126,52 @@
             #expect(Release.Server.Command.code(.stopped(signal: 19)) == 147)
             #expect(Release.Server.Command.code(.signaled(signal: .max)) == 255)
         }
+
+        @Test
+        func `a program without a folder of its own is started by its name`() {
+            #expect(Release.Server.Command.rebuilt("/", in: "/rebuilt/bin") == "/")
+        }
+
+        @Test
+        func `main's head is not known without pins, without a pin of the command, or without its repository`() throws {
+            #expect(Release.Server.Command.head(of: pins(head))?.rawValue == head)
+            #expect(Release.Server.Command.head(of: nil) == nil)
+            #expect(Release.Server.Command.head(of: "no pins") == nil)
+            #expect(Release.Server.Command.head(of: Tools.pins(["json": Self.other])) == nil)
+            #expect(Release.Server.Command.head(of: Tools.pins(["release": Self.other], at: "file://\(tools.folder)/none")) == nil)
+        }
+
+        @Test
+        func `a moved command that does not know its own program ends`() throws {
+            try tools.write("Package.resolved", pins(Self.other))
+            let moved = pins(head)
+            let log = Release.Server.Command.Log.opened(try tools.path("log"), continuing: false)
+            let program = tools.program { [tools] line in
+                if line.hasSuffix("update release") { tools.put("Package.resolved", moved) }
+            }
+            let code = Release.Server.Command.update(package: tools.folder, swift: "/tools/bin/swift", home: "/home/me", program: program, log: log, arguments: [])
+            #expect(code == 1)
+            #expect(try tools.text("log")?.contains("error: the release command does not know its own program") == true)
+        }
+
+        @Test
+        func `a command that had no pins gets none back, and pins that cannot be put back are said`() throws {
+            let moved = pins(head)
+            tools.answer("/tools/bin/swift build", Tools.output(1, error: "error: no member"))
+            let first = try update { [tools] line in
+                if line.hasPrefix("/tools/bin/swift package") { tools.put("Package.resolved", moved) }
+            }
+            #expect(first == nil)
+            #expect(try tools.text("Package.resolved") == moved)
+
+            try tools.write("Package.resolved", pins(Self.other))
+            let second = try update { [tools] line in
+                if line.hasSuffix("update release") { tools.put("Package.resolved", moved) }
+                guard line.hasPrefix("/tools/bin/swift build") else { return }
+                _ = Tools.shell.run(["sh", "-c", "rm -rf Package.resolved; mkdir -p Package.resolved/taken"], in: tools.folder)
+            }
+            #expect(second == nil)
+            #expect(try tools.text("log")?.contains("the pins of the release command were not put back:\n") == true)
+        }
     }
 #endif

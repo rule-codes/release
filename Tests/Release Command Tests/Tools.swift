@@ -77,7 +77,7 @@
             return #"{"originHash":"x","pins":[\#(entries.joined(separator: ","))],"version":3}"#
         }
 
-        static func server(folder: Path::Path? = nil, repository: Swift.String = "https://github.com/owner/product.git") throws -> Release.Server {
+        static func server(folder: Path::Path? = nil, repository: Swift.String = "https://github.com/owner/product.git", own: [Package.Resolution.Reference.Identity] = []) throws -> Release.Server {
             Release.Server(
                 product: "product",
                 repository: try IETF.RFC.`3986`.URI(repository),
@@ -86,9 +86,16 @@
                 toolchain: try .static644,
                 platform: try OCI.Image.Platform("linux/amd64"),
                 database: nil,
-                folder: folder
+                folder: folder,
+                own: own
             )
         }
+
+        static func given() throws(Release.Server.Cause) -> Release.Server {
+            do { return try server() } catch { throw .init("\(error)") }
+        }
+
+        static func unnamed() throws(Release.Server.Cause) -> Release.Server { throw .init("this server names no value") }
 
         static var services: Release.Server.Command.Services {
             .init(
@@ -116,6 +123,59 @@
                     log: { _ in "" },
                     remove: { _ in }
                 )
+            )
+        }
+
+        static func machine(
+            healthy: [OCI.Distribution.Reference] = [],
+            record: Release.Server.Record = .recorded,
+            stopped: Swift.Bool = false
+        ) throws -> Release.Server.Machine {
+            let head = try Git.Object.ID(Swift.String(repeating: "a1", count: 20))
+            let made = try Git.Object.ID(Swift.String(repeating: "b2", count: 20))
+            let services = Self.services
+            // SAFETY: a Mutex, not an actor: the closure that writes it is synchronous.
+            let deployed = Mutex(0)
+            return Release.Server.Machine(
+                source: .init(
+                    prepare: { _ in .init(head: head) },
+                    commit: { _ in .init(id: made) },
+                    join: { _ in },
+                    contains: { _ in record == .recorded },
+                    checkout: { _ in },
+                    place: { _ in },
+                    head: { _ in head },
+                    resolved: { _ in Self.pins(["json": "\(head)"]) },
+                    manifest: { _ in nil },
+                    record: { _ in record }
+                ),
+                builder: .init(resolve: { _ in [] }, build: { _ in }, test: { _ in }, require: { _ in }),
+                registry: .init(
+                    kept: { _ in nil },
+                    build: { _ in },
+                    push: { input in input.tag },
+                    prune: { _ in },
+                    settle: { _ in },
+                    healthy: { _ in healthy }
+                ),
+                engine: services.engine,
+                web: .init { _ in .init(status: .ok) },
+                host: .init(
+                    running: { _ in nil },
+                    deploy: { _ in
+                        deployed.withLock { $0 += 1 }
+                        return .init(commit: made, said: "")
+                    },
+                    deployments: { _ in
+                        (0..<deployed.withLock { $0 }).map { .init(id: .init(_unchecked: "d\($0)"), commit: made, state: .running) }
+                    },
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
+                ),
+                publisher: .init { _ in .tokenless },
+                queue: .init(take: { _ in 1 }, others: { _ in [] }, move: { _ in true }, end: { _ in }, stopped: { _ in stopped }, give: { _ in }),
+                now: { .init(secondsSinceUnixEpoch: 0) },
+                pause: { _ in },
+                log: { _ in }
             )
         }
 

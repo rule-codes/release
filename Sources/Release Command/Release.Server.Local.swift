@@ -1,4 +1,5 @@
 #if Command
+    import ASCII_Grammar
     import IETF_RFC_3986
     import Path
     import Process
@@ -9,11 +10,13 @@
         package struct Local: Sendable {
             let address: Database.Address
 
-            let uri: IETF.RFC.`3986`.URI
+            private let authority: Swift.String
 
             package init(_ text: Swift.String) throws(Cause) {
+                let uri = try Cause.unshown { () throws(IETF.RFC.`3986`.Error) in try IETF.RFC.`3986`.URI(text) }
+                guard let user = uri.userinfo else { throw .unshown }
                 self.address = try Database.Address(text)
-                self.uri = try Cause.unshown { () throws(IETF.RFC.`3986`.Error) in try IETF.RFC.`3986`.URI(text) }
+                self.authority = "\(user)@\(address.host.isLoopback ? Self.inside : Swift.String(ascii: address.host)):\(uri.port?.value ?? 5432)"
             }
         }
     }
@@ -29,17 +32,16 @@
         }
 
         func scratch(_ name: ISO.`9075`.`2`.Identifier) throws(Release.Server.Cause) -> Release.Server.Scratch {
-            let named = address.settings["PGHOST"] ?? Self.inside
-            let host = uri.host?.isLoopback == true ? Self.inside : named.contains(":") ? "[\(named)]" : named
-            let user = uri.userinfo.map { "\($0)@" } ?? ""
-            let text = "postgres://\(user)\(host):\(uri.port?.value ?? 5432)/\(name.name)?sslmode=\(address.settings["PGSSLMODE"] ?? "disable")"
+            let text = "postgres://\(authority)/\(name.name)?sslmode=\(address.mode)"
             return .init(name: name, address: try Release.Server.Cause.unshown { () throws(IETF.RFC.`3986`.Error) in try IETF.RFC.`3986`.URI(text) })
         }
     }
 
     extension Release.Server.Cause {
+        static let unshown = Self("the address of the local PostgreSQL is no address; it is not shown")
+
         static func unshown<Value, Failure: Swift.Error>(_ make: () throws(Failure) -> Value) throws(Self) -> Value {
-            do throws(Failure) { return try make() } catch { throw .init("the address of the local PostgreSQL is no address; it is not shown") }
+            do throws(Failure) { return try make() } catch { throw .unshown }
         }
     }
 #endif

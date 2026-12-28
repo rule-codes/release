@@ -13,7 +13,7 @@
         static var network: Self {
             Self(ask: { input in
                 let question = input.question
-                let limit = Cardinal(UInt(16 << 20))
+                let limit: Cardinal = 16_777_216
                 let client =
                     switch question.route {
                     case .loopback: HTTP.Client.network(at: .v4(IETF.RFC.`791`.IPv4.Address(rawValue: 0x7F00_0001)), limit: limit, timeout: question.timeout)

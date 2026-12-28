@@ -33,5 +33,24 @@
             #expect(throws: Release.Server.Cause.self) { try machine.vault.dump([.init("app")], at: .init("postgres://me@db.example/data")) }
             #expect(tools.ran.contains("mkdir -p \(tools.folder)/Library/Application Support/product/backup"))
         }
+
+        @Test
+        func `a local address keeps its host and mode in the copy, and takes the standard port`() throws {
+            let plain = try Release.Server.Local("postgres://me@db.example/postgres?sslmode=verify-full")
+            #expect("\(try plain.scratch(.init("copy")).address)" == "postgres://me@db.example:5432/copy?sslmode=verify-full")
+            let numbered = try Release.Server.Local("postgres://me@[2001:db8::1]:55439/postgres")
+            #expect("\(try numbered.scratch(.init("copy")).address)" == "postgres://me@[2001:db8::1]:55439/copy?sslmode=require")
+            let own = try Release.Server.Local("postgres://me@[::1]/postgres")
+            #expect("\(try own.scratch(.init("copy")).address)" == "postgres://me@host.docker.internal:5432/copy?sslmode=require")
+        }
+
+        @Test
+        func `an address that is none is refused, and is in no error`() throws {
+            for text in ["postgres://a secret@host/", "postgres:///postgres", "postgres://host/postgres", "https://me@host/"] {
+                let cause = #expect(throws: Release.Server.Cause.self) { try Release.Server.Local(text) }
+                #expect(cause?.text.contains("not shown") == true)
+            }
+            #expect(throws: Release.Server.Cause.unshown) { try Release.Server.Local.named(nil, user: nil).scratch(.init("a copy")) }
+        }
     }
 #endif

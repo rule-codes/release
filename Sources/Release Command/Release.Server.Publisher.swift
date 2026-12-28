@@ -21,23 +21,19 @@
                 guard let name = Release.Server.Command.clone(of: publication.repository) else { throw .init("\(publication.repository) names no repository to clone") }
                 let root = folder / name
                 let refs = try Release.Server.Source.refs(publication.branch)
-                do throws(Git.Client.Error) {
-                    _ = try Release.Server.Source.exact("\(publication.repository)", refs, at: root, client)
-                } catch {
-                    throw Release.Server.Source.cause(error)
+                _ = try Release.Server.Source.told { () throws(Git.Client.Error) in
+                    try Release.Server.Source.exact("\(publication.repository)", refs, at: root, client)
                 }
                 for (path, text) in input.texts {
                     guard let relative = Path::Path(checking: "\(path)") else { throw .init("\(path) is no path of a file") }
                     try Release.Server.Command.write(text, root / relative, writing)
                 }
-                do throws(Git.Client.Error) {
+                return try Release.Server.Source.told { () throws(Git.Client.Error) in
                     try client.add(forcing: input.texts.keys.sorted(), at: root)
                     let differs = try !client.staged(at: root).isEmpty
                     let commit = try differs ? client.commit(message: input.subject, at: root) : client.head(at: root)
                     try client.push(commit, to: "origin", as: refs.branch, credential: credential, at: root)
                     return differs ? .committed(commit) : .unchanged
-                } catch {
-                    throw Release.Server.Source.cause(error)
                 }
             })
         }

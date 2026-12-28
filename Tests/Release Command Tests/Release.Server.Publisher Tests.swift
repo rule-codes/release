@@ -100,5 +100,25 @@
             _ = try repositories.publish("second\n")
             #expect(repositories.subjects == ["Version of 2 May 2026", "Version of 1 May 2026"])
         }
+
+        @Test
+        func `a publication that cannot be cloned, or whose file has no name, is not published`() throws {
+            let repositories = try Repositories()
+            defer { repositories.remove() }
+            let publisher = Release.Server.Publisher.git(in: repositories.folder / ("clones" as Path::Path)) { _ in Self.token }
+            func cause(_ repository: Swift.String, _ texts: [Git.Path: Swift.String] = [:]) throws -> Swift.String {
+                let publication = Release.Server.Publication(
+                    repository: try IETF.RFC.`3986`.URI(repository),
+                    files: [],
+                    subject: [],
+                    token: repositories.publication.token
+                )
+                do throws(Release.Server.Cause) { _ = try publisher.publish(texts, subject: "x", to: publication) } catch { return error.text }
+                return "published"
+            }
+            #expect(try cause("file:///") == "file:/// names no repository to clone")
+            #expect(try cause("file://\(repositories.folder)/none").hasPrefix("git clone "))
+            #expect(try cause("file://\(repositories.bare)", [.init("a\tb"): "x"]) == "a\tb is no path of a file")
+        }
     }
 #endif

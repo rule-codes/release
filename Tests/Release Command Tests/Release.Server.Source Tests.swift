@@ -2,6 +2,8 @@
     import Git
     import Git_Client
     import Synchronization
+    import File_System_Interface
+    import File_System
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -241,6 +243,110 @@
             #expect(try client.ancestor(stated, of: main, at: clone))
             #expect((main == stated) != moving)
             #expect(source.resolved(at: main) == Tools.pins(["json": new]))
+        }
+
+        struct Origin {
+            let tools = Tools()
+            let server: Release.Server
+            let source: Release.Server.Source
+            let first: Git.Object.ID
+            let second: Git.Object.ID
+            let other: Git.Object.ID
+
+            init() throws {
+                let made = Tools.shell.run(
+                    [
+                        "sh", "-ec",
+                        """
+                        git init -q -b main work; cd work; git config user.name t; git config user.email t@example.com; git config commit.gpgsign false
+                        echo one > file; git add .; git commit -qm one; echo two > file; git commit -qam two
+                        git clone -q --bare . ../origin.git; git --git-dir ../origin.git update-ref refs/heads/main "$(git rev-parse HEAD~1)"
+                        other=$(git commit-tree 'HEAD~1^{tree}' -p HEAD~1 -m other); git push -q ../origin.git "$other:refs/kept/other"
+                        git rev-parse HEAD~1 HEAD; echo "$other"
+                        """,
+                    ],
+                    in: tools.folder
+                )
+                let ids = made.output.split(separator: "\n").compactMap { Git.Object.ID(rawValue: Swift.String($0)) }
+                first = try #require(ids.first, "\(made.error)")
+                second = try #require(ids.dropFirst().first)
+                other = try #require(ids.dropFirst(2).first)
+                server = try Tools.server(repository: "file://\(tools.folder)/origin.git")
+                source = Release.Server.Source.git(server, clone: try tools.path("clone"))
+                _ = try source.prepare()
+                try #require(shell("git -C clone fetch -q ../work main"))
+            }
+
+            func shell(_ script: Swift.String) -> Swift.Bool { Tools.shell.run(["sh", "-ec", script], in: tools.folder).succeeded }
+
+            func hook(_ script: Swift.String) -> Swift.Bool {
+                tools.put("origin.git/hooks/pre-receive", "#!/bin/sh\n\(script)\nexit 1\n")
+                return shell("chmod +x origin.git/hooks/pre-receive; git -C origin.git config core.hooksPath \"$PWD/origin.git/hooks\"")
+            }
+        }
+
+        @Test
+        func `a commit main holds already is recorded, and one main did not expect says where main is`() throws {
+            let origin = try Origin()
+            #expect(origin.source.record(origin.first, over: origin.second) == .recorded)
+            #expect(origin.source.record(origin.second, over: origin.second) == .moved(origin.first))
+            #expect(origin.source.record(origin.second, over: origin.first) == .recorded)
+            #expect(try origin.source.head(of: origin.server.repository) == origin.second)
+        }
+
+        @Test
+        func `a push main refuses gives the refusal, and where main moved meanwhile, its new head`() throws {
+            let origin = try Origin()
+            try #require(origin.hook("echo refused by the hook >&2"))
+            guard case .refused(let cause) = origin.source.record(origin.second, over: origin.first) else {
+                Issue.record("the push was not refused")
+                return
+            }
+            #expect(cause.text.contains("refused by the hook"))
+            try #require(origin.hook("env -u GIT_QUARANTINE_PATH git update-ref refs/heads/main \(origin.other)"))
+            #expect(origin.source.record(origin.second, over: origin.first) == .moved(origin.other))
+        }
+
+        @Test
+        func `what a clone does not hold is absent, and a program of git that cannot start is named`() throws {
+            let origin = try Origin()
+            let unknown = try Git.Object.ID(Swift.String(repeating: "a1", count: 20))
+            #expect(!origin.source.contains(unknown, in: origin.first))
+            #expect(origin.source.contains(origin.first, in: origin.second))
+            #expect(origin.source.resolved(at: unknown) == nil)
+            #expect(origin.source.manifest(at: unknown) == nil)
+            #expect(throws: Release.Server.Cause("\(origin.first) holds no Package.resolved")) { try origin.source.place(origin.first) }
+            #expect(throws: Release.Server.Cause.self) { try origin.source.place(unknown) }
+            #expect(throws: Release.Server.Cause.self) { try origin.source.checkout(unknown) }
+            #expect(throws: Release.Server.Cause.self) { try origin.source.join(unknown, to: origin.first) }
+            let without = Release.Server.Source.git(origin.server, clone: try origin.tools.path("other"), client: .init(executable: "/no/such/git"))
+            let cause = #expect(throws: Release.Server.Cause.self) { try without.prepare() }
+            #expect(cause?.text.contains("/no/such/git") == true)
+            try #require(origin.shell("rm -rf origin.git"))
+            guard case .refused = origin.source.record(origin.second, over: origin.first) else {
+                Issue.record("a repository that is gone recorded a commit")
+                return
+            }
+        }
+
+        @Test
+        func `a folder that is no clone of the server is replaced, and one that cannot be removed stops the release`() throws {
+            let origin = try Origin()
+            let clone = try origin.tools.path("clone")
+            try #require(origin.shell("rm -rf clone; git init -q clone"))
+            #expect(try origin.source.prepare().replaced == "no repository")
+            try #require(origin.shell("rm -rf clone; git init -q clone; touch clone/kept"))
+            let system = File.System.Writing.system
+            let kept = try origin.tools.path("none")
+            let writing = File.System.Writing(
+                write: { _ throws(File.System.Write.Atomic.Error) in },
+                delete: { _ throws(File.System.Delete.Error) in try system.delete(at: kept, contents: .kept) },
+                copy: { _ throws(File.System.Copy.Error) in },
+                move: { _ throws(File.System.Move.Error) in }
+            )
+            #expect(throws: Git.Client.Error.self) {
+                try Release.Server.Source.exact("\(origin.server.repository)", Release.Server.Source.main(), at: clone, Git.Client(), writing: writing)
+            }
         }
     }
 #endif

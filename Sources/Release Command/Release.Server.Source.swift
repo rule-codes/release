@@ -16,30 +16,22 @@
             return Self(
                 prepare: { _ throws(Release.Server.Cause) in
                     let main = try Self.main()
-                    do throws(Git.Client.Error) {
-                        return try Self.exact(remote, main, at: root, client)
-                    } catch {
-                        throw Self.cause(error)
-                    }
+                    return try Self.told { () throws(Git.Client.Error) in try Self.exact(remote, main, at: root, client) }
                 },
                 commit: { input throws(Release.Server.Cause) in
-                    do throws(Git.Client.Error) {
+                    try Self.told { () throws(Git.Client.Error) in
                         try client.add(forcing: [tracked], at: root)
                         if try client.staged(at: root).contains(resolved.string) {
                             _ = try client.commit(message: input.message, at: root)
                         }
-                        return .init(id: try client.head(at: root))
-                    } catch {
-                        throw Self.cause(error)
+                        return Release.Server.Commit(id: try client.head(at: root))
                     }
                 },
                 join: { input throws(Release.Server.Cause) in
-                    do throws(Git.Client.Error) {
+                    try Self.told { () throws(Git.Client.Error) in
                         try client.discard(at: root)
                         try client.checkout(detached: input.head, at: root)
                         try client.merge("\(input.commit)", mode: .ours, at: root)
-                    } catch {
-                        throw Self.cause(error)
                     }
                 },
                 contains: { input in
@@ -50,30 +42,19 @@
                     }
                 },
                 checkout: { input throws(Release.Server.Cause) in
-                    do throws(Git.Client.Error) {
+                    try Self.told { () throws(Git.Client.Error) in
                         try client.discard(at: root)
                         try client.checkout(detached: input.commit, at: root)
-                    } catch {
-                        throw Self.cause(error)
                     }
                 },
                 place: { input throws(Release.Server.Cause) in
-                    let bytes: [UInt8]?
-                    do throws(Git.Client.Error) {
-                        bytes = try client.contents(of: tracked, at: input.commit, in: root)
-                    } catch {
-                        throw Self.cause(error)
-                    }
+                    let bytes = try Self.told { () throws(Git.Client.Error) in try client.contents(of: tracked, at: input.commit, in: root) }
                     guard let bytes else { throw .init("\(input.commit) holds no \(tracked)") }
                     try Release.Server.Command.write(Swift.String(decoding: bytes, as: UTF8.self), root / resolved)
                 },
                 head: { input throws(Release.Server.Cause) in
                     let main = try Self.main()
-                    do throws(Git.Client.Error) {
-                        return try client.probe("\(input.repository)", ref: main.branch).object
-                    } catch {
-                        throw Self.cause(error)
-                    }
+                    return try Self.told { () throws(Git.Client.Error) in try client.probe("\(input.repository)", ref: main.branch).object }
                 },
                 resolved: { input in
                     do {
@@ -90,26 +71,24 @@
                     }
                 },
                 record: { input in
-                    let main: (branch: Git.Ref.Name, tracking: Git.Ref.Name)
                     do throws(Release.Server.Cause) {
-                        main = try Self.main()
-                    } catch {
-                        return .refused(error)
-                    }
-                    do throws(Git.Client.Error) {
-                        let now = try client.probe(remote, ref: main.branch).object
+                        let main = try Self.main()
+                        func held() throws(Release.Server.Cause) -> Git.Object.ID {
+                            try Self.told { () throws(Git.Client.Error) in try client.probe(remote, ref: main.branch).object }
+                        }
+                        let now = try held()
                         if now == input.commit { return .recorded }
                         guard now == input.expected else { return .moved(now) }
-                        do throws(Git.Client.Error) {
-                            try client.push(input.commit, to: "origin", as: main.branch, at: root)
+                        do throws(Release.Server.Cause) {
+                            try Self.told { () throws(Git.Client.Error) in try client.push(input.commit, to: "origin", as: main.branch, at: root) }
                         } catch {
-                            let newer = try client.probe(remote, ref: main.branch).object
+                            let newer = try held()
                             guard newer == input.expected else { return .moved(newer) }
                             throw error
                         }
                         return .recorded
                     } catch {
-                        return .refused(Self.cause(error))
+                        return .refused(error)
                     }
                 }
             )
@@ -153,6 +132,10 @@
             } catch {
                 throw .init("the ref names of \(branch): \(error)")
             }
+        }
+
+        static func told<Value>(_ make: () throws(Git.Client.Error) -> Value) throws(Release.Server.Cause) -> Value {
+            do throws(Git.Client.Error) { return try make() } catch { throw cause(error) }
         }
 
         static func cause(_ error: Git.Client.Error) -> Release.Server.Cause {

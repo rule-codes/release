@@ -115,6 +115,7 @@ let package = Package(
             dependencies: [
                 .target(name: "Release"),
                 .target(name: "Release Server"),
+                .product(name: "ASCII Grammar", package: "ascii", condition: .when(traits: ["Command"])),
                 .product(name: "Cardinal", package: "cardinal", condition: .when(traits: ["Command"])),
                 .product(name: "Command", package: "command", condition: .when(traits: ["Command"])),
                 .product(name: "Environment", package: "environment", condition: .when(traits: ["Command"])),

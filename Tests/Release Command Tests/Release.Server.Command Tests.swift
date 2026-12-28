@@ -464,6 +464,108 @@
             #expect(Release.Server.Failure.undeployed(deployment: "d", state: "FAIL", image: image, previous: nil).step.contains("in state FAIL"))
             #expect(Release.Server.Failure.replaced("ticket 3").reason == "replaced by ticket 3")
         }
+
+        static let image = "ghcr.io/owner/product@\(Tools.digest)"
+
+        @Test
+        func `an order that is carried out ends with 0 and says nothing more`() async throws {
+            let machine = try Tools.machine(healthy: [.init(Self.image)])
+            let server = try Tools.server()
+            for order in [Release.Server.Command.Order.rollback, .update, .release(.normal, migrating: [])] {
+                let ended = await Release.Server.Command.carried(out: order, by: server, on: machine)
+                #expect(ended == (0, nil))
+            }
+        }
+
+        @Test
+        func `a release that kept a package back says so at its end`() async throws {
+            let ended = await Release.Server.Command.carried(out: .release(.without(["json"]), migrating: []), by: try Tools.server(own: ["json"]), on: try Tools.machine())
+            #expect(ended == (0, "released WITHOUT the newest json, as ordered"))
+        }
+
+        @Test
+        func `an order that fails ends with 1, its cause and the step that failed`() async throws {
+            let server = try Tools.server()
+            for (order, cause) in [
+                (Release.Server.Command.Order.rollback, Release.Server.Failure.unkept),
+                (.backup, .unsaved("the release of product states that it has no database")),
+                (.restore(nil), .unrestored("the release of product states that it has no database")),
+            ] {
+                let ended = await Release.Server.Command.carried(out: order, by: server, on: try Tools.machine())
+                #expect(ended == (1, "error: \(cause.reason)\nfailed: \(cause.step)"))
+            }
+        }
+
+        @Test
+        func `an update whose pins main refuses ends with 1`() async throws {
+            let ended = await Release.Server.Command.carried(out: .update, by: try Tools.server(), on: try Tools.machine(record: .refused(.init("no"))))
+            #expect(ended == (1, "error: the tested pins were not recorded on main"))
+        }
+
+        @Test
+        func `a dry run and a release that another replaced are no failure`() async throws {
+            let server = try Tools.server()
+            let dry = await Release.Server.Command.carried(out: .release(.dry, migrating: []), by: server, on: try Tools.machine())
+            #expect(dry.code == 0)
+            #expect(dry.words?.hasPrefix("not released: stopped before the push: ") == true)
+            let replaced = await Release.Server.Command.carried(out: .release(.normal, migrating: []), by: server, on: try Tools.machine(stopped: true))
+            #expect(replaced == (0, "not released: replaced by a rollback or a founder release that was started after it"))
+        }
+
+        @Test
+        func `words that are no order end the command, with 0 only for the help`() {
+            #expect(Release.Server.Command.refused(["--help"]) == 0)
+            #expect(Release.Server.Command.refused(["--force"]) == 64)
+            #expect(Release.Server.Command.refused(["--"]) == 64)
+        }
+
+        @Test
+        func `the command ends with the code of its order`() async {
+            await #expect(processExitsWith: .exitCode(1)) {
+                let tools = Tools()
+                try Environment.write("HOME", to: tools.folder.string)
+                await Release.Server.Command.main(arguments: ["backup"], try Tools.given(), services: { _ in Tools.services })
+            }
+            await #expect(processExitsWith: .exitCode(1)) {
+                try Environment.write.unset("HOME")
+                await Release.Server.Command.main(arguments: ["backup"], try Tools.given(), services: { _ in Tools.services })
+            }
+            await #expect(processExitsWith: .exitCode(1)) {
+                await Release.Server.Command.main(arguments: ["backup"], try Tools.unnamed(), services: { _ in Tools.services })
+            }
+            await #expect(processExitsWith: .exitCode(64)) {
+                await Release.Server.Command.main(arguments: ["rollback", "now"], try Tools.given(), services: { _ in Tools.services })
+            }
+        }
+
+        @Test
+        func `a repository that names nothing has no clone, and no release`() throws {
+            let server = try Tools.server(repository: "https://github.com/")
+            #expect(Release.Server.Command.clone(of: server.repository) == nil)
+            let tools = Tools()
+            #expect(throws: Release.Server.Cause("https://github.com/ names no repository to clone")) {
+                _ = try Release.Server.Command.machine(for: server, home: tools.folder, program: tools.program(), services: { _ in Tools.services })
+            }
+        }
+
+        @Test
+        func `the toolchain of the server's version is used when it is installed, and else the machine's`() throws {
+            let tools = Tools()
+            let version = try Tools.server().toolchain.version
+            #expect(Release.Server.Command.swift(version, home: tools.folder) == "/usr/bin/swift")
+            let installed = "Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin/swift"
+            try tools.write(installed, "")
+            #expect(Release.Server.Command.swift(version, home: tools.folder) == (try tools.path(installed)))
+        }
+
+        @Test
+        func `a file that cannot be written says which`() throws {
+            let tools = Tools()
+            try tools.write("file", "")
+            let path = try tools.path("file/under")
+            let cause = #expect(throws: Release.Server.Cause.self) { try Release.Server.Command.write("text", path) }
+            #expect(cause?.text.hasPrefix("\(path) was not written: ") == true)
+        }
     }
 
     extension Swift.String {

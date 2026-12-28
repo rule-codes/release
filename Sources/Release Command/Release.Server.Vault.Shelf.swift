@@ -76,7 +76,7 @@
 
         func prune(keeping count: Cardinal, at now: Time.Instant) {
             do throws(Release.Server.Cause) {
-                let kept = Swift.Set(try backups().reversed().enumerated().filter { Cardinal(Swift.UInt($0.offset)) < count }.map(\.element.made))
+                let kept = Swift.Set(try backups().suffix(count).map(\.made))
                 var left: [Time.Instant] = []
                 for made in entered() {
                     let backup = Release.Server.Backup(file: try file(made), made: made)
