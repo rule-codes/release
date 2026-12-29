@@ -244,7 +244,7 @@
                 url: address,
                 signature: signature
             )
-            try machine.write(feed.offer(item, in: machine.text(appcast)), to: appcast)
+            try machine.write(try feed.offer(item, in: machine.text(appcast)), to: appcast)
             try feed.sign(feed: appcast)
 
             guard let bytes = machine.bytes(zip) else { throw .init("could not read \(zip)") }

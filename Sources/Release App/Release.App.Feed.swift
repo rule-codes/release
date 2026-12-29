@@ -11,7 +11,7 @@
 
                 func previous(in feed: Swift.String, except version: Version.Tools) -> Release.App.Published?
 
-                func offer(_ item: Release.App.Feed.Item, in feed: Swift.String?) -> Swift.String
+                func offer(_ item: Release.App.Feed.Item, in feed: Swift.String?) throws(Release.App.Failure) -> Swift.String
 
                 func signature(update: Path::Path) throws(Release.App.Failure) -> Swift.String
 
