@@ -9,13 +9,17 @@
             case backup
             case restore(Git.Object.ID?)
             case update
+            case freeze(Release.Server.Database.Schema)
+            case thaw(Release.Server.Database.Schema)
+            case move(Release.Server.Database.Schema, to: Release.Server.Database.Schema)
+            case compare(Release.Server.Database.Schema, with: Release.Server.Database.Schema)
         }
     }
 
     extension Release.Server.Command.Order {
         var renews: Swift.Bool {
             switch self {
-            case .release(.founder, _), .rollback, .backup: false
+            case .release(.founder, _), .rollback, .backup, .freeze, .thaw, .move, .compare: false
             case .release, .restore, .update: true
             }
         }

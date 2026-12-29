@@ -80,10 +80,11 @@
             )
         }
 
-        static func dumping(_ schemas: [ISO.`9075`.`2`.Identifier], to file: Path::Path) -> [Swift.String] {
+        static func dumping(_ schemas: [ISO.`9075`.`2`.Identifier], to file: Path::Path, of database: Swift.String? = nil) -> [Swift.String] {
             ["sh", "-c", #"umask 077; exec "$@""#, "sh", "pg_dump", "--format", "custom", "--no-owner", "--no-privileges"]
                 + schemas.flatMap { ["--schema", $0.delimited] }
                 + ["--exclude-table", "*.spatial_ref_sys", "--file", file.string]
+                + (database.map { ["--dbname", $0] } ?? [])
         }
 
         static func dropping(_ name: Swift.String) -> [Swift.String] { ["dropdb", "--force", "--if-exists", name] }

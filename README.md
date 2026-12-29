@@ -268,3 +268,14 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 ### `Release.Server.Web`
 
 - `ask(_:)`
+
+## Left out
+
+- One order that takes a product to a server and a database of its own. The product's release command, here `release`, moves its schema in steps that a person runs one by one, because pointing the product at its new database lies between them:
+  1. `release freeze <add-on> <schema>`: every write to the schema's tables is refused, and reads go on.
+  2. `release move <add-on> <schema> to <new add-on> <new schema>`: dumps the frozen schema, proves the dump in a scratch database, restores it in the new database, and compares the two.
+  3. Point the product at the new database.
+  4. The way back, before step 3: `release thaw <add-on> <schema>`. After it: `release freeze <new add-on> <new schema>`, then `release move <new add-on> <new schema> to <add-on> <third name>`, and point the product at that schema.
+
+  `release compare <add-on> <schema> with <new add-on> <new schema>` compares again at any time; it finds a difference as soon as the new schema takes a write.
+- What a move does not carry: owners, grants, extensions and large objects. The user of the new database owns the copy. A schema that needs an extension or another schema is refused before anything is written.

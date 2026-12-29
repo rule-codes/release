@@ -80,6 +80,11 @@
 
                 case .update:
                     if try await server.update(machine) == .unrecorded { return (1, "error: the tested pins were not recorded on main") }
+
+                case .freeze(let schema): try machine.freeze(schema)
+                case .thaw(let schema): try machine.thaw(schema)
+                case .move(let source, let target): try machine.move(source, to: target)
+                case .compare(let source, let target): try machine.compare(source, with: target)
                 }
                 return (0, nil)
             } catch {
@@ -135,8 +140,25 @@
             case "backup" where rest.isEmpty && names.isEmpty: return .backup
             case "rollback" where rest.isEmpty && names.isEmpty: return .rollback
             case "update" where rest.isEmpty && names.isEmpty: return .update
+            case "freeze" where names.isEmpty: return schema(rest).map { .freeze($0) }
+            case "thaw" where names.isEmpty: return schema(rest).map { .thaw($0) }
+            case "move" where names.isEmpty: return schemas(rest, between: "to").map { .move($0.source, to: $0.target) }
+            case "compare" where names.isEmpty: return schemas(rest, between: "with").map { .compare($0.source, with: $0.target) }
             default: return nil
             }
+        }
+
+        static func schema(_ words: ArraySlice<Swift.String>) -> Release.Server.Database.Schema? {
+            guard words.count == 2, let addon = words.first, let name = words.last, !addon.isEmpty, !addon.hasPrefix("-"), !name.isEmpty else { return nil }
+            return .init(addon: .init(_unchecked: addon), name: .init(name))
+        }
+
+        static func schemas(
+            _ words: ArraySlice<Swift.String>,
+            between word: Swift.String
+        ) -> (source: Release.Server.Database.Schema, target: Release.Server.Database.Schema)? {
+            guard words.count == 5, words.dropFirst(2).first == word, let source = schema(words.prefix(2)), let target = schema(words.suffix(2)) else { return nil }
+            return (source, target)
         }
 
         static let migrating = "migrating"
@@ -185,18 +207,17 @@
                 )
             )
             let now: @Sendable () -> Time.Instant = { Time.Instant.realtime() }
-            let vault: Release.Server.Vault =
-                if let database = server.database {
-                    .files(
-                        in: home / database.backup,
-                        product: server.product.underlying,
-                        local: try .named(Environment.read(Release.Server.Local.variable), user: Environment.read("USER")),
-                        program: program,
-                        now: now
-                    )
-                } else {
-                    .none
-                }
+            let local = try Release.Server.Local.named(Environment.read(Release.Server.Local.variable), user: Environment.read("USER"))
+            let vault: Release.Server.Vault
+            let moves: Release.Server.Vault
+            if let database = server.database {
+                let folder = home / database.backup
+                vault = .files(in: folder, product: server.product.underlying, local: local, program: program, now: now)
+                moves = .files(in: folder / Release.Server.Mover.folder, product: "move_\(server.product.underlying)", local: local, program: program, now: now)
+            } else {
+                vault = .none
+                moves = .none
+            }
             return Release.Server.Machine(
                 source: .git(server, clone: clone),
                 builder: .swift(
@@ -216,6 +237,8 @@
                 queue: .files(caches / releases, program: program),
                 ledger: .file(caches / ledger),
                 vault: vault,
+                moves: moves,
+                mover: .postgres(local: local, program: program),
                 secret: Release.Server.Publisher.keychain,
                 now: now,
                 pause: { await wait($0) },
@@ -371,6 +394,28 @@
 
                     `dry-run` is a release that ends before the push: it makes and proves a backup and says what would be refused, \
                     and nothing is pushed, deployed or recorded.
+
+                    Four orders move one schema to the database of another server. Each runs alone and may be run again. An \
+                    add-on is named as the host names it, and a schema is one argument, in quotes when it holds a space.
+
+                    `freeze <add-on> <schema>` makes every table of the schema refuse writes, with a text that says why, also \
+                    after the command ended. Reads go on. `thaw <add-on> <schema>` undoes it. Neither guards against a change \
+                    of the tables themselves, so migrate nothing meanwhile.
+
+                    `move <add-on> <schema> to <add-on> <schema>` dumps a frozen schema into the folder `moves` in that of the \
+                    backups, proves the dump by a restore in a scratch database on this machine, gives the copy its new name \
+                    there, and restores it without the freeze in the target, whole or not at all. Then it compares the two. It \
+                    refuses a source that takes writes and a target that holds a schema of that name, and never writes in the \
+                    source. Owners, grants and extensions do not move: the target's user owns the copy, and a schema that \
+                    needs an extension or another schema is refused at the proof. The target's PostgreSQL is not older than \
+                    pg_restore here.
+
+                    `compare <add-on> <schema> with <add-on> <schema>` prints the rows and a digest of each table, the next \
+                    value of each sequence, and how many columns, indexes, constraints and migrations each side has, and fails \
+                    when anything differs.
+
+                    The way back is a freeze of the new schema and a `move` the other way, into a schema with a new name: \
+                    the old one stays as it is, frozen, until it is thawed.
 
                     Start `founder` and `rollback` as the program itself, `.build/debug/<name>` in the command's package, \
                     and without the machine's release lock, so that they wait for no build and no other release.

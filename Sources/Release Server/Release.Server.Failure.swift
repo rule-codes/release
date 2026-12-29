@@ -44,6 +44,16 @@
             case unkept
 
             case replaced(Swift.String)
+
+            case unfrozen(Swift.String)
+
+            case unthawed(Swift.String)
+
+            case unmoved(Swift.String)
+
+            case uncompared(Swift.String)
+
+            case different(Swift.String)
         }
     }
 
@@ -79,6 +89,11 @@
             case .unkept: "no healthy image other than the running one is kept on this machine"
 
             case .replaced(let by): "replaced by \(by)"
+            case .unfrozen(let said): "the schema was not frozen:\n\(said)"
+            case .unthawed(let said): "the schema was not thawed:\n\(said)"
+            case .unmoved(let said): "the schema was not moved; its source is as it was:\n\(said)"
+            case .uncompared(let said): "the schemas were not compared:\n\(said)"
+            case .different(let said): "source and target are not proved the same:\n\(said)"
             }
         }
 

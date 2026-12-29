@@ -21,7 +21,7 @@
             _ = try output(arguments, at: address, in: nil)
         }
 
-        func ask(_ statement: Swift.String, at address: Release.Server.Database.Address, in database: Swift.String) throws(Release.Server.Cause) -> Swift.String {
+        func ask(_ statement: Swift.String, at address: Release.Server.Database.Address, in database: Swift.String? = nil) throws(Release.Server.Cause) -> Swift.String {
             try output(
                 ["psql", "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1", "--no-align", "--tuples-only", "--command", statement],
                 at: address,
