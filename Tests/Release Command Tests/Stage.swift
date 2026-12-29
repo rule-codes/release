@@ -91,7 +91,7 @@
                     self.state.withLock { $0.ran.append(input.configuration) }
                     return try Process.Running.spawn(input.configuration)
                 },
-                path: ["/usr/bin", "/bin"]
+                path: Release.Server.Command.path(existing: nil, home: tools.folder)
             )
         }
 

@@ -1,6 +1,7 @@
 #if Command
     import File_System
     import File_System_Interface
+    import ISO_9075_2
     import Process
     import Synchronization
     import Testing
@@ -59,6 +60,20 @@
             let next = try vault.restore(backup, schemas: schemas)
             #expect(try stage.scratches() == next.name.name)
             try vault.drop(next)
+        }
+
+        @Test
+        func `a database that holds nothing yet has a backup of nothing, and a wrong name is refused where it holds something`() throws {
+            let vault = try stage.vault
+            let schemas = [ISO.`9075`.`2`.Identifier("customer first")]
+            #expect(throws: Release.Server.Cause.self) { try vault.dump(schemas, at: .init(stage.address)) }
+
+            try stage.sql("DROP SCHEMA app, other, public CASCADE; CREATE SCHEMA public", in: stage.live)
+            stage.state.withLock { $0.later += .seconds(2) }
+            let backup = try vault.dump(schemas, at: .init(stage.address))
+            let scratch = try vault.restore(backup, schemas: schemas)
+            #expect(try vault.objects(in: scratch).isEmpty)
+            try vault.drop(scratch)
         }
 
         @Test

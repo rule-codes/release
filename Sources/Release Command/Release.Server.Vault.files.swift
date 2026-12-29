@@ -28,7 +28,14 @@
                     let part = try shelf.beside(backup, "part")
                     try shelf.enter(made)
                     do throws(Release.Server.Cause) {
-                        try tools.run(Self.dumping(input.schemas, to: part), at: input.address)
+                        do throws(Release.Server.Cause) {
+                            try tools.run(Self.dumping(input.schemas, to: part), at: input.address)
+                        } catch {
+                            guard "\(error)".contains("no matching schemas were found"),
+                                try tools.ask(Self.tables, at: input.address).trimming(where: \.isWhitespace) == "0"
+                            else { throw error }
+                            try tools.run(Self.dumping([], to: part), at: input.address)
+                        }
                         try tools.run(["mv", "-n", part.string, backup.file.string])
                         guard File.System.Reading.system.exists(at: backup.file), !File.System.Reading.system.exists(at: part) else {
                             throw .init("the finished dump did not get its name \(backup.file)")
@@ -80,9 +87,17 @@
             )
         }
 
+        /// How many tables, views and sequences a database holds, without PostgreSQL's own and those of an extension.
+        static let tables = """
+            SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+            WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND NOT starts_with(n.nspname, 'pg_') AND n.nspname <> 'information_schema' \
+            AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+            """
+
+        /// With no schema, the dump holds nothing: that is the backup of a database before its first release.
         static func dumping(_ schemas: [ISO.`9075`.`2`.Identifier], to file: Path::Path, of database: Swift.String? = nil) -> [Swift.String] {
             ["sh", "-c", #"umask 077; exec "$@""#, "sh", "pg_dump", "--format", "custom", "--no-owner", "--no-privileges"]
-                + schemas.flatMap { ["--schema", $0.delimited] }
+                + (schemas.isEmpty ? ["--exclude-schema", "*", "--exclude-extension", "*"] : schemas.flatMap { ["--schema", $0.delimited] })
                 + ["--exclude-table", "*.spatial_ref_sys", "--file", file.string]
                 + (database.map { ["--dbname", $0] } ?? [])
         }
