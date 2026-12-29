@@ -76,6 +76,7 @@
                     guard made.succeeded else { throw made.cause }
                     let copied = program.run(fixed + Self.copying(from: bin, to: resources), in: package)
                     guard copied.succeeded else { throw copied.cause }
+                    if let page = server.page { try Self.page(page, toolchain: toolchain, swift: swift, caching: caching, fixed: fixed, package: package, image: image, program: program) }
                 },
                 test: { input throws(Release.Server.Cause) in
                     let tested = program.run(fixed + Self.testing(swift, caching: caching, environment: input.environment), in: package)
@@ -88,6 +89,28 @@
                     if let unmet = Self.unmet(tested) { throw .init(unmet) }
                 }
             )
+        }
+
+        static func page(
+            _ page: Release.Server.Page,
+            toolchain: Release.Server.Toolchain,
+            swift: Path::Path,
+            caching: [Swift.String],
+            fixed: [Swift.String],
+            package: Path::Path,
+            image: Path::Path,
+            program: Process.Program
+        ) throws(Release.Server.Cause) {
+            let folder = package / page.folder
+            let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", Release.Server.Page.sdk(toolchain)] + caching
+            let built = program.run(build + ["--product", page.product.underlying], in: folder)
+            guard built.succeeded else { throw .init(tail(built)) }
+            let shown = Swift.String(program.run(build + ["--show-bin-path"], in: folder).output.trimming(where: \.isWhitespace))
+            guard !shown.isEmpty else { throw .init("swift build names no folder of the web client \(page.product.underlying)") }
+            let file = page.product.underlying + ".wasm"
+            let features = Release.Server.Page.features.map { "--enable-" + $0 }
+            let small = program.run(["wasm-opt", "-Oz", "--strip-debug"] + features + ["\(shown)/\(file)", "-o", "\(image)/\(file)"], in: folder)
+            guard small.succeeded else { throw small.cause }
         }
 
         package static func environment(home: Path::Path) -> [Swift.String] {

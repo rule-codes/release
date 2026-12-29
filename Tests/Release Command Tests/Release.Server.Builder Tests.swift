@@ -84,6 +84,30 @@
         }
 
         @Test
+        func `the web client is built for WebAssembly in its own folder, and stands smaller beside the binary`() throws {
+            let build = "/tools/bin/swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --cache-path /cache"
+            func page() throws(Release.Server.Cause) {
+                try Release.Server.Builder.page(
+                    .init(folder: "../product-web", product: "product-web"),
+                    toolchain: try .static644,
+                    swift: "/tools/bin/swift",
+                    caching: ["--cache-path", "/cache"],
+                    fixed: [],
+                    package: "/work/product-server",
+                    image: "/work/image",
+                    program: tools.program { _ in }
+                )
+            }
+            tools.answer(build, Tools.output(1, error: "error: no such module"))
+            #expect(throws: Release.Server.Cause.self) { try page() }
+            tools.answer(build, Tools.output(0, "/bin\n"))
+            try page()
+            #expect(tools.ran.contains(build + " --product product-web"))
+            #expect(tools.ran.last?.hasPrefix("wasm-opt -Oz --strip-debug --enable-bulk-memory ") == true)
+            #expect(tools.ran.last?.hasSuffix(" /bin/product-web.wasm -o /work/image/product-web.wasm") == true)
+        }
+
+        @Test
         func `a build that cannot go on says what was missing`() throws {
             let builder = try builder()
             tools.answer("/tools/bin/swift build", Tools.output(0, "/bin\n"))

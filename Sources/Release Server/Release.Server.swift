@@ -19,6 +19,8 @@
 
             @Default(nil) public let folder: Path::Path?
 
+            @Default(nil) public let page: Page?
+
             @Default(nil) public let check: Check?
 
             @Default([]) public let own: [Package.Resolution.Reference.Identity]
