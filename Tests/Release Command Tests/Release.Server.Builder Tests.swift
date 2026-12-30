@@ -122,6 +122,19 @@
         }
 
         @Test
+        func `a client whose packages SwiftPM did not settle on its first pass is built once more, and no other failure is`() {
+            for (error, times) in [("error: exhausted attempts to resolve the dependencies graph, with", 2), ("error: no such module", 1)] {
+                var ran = 0
+                let output = Release.Server.Builder.settled {
+                    ran += 1
+                    return ran == 1 ? Tools.output(1, error: error) : Tools.output(0, "built")
+                }
+                #expect(ran == times)
+                #expect(output.succeeded == (times == 2))
+            }
+        }
+
+        @Test
         func `a build that cannot go on says what was missing`() throws {
             let builder = try builder()
             tools.answer("/tools/bin/swift build", Tools.output(0, "/bin\n"))

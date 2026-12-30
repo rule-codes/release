@@ -106,7 +106,7 @@
             let opened = program.run(Self.opening, in: folder)
             guard opened.succeeded else { throw opened.cause }
             let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + page.kit.optimizing + caching
-            let built = program.run(build + ["--product", page.product.underlying], in: folder)
+            let built = Self.settled { program.run(build + ["--product", page.product.underlying], in: folder) }
             guard built.succeeded else { throw .init(tail(built)) }
             let shown = Swift.String(program.run(build + ["--show-bin-path"], in: folder).output.trimming(where: \.isWhitespace))
             guard !shown.isEmpty else { throw .init("swift build names no folder of the web client \(page.product.underlying)") }
@@ -117,6 +117,12 @@
             guard small.succeeded else { throw small.cause }
             let rid = program.run([objcopy(beside: swift).string, "--remove-section=\(Release.Server.Page.autolinking)", "\(image)/\(file)"], in: folder)
             guard rid.succeeded else { throw rid.cause }
+        }
+
+        static func settled(_ build: () -> Process.Output) -> Process.Output {
+            let first = build()
+            guard !first.succeeded, (first.error + first.output).contains("exhausted attempts to resolve the dependencies graph") else { return first }
+            return build()
         }
 
         static let opening = ["chmod", "-R", "u+w", "."]
