@@ -26,5 +26,14 @@
             )
             #expect(Release.Server.Contents.Comparison(source: source, target: source).differences == 0)
         }
+
+        @Test
+        func `two entries under one name are compared together, neither lost`() {
+            let source = Release.Server.Contents([.init(kind: .index, name: "a", value: "x"), .init(kind: .index, name: "a", value: "y")])
+            let target = Release.Server.Contents([.init(kind: .index, name: "a", value: "y")])
+            let comparison = Release.Server.Contents.Comparison(source: source, target: target)
+            #expect(comparison.differences == 1)
+            #expect(comparison.lines.last == "differs: index a\n  source: x\ny\n  target: y")
+        }
     }
 #endif
