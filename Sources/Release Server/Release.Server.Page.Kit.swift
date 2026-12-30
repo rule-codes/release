@@ -14,5 +14,12 @@
             case .embedded: "swift-\(toolchain.version)-RELEASE_wasm-embedded"
             }
         }
+
+        public var optimizing: [Swift.String] {
+            switch self {
+            case .full: []
+            case .embedded: ["-Xswiftc", "-Osize"]
+            }
+        }
     }
 #endif

@@ -108,7 +108,7 @@
             #expect(small?.hasSuffix(" /bin/product-web.wasm -o /work/image/product-web.wasm") == true)
             #expect(tools.ran.last == "/tools/bin/llvm-objcopy --remove-section=.swift1_autolink_entries /work/image/product-web.wasm")
 
-            let embedded = "/tools/bin/swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm-embedded --cache-path /cache"
+            let embedded = "/tools/bin/swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm-embedded -Xswiftc -Osize --cache-path /cache"
             tools.answer(embedded, Tools.output(0, "/small\n"))
             try page(.embedded)
             #expect(tools.ran.contains(embedded + " --product product-web"))

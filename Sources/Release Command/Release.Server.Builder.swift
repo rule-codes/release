@@ -102,7 +102,7 @@
             program: Process.Program
         ) throws(Release.Server.Cause) {
             let folder = package / page.folder
-            let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + caching
+            let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + page.kit.optimizing + caching
             let built = program.run(build + ["--product", page.product.underlying], in: folder)
             guard built.succeeded else { throw .init(tail(built)) }
             let shown = Swift.String(program.run(build + ["--show-bin-path"], in: folder).output.trimming(where: \.isWhitespace))
