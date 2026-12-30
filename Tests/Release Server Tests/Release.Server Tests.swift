@@ -27,6 +27,7 @@
             var silent = false
             var unproven: String?
             var tested: [[Environment.Name: String]] = []
+            var started: [Release.Server.Container] = []
             var committed = "c1"
             var commits: [String] = []
             var pinned: [Git.Object.ID: String] = [:]
@@ -217,7 +218,10 @@
                 ),
                 engine: .init(
                     network: { _ in },
-                    start: { input throws(Release.Server.Cause) in try self.attempt("start \(input.container.name)") },
+                    start: { input throws(Release.Server.Cause) in
+                        self.state.withLock { $0.started.append(input.container) }
+                        try self.attempt("start \(input.container.name)")
+                    },
                     execute: { _ in "" },
                     run: { input throws(Release.Server.Cause) in
                         self.state.withLock { $0.ran.append((input.arguments, input.environment, input.reach)) }
@@ -989,6 +993,7 @@
             let events = world.read(\.events)
             #expect(events.contains { $0.hasPrefix("start check-product-database") })
             #expect(events.last?.hasPrefix("remove") == true)
+            #expect(world.read(\.started).first?.environment[try .init("POSTGRES_INITDB_ARGS")] == "--set max_locks_per_transaction=1024")
         }
 
         @Test

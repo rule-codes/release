@@ -53,6 +53,8 @@
 
         static let lines: Cardinal = 40
 
+        static let locks = "--set max_locks_per_transaction=1024"
+
         static let published: IETF.RFC.`3986`.URI.Port = 5432
 
         func run(
@@ -91,7 +93,10 @@
                 return "the network of the database server was not made:\n\(error.text)"
             }
             do throws(Release.Server.Cause) {
-                let environment = [try Self.variable("POSTGRES_HOST_AUTH_METHOD"): "trust"]
+                let environment = [
+                    try Self.variable("POSTGRES_HOST_AUTH_METHOD"): "trust",
+                    try Self.variable("POSTGRES_INITDB_ARGS"): Self.locks,
+                ]
                 try engine.start(.init(name: names.database, image: try Self.postgres(), network: names.network, environment: environment, port: Self.published))
             } catch {
                 return "the database server did not start:\n\(error.text)"
