@@ -408,10 +408,12 @@
 
                     `move <add-on> <schema> to <add-on> <schema>` dumps a frozen schema into the folder `moves` in that of the \
                     backups, proves the dump by a restore in a scratch database on this machine, gives the copy its new name \
-                    there, and restores it without the freeze in the target, whole or not at all. Then it compares the two. It \
+                    there, and builds it without the freeze in the target, whole or not at all. Then it compares the two. It \
                     refuses a source that takes writes and a target that holds a schema of that name, and never writes in the \
                     source. Owners, grants and extensions do not move: the target's user owns the copy, and a schema that \
-                    needs an extension or another schema is refused at the proof. The target's PostgreSQL is not older than \
+                    needs an extension or another schema is refused at the proof. The rows go in small compressed \
+                    pieces, each over its own connection and again when that breaks, at most thirty times. The target must offer \
+                    the extension pgcrypto, which leaves again when the move ends, and its PostgreSQL is not older than \
                     pg_restore here.
 
                     `compare <add-on> <schema> with <add-on> <schema>` prints the rows and a digest of each table, the next \

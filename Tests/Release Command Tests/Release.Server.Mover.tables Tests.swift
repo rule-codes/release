@@ -12,6 +12,32 @@
         }
 
         @Test
+        func `an upload that its connection broke is sent again, and one that the server refused is not`() throws {
+            var sent = 0
+            try Release.Server.Mover.again { () throws(Release.Server.Cause) in
+                sent += 1
+                if sent < 4 { throw .init("pg_restore: error: could not execute query: SSL error: tls alert bad record mac") }
+            }
+            #expect(sent == 4)
+            sent = 0
+            #expect(throws: Release.Server.Cause.self) {
+                try Release.Server.Mover.again { () throws(Release.Server.Cause) in
+                    sent += 1
+                    throw .init("ERROR: schema \"app\" already exists")
+                }
+            }
+            #expect(sent == 1)
+            sent = 0
+            #expect(throws: Release.Server.Cause.self) {
+                try Release.Server.Mover.again { () throws(Release.Server.Cause) in
+                    sent += 1
+                    throw .init("server closed the connection unexpectedly")
+                }
+            }
+            #expect(sent == Release.Server.Mover.uploads)
+        }
+
+        @Test
         func `a schema move is ordered by an add-on and a schema on each side`() {
             let old = Release.Server.Database.Schema(addon: "a", name: .init("my app"))
             let new = Release.Server.Database.Schema(addon: "b", name: .init("app"))

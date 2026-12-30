@@ -31,13 +31,7 @@
                         _ = try tools.ask("ALTER SCHEMA \(input.schema.delimited) RENAME TO \(input.name.delimited)", at: local.address, in: copy)
                         naming = try tools.ask(Self.naming(input.schema, in: input.name), at: local.address, in: copy).split(separator: "\n").map(Swift.String.init)
                     }
-                    guard let file = Path::Path(checking: "\(input.backup.file).moved") else { throw .init("\(input.backup.file) takes no name beside it") }
-                    defer { do { try File.System.Writing.system.delete(at: file, contents: .kept) } catch {} }
-                    try tools.run(Release.Server.Vault.dumping([input.name], to: file, of: copy), at: local.address)
-                    try tools.run(
-                        ["pg_restore", "--single-transaction", "--exit-on-error", "--no-owner", "--no-privileges", "--dbname", "", file.string],
-                        at: input.address
-                    )
+                    try Self.carry(input.name, from: local.address, in: copy, to: input.address, beside: input.backup.file, tools: tools)
                     return naming
                 },
                 rename: { input throws(Release.Server.Cause) in
@@ -50,7 +44,75 @@
             )
         }
 
+        private static func carry(
+            _ schema: ISO.`9075`.`2`.Identifier,
+            from local: Release.Server.Database.Address,
+            in copy: Swift.String,
+            to target: Release.Server.Database.Address,
+            beside backup: Path::Path,
+            tools: Release.Server.Tools
+        ) throws(Release.Server.Cause) {
+            guard let shape = Path::Path(checking: "\(backup).moved"), let piece = Path::Path(checking: "\(backup).piece") else {
+                throw .init("\(backup) takes no name beside it")
+            }
+            defer { for file in [shape, piece] { do { try File.System.Writing.system.delete(at: file, contents: .kept) } catch {} } }
+            let arriving = Self.arriving(schema)
+            _ = try tools.ask("ALTER SCHEMA \(schema.delimited) RENAME TO \(arriving.delimited)", at: local, in: copy)
+            try tools.run(Release.Server.Vault.dumping([arriving], to: shape, of: copy) + ["--schema-only"], at: local)
+            _ = try tools.ask(Self.preparing(), at: local, in: copy)
+            _ = try tools.ask(Self.cutting(arriving), at: local, in: copy)
+            let restoring = ["pg_restore", "--single-transaction", "--exit-on-error", "--no-owner", "--no-privileges", "--dbname", ""]
+            do throws(Release.Server.Cause) {
+                try Self.again { () throws(Release.Server.Cause) in
+                    _ = try tools.ask(Self.leaving(arriving), at: target)
+                    _ = try tools.ask(Self.preparing(), at: target)
+                    try tools.run(restoring + ["--section", "pre-data", shape.string], at: target)
+                }
+                let numbers = try tools.ask("SELECT n FROM \(Self.halfway.delimited).pieces ORDER BY n", at: local, in: copy).split(separator: "\n").map(Swift.String.init)
+                let place = Self.literal(piece.string)
+                for number in numbers {
+                    _ = try tools.asking(
+                        ["\\copy (SELECT landing, body FROM \(Self.halfway.delimited).pieces WHERE n = \(number)) TO \(place) (FORMAT binary)"],
+                        at: local,
+                        in: copy
+                    )
+                    try Self.again { () throws(Release.Server.Cause) in
+                        _ = try tools.asking(
+                            ["CREATE TEMP TABLE piece (landing text, body bytea)", "\\copy pg_temp.piece FROM \(place) (FORMAT binary)", Self.landing(number)],
+                            at: target
+                        )
+                    }
+                }
+                let counters = try tools.ask(Self.counters(arriving), at: local, in: copy)
+                if counters.contains("setval") { try Self.again { () throws(Release.Server.Cause) in _ = try tools.ask(counters, at: target) } }
+                try Self.again { () throws(Release.Server.Cause) in try tools.run(restoring + ["--section", "post-data", shape.string], at: target) }
+                try Self.again { () throws(Release.Server.Cause) in _ = try tools.ask(Self.leaving(nil), at: target) }
+                _ = try tools.ask("ALTER SCHEMA \(arriving.delimited) RENAME TO \(schema.delimited)", at: target)
+            } catch {
+                do throws(Release.Server.Cause) { try Self.again { () throws(Release.Server.Cause) in _ = try tools.ask(Self.leaving(arriving), at: target) } } catch let left {
+                    throw .init("\(error.text)\nthe schemas \(Self.halfway.delimited) and \(arriving.delimited), half made, were not removed from the target:\n\(left.text)")
+                }
+                throw error
+            }
+        }
+
         static let folder: Path::Path = "moves"
+
+        static let uploads = 30
+
+        static func again(_ upload: () throws(Release.Server.Cause) -> Void) throws(Release.Server.Cause) {
+            for _ in 1..<Self.uploads {
+                do throws(Release.Server.Cause) { return try upload() } catch {
+                    guard Self.broke(error.text) else { throw error }
+                }
+            }
+            try upload()
+        }
+
+        static func broke(_ text: Swift.String) -> Bool {
+            ["bad record mac", "SSL SYSCALL error", "server closed the connection unexpectedly", "could not receive data from server", "could not send data to server", "timeout expired"]
+                .contains { text.contains($0) }
+        }
 
         static func standing(in text: Swift.String) throws(Release.Server.Cause) -> Release.Server.Standing? {
             guard let line = text.split(separator: "\n").first else { return nil }
