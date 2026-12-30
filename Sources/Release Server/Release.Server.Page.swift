@@ -6,12 +6,12 @@
             public let folder: Path::Path
 
             public let product: Package.Product.Name
+
+            @Default(.full) public let kit: Kit
         }
     }
 
     extension Release.Server.Page {
-        public static func sdk(_ toolchain: Release.Server.Toolchain) -> Swift.String { "swift-\(toolchain.version)-RELEASE_wasm" }
-
         public static let features = ["bulk-memory", "multivalue", "mutable-globals", "nontrapping-float-to-int", "reference-types", "sign-ext"]
     }
 #endif
