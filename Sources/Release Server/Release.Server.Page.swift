@@ -13,5 +13,7 @@
 
     extension Release.Server.Page {
         public static let features = ["bulk-memory", "multivalue", "mutable-globals", "nontrapping-float-to-int", "reference-types", "sign-ext"]
+
+        public static let autolinking = ".swift1_autolink_entries"
     }
 #endif

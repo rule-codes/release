@@ -86,9 +86,9 @@
         @Test
         func `the web client is built for WebAssembly in its own folder, and stands smaller beside the binary`() throws {
             let build = "/tools/bin/swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --cache-path /cache"
-            func page() throws(Release.Server.Cause) {
+            func page(_ kit: Release.Server.Page.Kit = .full) throws(Release.Server.Cause) {
                 try Release.Server.Builder.page(
-                    .init(folder: "../product-web", product: "product-web"),
+                    .init(folder: "../product-web", product: "product-web", kit: kit),
                     toolchain: try .static644,
                     swift: "/tools/bin/swift",
                     caching: ["--cache-path", "/cache"],
@@ -103,8 +103,16 @@
             tools.answer(build, Tools.output(0, "/bin\n"))
             try page()
             #expect(tools.ran.contains(build + " --product product-web"))
-            #expect(tools.ran.last?.hasPrefix("wasm-opt -Oz --strip-debug --enable-bulk-memory ") == true)
-            #expect(tools.ran.last?.hasSuffix(" /bin/product-web.wasm -o /work/image/product-web.wasm") == true)
+            let small = tools.ran.first { $0.hasPrefix("wasm-opt ") }
+            #expect(small?.hasPrefix("wasm-opt -Oz --strip-debug --strip-producers --strip-target-features --enable-bulk-memory ") == true)
+            #expect(small?.hasSuffix(" /bin/product-web.wasm -o /work/image/product-web.wasm") == true)
+            #expect(tools.ran.last == "/tools/bin/llvm-objcopy --remove-section=.swift1_autolink_entries /work/image/product-web.wasm")
+
+            let embedded = "/tools/bin/swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm-embedded --cache-path /cache"
+            tools.answer(embedded, Tools.output(0, "/small\n"))
+            try page(.embedded)
+            #expect(tools.ran.contains(embedded + " --product product-web"))
+            #expect(tools.ran.contains { $0.hasPrefix("wasm-opt ") && $0.contains(" /small/product-web.wasm ") })
         }
 
         @Test

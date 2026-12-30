@@ -109,8 +109,11 @@
             guard !shown.isEmpty else { throw .init("swift build names no folder of the web client \(page.product.underlying)") }
             let file = page.product.underlying + ".wasm"
             let features = Release.Server.Page.features.map { "--enable-" + $0 }
-            let small = program.run(["wasm-opt", "-Oz", "--strip-debug"] + features + ["\(shown)/\(file)", "-o", "\(image)/\(file)"], in: folder)
+            let stripping = ["--strip-debug", "--strip-producers", "--strip-target-features"]
+            let small = program.run(["wasm-opt", "-Oz"] + stripping + features + ["\(shown)/\(file)", "-o", "\(image)/\(file)"], in: folder)
             guard small.succeeded else { throw small.cause }
+            let rid = program.run([objcopy(beside: swift).string, "--remove-section=\(Release.Server.Page.autolinking)", "\(image)/\(file)"], in: folder)
+            guard rid.succeeded else { throw rid.cause }
         }
 
         package static func environment(home: Path::Path) -> [Swift.String] {
