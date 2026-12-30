@@ -85,7 +85,7 @@
                 throw .stopped("\(tag) was built and checked, and is not pushed, as asked; the commit \(commit.short) is not recorded")
             }
             try machine.current(ticket)
-            let image = try await push(tag, machine)
+            let image = try await push(tag, again: Self.again(commit, mode, moved), machine)
             machine.log("image \(image)")
             took("the push")
             do throws(Cause) { try machine.ledger.keep(image, commit: commit.id) } catch {
@@ -227,13 +227,26 @@
             return moving.isEmpty ? .pinned : .own(moving)
         }
 
-        func push(_ tag: OCI.Distribution.Reference, _ machine: Machine) async throws(Failure) -> OCI.Distribution.Reference {
+        static func again(_ commit: Commit, _ mode: Mode, _ moved: [Swift.String]) -> Swift.String? {
+            guard mode.named != nil || moved.isEmpty else { return nil }
+            let unless = mode.named == nil ? ", unless main or the pins have moved since" : ""
+            return "The image of \(commit.short) is built: give the same order again, and it is pushed without a new build\(unless)"
+        }
+
+        func push(_ tag: OCI.Distribution.Reference, again: Swift.String?, _ machine: Machine) async throws(Failure) -> OCI.Distribution.Reference {
             var attempt: Cardinal = 1
             while true {
                 do throws(Cause) { return try machine.registry.push(tag) } catch {
                     let said = error.text.lowercased()
-                    guard attempt < Waits.pushes, !said.contains("denied"), !said.contains("unauthorized") else { throw .unpushed(error.text) }
-                    machine.log("the push of \(tag) failed; trying again after \(Self.seconds(Waits.interval)) s:\n\(error.text)")
+                    guard !said.contains("unauthorized") else { throw .unpushed(error.text) }
+                    let denied = said.contains("denied")
+                    guard attempt < Waits.pushes else {
+                        guard denied else { throw .unpushed(error.text) }
+                        let advice = again.map { "\n\($0)" } ?? ""
+                        throw .unpushed("\(error.text)\nthe push was tried \(attempt) times, and the registry refused the last one\(advice)")
+                    }
+                    let what = denied ? "the registry refused the push of \(tag); it is tried" : "the push of \(tag) failed; trying"
+                    machine.log("\(what) again after \(Self.seconds(Waits.interval)) s:\n\(error.text)")
                     await machine.pause(Waits.interval)
                     attempt = attempt.add.saturating(.one)
                 }

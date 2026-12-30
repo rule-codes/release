@@ -1086,19 +1086,43 @@
         }
 
         @Test
-        func `a push the registry refuses is not tried again`() async throws {
+        func `a push the registry refuses once is tried again and releases`() async throws {
             let world = World { $0.unpushes = ["denied: requested access to the resource is denied"] }
+            let outcome = try await Release.Server.example.run(world.machine)
+            #expect(outcome.image == World.image(c1))
+            #expect(world.read(\.events).filter { $0 == "push" }.count == 2)
+            #expect(world.logged.contains("the registry refused the push"))
+        }
+
+        @Test
+        func `a push the registry refuses every time says how often it was tried`() async throws {
+            let world = World { $0.unpushed = "error from registry: denied" }
             let server = try Release.Server.example
             do throws(Release.Server.Failure) {
                 _ = try await server.run(world.machine)
                 Issue.record("released")
             } catch {
-                guard case .unpushed = error else {
-                    Issue.record("not unpushed: \(error)")
-                    return
-                }
+                #expect(error.reason.contains("error from registry: denied"))
+                #expect(error.reason.contains("the push was tried 3 times"))
+            }
+            #expect(world.read(\.events).filter { $0 == "push" }.count == 3)
+        }
+
+        @Test
+        func `a push that no sign-in was accepted for is not tried again`() async throws {
+            let world = World { $0.unpushed = "unauthorized: authentication required" }
+            let server = try Release.Server.example
+            await #expect(throws: Release.Server.Failure.unpushed("unauthorized: authentication required")) {
+                try await server.run(world.machine)
             }
             #expect(world.read(\.events).filter { $0 == "push" }.count == 1)
+        }
+
+        @Test
+        func `the same order goes on from a built image only where its commit stays`() {
+            let commit = Release.Server.Commit(id: World.id("c1"))
+            #expect(Release.Server.again(commit, .at(commit.id), [])?.contains("give the same order again") == true)
+            #expect(Release.Server.again(commit, .normal, ["moved"]) == nil)
         }
 
         @Test
