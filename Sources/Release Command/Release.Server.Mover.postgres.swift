@@ -40,6 +40,10 @@
                     )
                     return naming
                 },
+                rename: { input throws(Release.Server.Cause) in
+                    _ = try tools.ask("ALTER SCHEMA \(input.schema.delimited) RENAME TO \(input.name.delimited)", at: input.address)
+                    return try tools.ask(Self.naming(input.schema, in: input.name), at: input.address).split(separator: "\n").map(Swift.String.init)
+                },
                 contents: { input throws(Release.Server.Cause) in
                     try Self.contents(in: tools.ask(Self.listing(input.schema), at: input.address))
                 }

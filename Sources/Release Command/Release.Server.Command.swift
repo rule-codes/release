@@ -84,6 +84,8 @@
                 case .freeze(let schema): try machine.freeze(schema)
                 case .thaw(let schema): try machine.thaw(schema)
                 case .move(let source, let target): try machine.move(source, to: target)
+                case .copy(let source, let target): try machine.copy(source, to: target)
+                case .rename(let source, let target): try machine.rename(source, to: target)
                 case .compare(let source, let target): try machine.compare(source, with: target)
                 }
                 return (0, nil)
@@ -143,6 +145,8 @@
             case "freeze" where names.isEmpty: return schema(rest).map { .freeze($0) }
             case "thaw" where names.isEmpty: return schema(rest).map { .thaw($0) }
             case "move" where names.isEmpty: return schemas(rest, between: "to").map { .move($0.source, to: $0.target) }
+            case "copy" where names.isEmpty: return schemas(rest, between: "to").map { .copy($0.source, to: $0.target) }
+            case "rename" where names.isEmpty: return schemas(rest, between: "to").flatMap { $0.source.addon == $0.target.addon ? .rename($0.source, to: $0.target) : nil }
             case "compare" where names.isEmpty: return schemas(rest, between: "with").map { .compare($0.source, with: $0.target) }
             default: return nil
             }
@@ -395,7 +399,7 @@
                     `dry-run` is a release that ends before the push: it makes and proves a backup and says what would be refused, \
                     and nothing is pushed, deployed or recorded.
 
-                    Four orders move one schema to the database of another server. Each runs alone and may be run again. An \
+                    Six orders move one schema to the database of another server. Each runs alone and may be run again. An \
                     add-on is named as the host names it, and a schema is one argument, in quotes when it holds a space.
 
                     `freeze <add-on> <schema>` makes every table of the schema refuse writes, with a text that says why, also \
@@ -414,8 +418,13 @@
                     value of each sequence, and how many columns, indexes, constraints and migrations each side has, and fails \
                     when anything differs.
 
-                    The way back is a freeze of the new schema and a `move` the other way, into a schema with a new name: \
-                    the old one stays as it is, frozen, until it is thawed.
+                    `copy <add-on> <schema> to <add-on> <schema>` does what `move` does with a schema that goes on taking \
+                    writes, for a rehearsal: it needs no freeze, and compares nothing, since the source may be ahead at once.
+
+                    `rename <add-on> <schema> to <add-on> <schema>` gives a frozen schema another name in its own database.
+
+                    The way back is a freeze of the new schema, a `rename` of the old one, which stays as it is and frozen, \
+                    and a `move` the other way into the name that is free now, where the old server reads it.
 
                     Start `founder` and `rollback` as the program itself, `.build/debug/<name>` in the command's package, \
                     and without the machine's release lock, so that they wait for no build and no other release.

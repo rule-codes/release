@@ -87,9 +87,7 @@
                 old = try host.address(of: source.addon)
                 new = try host.address(of: target.addon)
                 try refuse(unfrozen: source, at: old)
-                guard try mover.standing(of: target.name, at: new) == nil else {
-                    throw .init("there is already \(target); a move writes only a schema that it makes")
-                }
+                try refuse(taken: target, at: new)
             } catch { throw .unmoved("\(error.text)\nnothing was written in the target") }
 
             do throws(Release.Server.Cause) { try carry(source, from: old, to: target, at: new) } catch {
@@ -104,6 +102,32 @@
             }
         }
 
+        public func copy(_ source: Release.Server.Database.Schema, to target: Release.Server.Database.Schema) throws(Release.Server.Failure) {
+            let old: Release.Server.Database.Address
+            let new: Release.Server.Database.Address
+            do throws(Release.Server.Cause) {
+                old = try host.address(of: source.addon)
+                new = try host.address(of: target.addon)
+                guard try mover.standing(of: source.name, at: old) != nil else { throw source.absent }
+                try refuse(taken: target, at: new)
+            } catch { throw .unmoved("\(error.text)\nnothing was written in the target") }
+            do throws(Release.Server.Cause) { try carry(source, from: old, to: target, at: new) } catch {
+                throw .unmoved("\(error.text)\n\(standing(target, at: new))")
+            }
+            log("copied \(source) into \(target); the source goes on taking writes")
+        }
+
+        public func rename(_ schema: Release.Server.Database.Schema, to target: Release.Server.Database.Schema) throws(Release.Server.Failure) {
+            do throws(Release.Server.Cause) {
+                guard schema.addon == target.addon else { throw .init("a new name moves no schema to another database") }
+                let address = try host.address(of: schema.addon)
+                try refuse(unfrozen: schema, at: address)
+                try refuse(taken: target, at: address)
+                tell(try mover.rename(schema.name, to: target.name, at: address), of: schema.name)
+                log("\(schema) is now \(target), and still frozen")
+            } catch { throw .unrenamed(error.text) }
+        }
+
         private func contents(of schema: Release.Server.Database.Schema) throws(Release.Server.Cause) -> Release.Server.Contents {
             let address = try host.address(of: schema.addon)
             guard try mover.standing(of: schema.name, at: address) != nil else { throw schema.absent }
@@ -113,6 +137,17 @@
         private func refuse(unfrozen schema: Release.Server.Database.Schema, at address: Release.Server.Database.Address) throws(Release.Server.Cause) {
             guard let standing = try mover.standing(of: schema.name, at: address) else { throw schema.absent }
             guard standing.refusing else { throw .init("\(schema) is not frozen: \(standing.frozen) of its \(standing.tables) tables refuse writes") }
+        }
+
+        private func refuse(taken target: Release.Server.Database.Schema, at address: Release.Server.Database.Address) throws(Release.Server.Cause) {
+            guard try mover.standing(of: target.name, at: address) == nil else {
+                throw .init("there is already \(target); a move writes only a schema that it makes")
+            }
+        }
+
+        private func tell(_ naming: [Swift.String], of name: ISO.`9075`.`2`.Identifier) {
+            guard !naming.isEmpty else { return }
+            log("the text of these functions may name the schema \(name.delimited), which a new name does not change: \(naming.joined(separator: ", "))")
         }
 
         private func carry(
@@ -130,9 +165,7 @@
                 }
             }
             log("restored the dump in a scratch database")
-            let naming = try mover.carry(source.name, of: scratch, beside: backup, to: new, as: target.name)
-            guard !naming.isEmpty else { return }
-            log("the text of these functions may name the schema \(source.name.delimited), which a new name does not change: \(naming.joined(separator: ", "))")
+            tell(try mover.carry(source.name, of: scratch, beside: backup, to: new, as: target.name), of: source.name)
         }
 
         private func standing(_ target: Release.Server.Database.Schema, at address: Release.Server.Database.Address) -> Swift.String {

@@ -275,7 +275,9 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
   1. `release freeze <add-on> <schema>`: every write to the schema's tables is refused, and reads go on.
   2. `release move <add-on> <schema> to <new add-on> <new schema>`: dumps the frozen schema, proves the dump in a scratch database, restores it in the new database, and compares the two.
   3. Point the product at the new database.
-  4. The way back, before step 3: `release thaw <add-on> <schema>`. After it: `release freeze <new add-on> <new schema>`, then `release move <new add-on> <new schema> to <add-on> <third name>`, and point the product at that schema.
+  4. The way back, before step 3: `release thaw <add-on> <schema>`. After it: `release freeze <new add-on> <new schema>`, `release rename <add-on> <schema> to <add-on> <third name>`, `release move <new add-on> <new schema> to <add-on> <schema>`, and point the product at its old database.
+
+  `release copy <add-on> <schema> to <new add-on> <new schema>` copies a schema that goes on taking writes, for a rehearsal.
 
   `release compare <add-on> <schema> with <new add-on> <new schema>` compares again at any time; it finds a difference as soon as the new schema takes a write.
 - What a move does not carry: owners, grants, extensions and large objects. The user of the new database owns the copy. A schema that needs an extension or another schema is refused before anything is written.

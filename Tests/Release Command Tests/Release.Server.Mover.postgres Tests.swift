@@ -88,6 +88,41 @@
         }
 
         @Test
+        func `the way back puts a write made after the switch under the name the old server reads, and keeps the old schema`() throws {
+            let machine = try pair.machine
+            let kept = Release.Server.Database.Schema(addon: "old", name: .init("app before"))
+            #expect(
+                try pair.refusal { machine throws(Release.Server.Failure) in try machine.rename(Pair.old, to: kept) }
+                    == "the schema kept its name:\nthe schema \"app\" of old is not frozen: 0 of its 5 tables refuse writes"
+            )
+            try machine.freeze(Pair.old)
+            try machine.move(Pair.old, to: Pair.new)
+            _ = try pair.sql("INSERT INTO people (email) VALUES ('after@switch.example')", at: Pair.new)
+            try machine.freeze(Pair.new)
+            #expect(try pair.refusal { machine throws(Release.Server.Failure) in try machine.rename(Pair.old, to: Pair.old) }.contains("there is already"))
+            try machine.rename(Pair.old, to: kept)
+            #expect(pair.log.last == #"the schema "app" of old is now the schema "app before" of old, and still frozen"#)
+            pair.stage.state.withLock { $0.later += .seconds(2) }
+            try machine.move(Pair.new, to: Pair.old)
+            #expect(try pair.sql("SELECT count(*) FROM people WHERE email = 'after@switch.example'", at: Pair.old) == "1")
+            #expect(try pair.sql("SELECT count(*) FROM people", at: kept) == "3")
+            #expect(throws: Release.Server.Cause.self) { try pair.sql("DELETE FROM people", at: kept) }
+            _ = try pair.sql("INSERT INTO people (email) VALUES ('back@home.example')", at: Pair.old)
+        }
+
+        @Test
+        func `a copy leaves its source taking writes, and writes only a schema that it makes`() throws {
+            let machine = try pair.machine
+            let before = try pair.contents()
+            try machine.copy(Pair.old, to: Pair.new)
+            #expect(try pair.contents() == before)
+            #expect(try pair.mover.contents(of: Pair.new.name, at: .init(pair.stage.address.replacing(pair.stage.live, with: pair.next))) == before)
+            _ = try pair.sql("INSERT INTO people (email) VALUES ('still@writes.example')", at: Pair.old)
+            pair.stage.state.withLock { $0.later += .seconds(2) }
+            #expect(try pair.refusal { machine throws(Release.Server.Failure) in try machine.copy(Pair.old, to: Pair.new) }.contains("there is already"))
+        }
+
+        @Test
         func `a source that takes writes and a schema that is not there are refused`() throws {
             let open = try pair.refusal { machine throws(Release.Server.Failure) in try machine.move(Pair.old, to: Pair.new) }
             #expect(open.contains(#"the schema "app" of old is not frozen: 0 of its 5 tables refuse writes"#))

@@ -51,6 +51,8 @@
 
             case unmoved(Swift.String)
 
+            case unrenamed(Swift.String)
+
             case uncompared(Swift.String)
 
             case different(Swift.String)
@@ -91,6 +93,7 @@
             case .replaced(let by): "replaced by \(by)"
             case .unfrozen(let said): "the schema was not frozen:\n\(said)"
             case .unthawed(let said): "the schema was not thawed:\n\(said)"
+            case .unrenamed(let said): "the schema kept its name:\n\(said)"
             case .unmoved(let said): "the schema was not moved; its source is as it was:\n\(said)"
             case .uncompared(let said): "the schemas were not compared:\n\(said)"
             case .different(let said): "source and target are not proved the same:\n\(said)"

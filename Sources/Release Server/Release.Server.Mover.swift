@@ -19,6 +19,12 @@
                     as name: ISO.`9075`.`2`.Identifier
                 ) throws(Release.Server.Cause) -> [Swift.String]
 
+                func rename(
+                    _ schema: ISO.`9075`.`2`.Identifier,
+                    to name: ISO.`9075`.`2`.Identifier,
+                    at address: Release.Server.Database.Address
+                ) throws(Release.Server.Cause) -> [Swift.String]
+
                 func contents(of schema: ISO.`9075`.`2`.Identifier, at address: Release.Server.Database.Address) throws(Release.Server.Cause) -> Release.Server.Contents
             }
         }
@@ -32,6 +38,7 @@
                 freeze: { _ throws(Release.Server.Cause) in throw none },
                 thaw: { _ throws(Release.Server.Cause) in throw none },
                 carry: { _ throws(Release.Server.Cause) in throw none },
+                rename: { _ throws(Release.Server.Cause) in throw none },
                 contents: { _ throws(Release.Server.Cause) in throw none }
             )
         }
