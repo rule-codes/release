@@ -102,6 +102,7 @@
             program: Process.Program
         ) throws(Release.Server.Cause) {
             let folder = package / page.folder
+            try Self.pin(folder, as: package)
             let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + page.kit.optimizing + caching
             let built = program.run(build + ["--product", page.product.underlying], in: folder)
             guard built.succeeded else { throw .init(tail(built)) }
@@ -114,6 +115,12 @@
             guard small.succeeded else { throw small.cause }
             let rid = program.run([objcopy(beside: swift).string, "--remove-section=\(Release.Server.Page.autolinking)", "\(image)/\(file)"], in: folder)
             guard rid.succeeded else { throw rid.cause }
+        }
+
+        package static func pin(_ folder: Path::Path, as package: Path::Path) throws(Release.Server.Cause) {
+            let resolved: Path::Path = "Package.resolved"
+            guard let pins = Release.Server.Command.read(package / resolved) else { throw .init("the server has no pins at \(package / resolved)") }
+            try Release.Server.Command.write(pins, folder / resolved)
         }
 
         package static func environment(home: Path::Path) -> [Swift.String] {
