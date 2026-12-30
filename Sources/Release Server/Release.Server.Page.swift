@@ -7,7 +7,7 @@
 
             public let product: Package.Product.Name
 
-            @Default(.full) public let kit: Kit
+            @Default(Kit.full) public let kit: Kit
         }
     }
 
