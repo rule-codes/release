@@ -119,7 +119,7 @@
             guard rid.succeeded else { throw rid.cause }
         }
 
-        static let opening = ["sh", "-c", "if [ -d .build ]; then chmod -R u+w .build; fi"]
+        static let opening = ["chmod", "-R", "u+w", "."]
 
         package static func pin(_ folder: Path::Path, as package: Path::Path) throws(Release.Server.Cause) {
             let resolved: Path::Path = "Package.resolved"
