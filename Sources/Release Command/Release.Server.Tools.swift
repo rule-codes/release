@@ -29,6 +29,15 @@
             )
         }
 
+        func asking(_ statements: [Swift.String], at address: Release.Server.Database.Address, in database: Swift.String? = nil) throws(Release.Server.Cause) -> Swift.String {
+            try output(
+                ["sh", "-c", #"umask 077; exec "$@""#, "sh", "psql", "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1", "--single-transaction"]
+                    + statements.flatMap { ["--command", $0] },
+                at: address,
+                in: database
+            )
+        }
+
         private func output(
             _ arguments: [Swift.String],
             at address: Release.Server.Database.Address,

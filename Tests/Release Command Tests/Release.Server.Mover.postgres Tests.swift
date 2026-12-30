@@ -134,6 +134,18 @@
         }
 
         @Test
+        func `a table larger than one piece moves whole and in its own order`() throws {
+            _ = try pair.sql("CREATE TABLE long (n int, r text); INSERT INTO long SELECT i, repeat(md5(i::text), 100) FROM generate_series(1, 4000) i", at: Pair.old)
+            let machine = try pair.machine
+            try machine.freeze(Pair.old)
+            try machine.move(Pair.old, to: Pair.new)
+            #expect(try pair.sql("SELECT count(*) FROM (SELECT n, row_number() OVER (ORDER BY ctid) AS place FROM long) l WHERE n = place", at: Pair.new) == "4000")
+            #expect(try pair.schemas(in: pair.next) == "my app public")
+            #expect(try pair.stage.sql("SELECT count(*) FROM pg_extension WHERE extname = 'pgcrypto'", in: pair.next) == "0")
+            #expect(!pair.stage.dumps().contains { $0.hasSuffix(".piece") })
+        }
+
+        @Test
         func `a restore that fails halfway leaves nothing in the target and the source as it was`() throws {
             try pair.stage.sql(
                 """

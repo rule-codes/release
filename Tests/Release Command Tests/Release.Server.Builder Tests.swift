@@ -106,7 +106,9 @@
             tools.answer(build, Tools.output(0, "/bin\n"))
             try page()
             #expect(try tools.text("product-web/Package.resolved") == "the server's pins")
-            #expect(tools.ran.contains(build + " --product product-web"))
+            let opened = tools.ran.firstIndex(of: Release.Server.Builder.opening.joined(separator: " "))
+            let built = tools.ran.firstIndex(of: build + " --product product-web")
+            #expect(try #require(opened) < #require(built))
             let small = tools.ran.first { $0.hasPrefix("wasm-opt ") }
             #expect(small?.hasPrefix("wasm-opt -Oz --strip-debug --strip-producers --strip-target-features --enable-bulk-memory ") == true)
             #expect(small?.hasSuffix(" /bin/product-web.wasm -o /work/image/product-web.wasm") == true)

@@ -103,6 +103,8 @@
         ) throws(Release.Server.Cause) {
             let folder = package / page.folder
             try Self.pin(folder, as: package)
+            let opened = program.run(Self.opening, in: folder)
+            guard opened.succeeded else { throw opened.cause }
             let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + page.kit.optimizing + caching
             let built = program.run(build + ["--product", page.product.underlying], in: folder)
             guard built.succeeded else { throw .init(tail(built)) }
@@ -116,6 +118,8 @@
             let rid = program.run([objcopy(beside: swift).string, "--remove-section=\(Release.Server.Page.autolinking)", "\(image)/\(file)"], in: folder)
             guard rid.succeeded else { throw rid.cause }
         }
+
+        static let opening = ["sh", "-c", "if [ -d .build ]; then chmod -R u+w .build; fi"]
 
         package static func pin(_ folder: Path::Path, as package: Path::Path) throws(Release.Server.Cause) {
             let resolved: Path::Path = "Package.resolved"
