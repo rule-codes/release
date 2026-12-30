@@ -86,6 +86,9 @@
         @Test
         func `the web client is built for WebAssembly in its own folder, and stands smaller beside the binary`() throws {
             let build = "/tools/bin/swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --cache-path /cache"
+            try tools.write("product-server/Package.resolved", "the server's pins")
+            let server = try tools.path("product-server")
+            try tools.write("product-web/Package.resolved", "pins of an earlier release")
             func page() throws(Release.Server.Cause) {
                 try Release.Server.Builder.page(
                     .init(folder: "../product-web", product: "product-web"),
@@ -93,7 +96,7 @@
                     swift: "/tools/bin/swift",
                     caching: ["--cache-path", "/cache"],
                     fixed: [],
-                    package: "/work/product-server",
+                    package: server,
                     image: "/work/image",
                     program: tools.program { _ in }
                 )
@@ -102,6 +105,7 @@
             #expect(throws: Release.Server.Cause.self) { try page() }
             tools.answer(build, Tools.output(0, "/bin\n"))
             try page()
+            #expect(try tools.text("product-web/Package.resolved") == "the server's pins")
             #expect(tools.ran.contains(build + " --product product-web"))
             #expect(tools.ran.last?.hasPrefix("wasm-opt -Oz --strip-debug --enable-bulk-memory ") == true)
             #expect(tools.ran.last?.hasSuffix(" /bin/product-web.wasm -o /work/image/product-web.wasm") == true)

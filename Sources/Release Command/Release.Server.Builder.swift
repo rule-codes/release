@@ -102,6 +102,7 @@
             program: Process.Program
         ) throws(Release.Server.Cause) {
             let folder = package / page.folder
+            try Self.pin(folder, as: package)
             let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", Release.Server.Page.sdk(toolchain)] + caching
             let built = program.run(build + ["--product", page.product.underlying], in: folder)
             guard built.succeeded else { throw .init(tail(built)) }
@@ -111,6 +112,12 @@
             let features = Release.Server.Page.features.map { "--enable-" + $0 }
             let small = program.run(["wasm-opt", "-Oz", "--strip-debug"] + features + ["\(shown)/\(file)", "-o", "\(image)/\(file)"], in: folder)
             guard small.succeeded else { throw small.cause }
+        }
+
+        package static func pin(_ folder: Path::Path, as package: Path::Path) throws(Release.Server.Cause) {
+            let resolved: Path::Path = "Package.resolved"
+            guard let pins = Release.Server.Command.read(package / resolved) else { throw .init("the server has no pins at \(package / resolved)") }
+            try Release.Server.Command.write(pins, folder / resolved)
         }
 
         package static func environment(home: Path::Path) -> [Swift.String] {
