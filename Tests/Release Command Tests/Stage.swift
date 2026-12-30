@@ -197,7 +197,8 @@
                         return .init(commit: commit, said: "")
                     },
                     deployments: { _ in self.state.withLock { $0.deployed ? [.init(id: "d1", commit: commit, state: .running)] : [] } },
-                    address: { _ throws(Release.Server.Cause) in try .init(given) }
+                    address: { _ throws(Release.Server.Cause) in try .init(given) },
+                    database: { _ throws(Release.Server.Cause) in try .init(given) }
                 ),
                 publisher: .init { _ in .tokenless },
                 queue: .init(take: { _ in nil }, others: { _ in [] }, move: { _ in true }, end: { _ in }, stopped: { _ in false }, give: { _ in }),

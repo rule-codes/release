@@ -72,7 +72,8 @@
                         running: { _ in nil },
                         deploy: { _ throws(Release.Server.Cause) in throw .init("a move deploys nothing") },
                         deployments: { _ in [] },
-                        address: { input throws(Release.Server.Cause) in try .init(input.addon == "new" ? address.replacing(names.0, with: names.1) : address) }
+                        address: { _ throws(Release.Server.Cause) in throw .init("a move asks the account, not the application") },
+                        database: { input throws(Release.Server.Cause) in try .init(input.addon == "new" ? address.replacing(names.0, with: names.1) : address) }
                     ),
                     publisher: plain.publisher,
                     queue: plain.queue,

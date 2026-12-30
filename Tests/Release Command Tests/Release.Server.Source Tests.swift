@@ -112,7 +112,8 @@
                     deployments: { _ throws(Release.Server.Cause) in
                         deployed.withLock { commit in commit.map { [.init(id: .init(_unchecked: "d1"), commit: $0, state: .running)] } ?? [] }
                     },
-                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") },
+                    database: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
                 ),
                 publisher: .init { _ throws(Release.Server.Cause) in throw .init("this server publishes nothing") },
                 queue: .init(
@@ -216,7 +217,8 @@
                     deployments: { _ throws(Release.Server.Cause) in
                         deployed.withLock { commit in commit.map { [.init(id: .init(_unchecked: "d1"), commit: $0, state: .running)] } ?? [] }
                     },
-                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") },
+                    database: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
                 ),
                 publisher: .init { _ throws(Release.Server.Cause) in throw .init("this server publishes nothing") },
                 queue: .init(

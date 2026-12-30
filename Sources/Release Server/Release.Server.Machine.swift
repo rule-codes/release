@@ -44,7 +44,7 @@
     extension Release.Server.Machine {
         public func freeze(_ schema: Release.Server.Database.Schema) throws(Release.Server.Failure) {
             do throws(Release.Server.Cause) {
-                let address = try host.address(of: schema.addon)
+                let address = try host.database(named: schema.addon)
                 guard try mover.standing(of: schema.name, at: address) != nil else { throw schema.absent }
                 try mover.freeze(schema.name, at: address)
                 guard let standing = try mover.standing(of: schema.name, at: address), standing.refusing else {
@@ -56,7 +56,7 @@
 
         public func thaw(_ schema: Release.Server.Database.Schema) throws(Release.Server.Failure) {
             do throws(Release.Server.Cause) {
-                let address = try host.address(of: schema.addon)
+                let address = try host.database(named: schema.addon)
                 guard try mover.standing(of: schema.name, at: address) != nil else { throw schema.absent }
                 try mover.thaw(schema.name, at: address)
                 guard let standing = try mover.standing(of: schema.name, at: address), standing.writable else {
@@ -84,8 +84,8 @@
             let old: Release.Server.Database.Address
             let new: Release.Server.Database.Address
             do throws(Release.Server.Cause) {
-                old = try host.address(of: source.addon)
-                new = try host.address(of: target.addon)
+                old = try host.database(named: source.addon)
+                new = try host.database(named: target.addon)
                 try refuse(unfrozen: source, at: old)
                 try refuse(taken: target, at: new)
             } catch { throw .unmoved("\(error.text)\nnothing was written in the target") }
@@ -106,8 +106,8 @@
             let old: Release.Server.Database.Address
             let new: Release.Server.Database.Address
             do throws(Release.Server.Cause) {
-                old = try host.address(of: source.addon)
-                new = try host.address(of: target.addon)
+                old = try host.database(named: source.addon)
+                new = try host.database(named: target.addon)
                 guard try mover.standing(of: source.name, at: old) != nil else { throw source.absent }
                 try refuse(taken: target, at: new)
             } catch { throw .unmoved("\(error.text)\nnothing was written in the target") }
@@ -120,7 +120,7 @@
         public func rename(_ schema: Release.Server.Database.Schema, to target: Release.Server.Database.Schema) throws(Release.Server.Failure) {
             do throws(Release.Server.Cause) {
                 guard schema.addon == target.addon else { throw .init("a new name moves no schema to another database") }
-                let address = try host.address(of: schema.addon)
+                let address = try host.database(named: schema.addon)
                 try refuse(unfrozen: schema, at: address)
                 try refuse(taken: target, at: address)
                 tell(try mover.rename(schema.name, to: target.name, at: address), of: schema.name)
@@ -129,7 +129,7 @@
         }
 
         private func contents(of schema: Release.Server.Database.Schema) throws(Release.Server.Cause) -> Release.Server.Contents {
-            let address = try host.address(of: schema.addon)
+            let address = try host.database(named: schema.addon)
             guard try mover.standing(of: schema.name, at: address) != nil else { throw schema.absent }
             return try mover.contents(of: schema.name, at: address)
         }

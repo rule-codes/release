@@ -103,7 +103,8 @@
                     running: { _ in nil },
                     deploy: { _ throws(Release.Server.Cause) in throw .init("this test has no host") },
                     deployments: { _ throws(Release.Server.Cause) in [] },
-                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") },
+                    database: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
                 ),
                 registry: .init(
                     kept: { _ in nil },
@@ -169,7 +170,8 @@
                     deployments: { _ in
                         (0..<deployed.withLock { $0 }).map { .init(id: .init(_unchecked: "d\($0)"), commit: made, state: .running) }
                     },
-                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
+                    address: { _ throws(Release.Server.Cause) in throw .init("this test has no database") },
+                    database: { _ throws(Release.Server.Cause) in throw .init("this test has no database") }
                 ),
                 publisher: .init { _ in .tokenless },
                 queue: .init(take: { _ in 1 }, others: { _ in [] }, move: { _ in true }, end: { _ in }, stopped: { _ in stopped }, give: { _ in }),

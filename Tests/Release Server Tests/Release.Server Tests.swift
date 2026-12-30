@@ -275,7 +275,8 @@
                     address: { _ throws(Release.Server.Cause) in
                         try self.attempt("address")
                         return try .init("postgres://someone:s%40fe@live.example:6000/data")
-                    }
+                    },
+                    database: { _ throws(Release.Server.Cause) in throw .init("a release asks the application for its database") }
                 ),
                 publisher: .init { input throws(Release.Server.Cause) in
                     self.note("publish")
