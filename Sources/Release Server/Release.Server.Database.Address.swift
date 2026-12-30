@@ -55,4 +55,7 @@
 
         public var customMirror: Mirror { Mirror(self, children: []) }
     }
+
+    extension Release.Server.Database.Address: Swift.Equatable {}
+    extension Release.Server.Database.Address: Swift.Hashable {}
 #endif
