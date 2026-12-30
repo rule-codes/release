@@ -23,11 +23,16 @@
 
         static let host = Environment.read("POSTGRES_HOST")
 
+        /// The server's own password, where it asks for one.
+        static let secret = Environment.read("POSTGRES_PASSWORD")
+
         static var tool: [Swift.String: Swift.String] {
-            [
+            var tool = [
                 "PGHOST": host ?? "localhost", "PGPORT": Environment.read("POSTGRES_PORT") ?? "5432",
                 "PGUSER": Environment.read("POSTGRES_USER") ?? "swift", "PGDATABASE": Environment.read("POSTGRES_DB") ?? "swift_test",
             ]
+            tool["PGPASSWORD"] = secret
+            return tool
         }
 
         static let commit = Swift.String(repeating: "c1", count: 20)
@@ -44,7 +49,7 @@
         init() throws {
             var generator = SystemRandomNumberGenerator()
             word = "t" + Swift.String(generator.next(), radix: 36)
-            try sql("CREATE ROLE \(user) LOGIN")
+            try sql("CREATE ROLE \(user) LOGIN PASSWORD '\(Self.password)'")
             try sql("CREATE DATABASE \(live) OWNER \(user) TEMPLATE template0")
             try sql(
                 """
@@ -113,7 +118,8 @@
         var local: Release.Server.Local {
             get throws {
                 let tool = Self.tool
-                return try .init("postgres://\(tool["PGUSER"] ?? "")@\(tool["PGHOST"] ?? ""):\(tool["PGPORT"] ?? "")/postgres?sslmode=disable")
+                let password = Self.secret.map { ":\($0)" } ?? ""
+                return try .init("postgres://\(tool["PGUSER"] ?? "")\(password)@\(tool["PGHOST"] ?? ""):\(tool["PGPORT"] ?? "")/postgres?sslmode=disable")
             }
         }
 
