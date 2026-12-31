@@ -23,7 +23,6 @@
 
         static let host = Environment.read("POSTGRES_HOST")
 
-        /// The server's own password, where it asks for one.
         static let secret = Environment.read("POSTGRES_PASSWORD")
 
         static var tool: [Swift.String: Swift.String] {
