@@ -149,6 +149,9 @@
                 took("the web client's build")
                 try machine.current(ticket)
             }
+            keep(commit, machine)
+            took("the image")
+            try machine.current(ticket)
             let recorded = await record(commit, over: checkout.head, by: .all, saying: "every package at its latest, built and tested; nothing was deployed", machine)
             if recorded == .unrecorded {
                 try machine.current(ticket)
@@ -157,6 +160,16 @@
             }
             machine.log("the tested commit and its package list are on main. To release exactly these, give the order: at \(commit.id)")
             return .recorded
+        }
+
+        private func keep(_ commit: Commit, _ machine: Machine) {
+            do throws(Failure) {
+                let tag = try packaged(commit, machine)
+                machine.log("\(tag) is kept: a release at \(commit.short) does not build it again")
+            } catch {
+                machine.log("\(commit.short) keeps no image, so a release of it builds one:\n\(error.reason)")
+            }
+            machine.registry.prune(keeping: Self.kept)
         }
 
         func test(_ moved: [Swift.String], _ machine: Machine) async throws(Failure) {

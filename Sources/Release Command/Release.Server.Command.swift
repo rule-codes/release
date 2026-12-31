@@ -395,7 +395,9 @@
                     migrations it does not skip: going back does not undo a migration.
 
                     `update` moves every package to its latest, resolves the web client's packages where the server names one, runs the \
-                    server's tests beside a throwaway database, then builds the static Linux binary and the web client, and only then records the pins on main, where the next release takes them. When \
+                    server's tests beside a throwaway database, then builds the static Linux binary and the web client, makes the image of the tested commit, so that `at` that commit does not build it \
+                    again, and only then records the pins on main, where the next release takes them. When the image cannot be made, it says so and records the \
+                    pins all the same. As a release does, it keeps the newest three images besides the healthy ones and removes the older ones. When \
                     main moved meanwhile and its pins did not, it merges into the newer main, builds that and records it \
                     there; it runs the tests again only when Package.swift changed. It deploys nothing. Run it once on a day the server is released, and when a release stops because a \
                     package that is not the server's own is too old.

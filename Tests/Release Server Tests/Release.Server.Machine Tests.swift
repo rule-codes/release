@@ -102,7 +102,7 @@
             #expect(world.read(\.records).isEmpty)
         }
 
-        @Test(arguments: ["commit", "build", "test"])
+        @Test(arguments: ["commit", "build", "test", "image"])
         func `an update that is ended takes no step after the one that runs`(_ step: String) async throws {
             let world = World { $0.ending = step }
             await #expect(throws: Self.replaced) { try await Release.Server.example.update(world.machine) }

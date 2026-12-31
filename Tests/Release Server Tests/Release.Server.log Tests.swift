@@ -150,6 +150,8 @@
                     WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped
                     time: the tests took 0 s
                     time: the Linux build took 0 s
+                    ghcr.io/owner/product:c100000 is kept: a release at c100000 does not build it again
+                    time: the image took 0 s
                     main moved to e300000; c200000 merges c100000 into it
                     WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped
                     Package.swift changed on the newer main, so the tests ran again, on c200000, and pass
@@ -177,6 +179,8 @@
                     WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped
                     time: the tests took 0 s
                     time: the Linux build took 0 s
+                    ghcr.io/owner/product:c100000 is kept: a release at c100000 does not build it again
+                    time: the image took 0 s
                     main's own pins changed in e300000, so these do not replace them
                     main moved to e300000 since the fetch: the pins commit c100000 is not on main, and the next release starts from the pins main holds
                     main moved to e400000; merging c100000 again

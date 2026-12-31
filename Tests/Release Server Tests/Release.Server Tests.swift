@@ -37,6 +37,7 @@
             var retained: [Release.Server.Backup.Retention] = []
             var built = 0
             var kept: OCI.Distribution.Reference?
+            var images: [Git.Object.ID: OCI.Distribution.Reference] = [:]
             var unpushed: String?
             var unpushes: [String] = []
             var refused: String?
@@ -211,8 +212,11 @@
                     }
                 ),
                 registry: .init(
-                    kept: { _ in self.read(\.kept) },
-                    build: { _ throws(Release.Server.Cause) in try self.attempt("image") },
+                    kept: { input in self.read { $0.kept ?? $0.images[input.commit] } },
+                    build: { input throws(Release.Server.Cause) in
+                        try self.attempt("image")
+                        self.state.withLock { $0.images[input.commit] = input.tag }
+                    },
                     push: { input throws(Release.Server.Cause) in
                         self.note("push")
                         let transient = self.state.withLock { state in state.unpushes.isEmpty ? nil : state.unpushes.removeFirst() }
@@ -899,10 +903,36 @@
             let world = World()
             let pins = try await Release.Server.example.with(own: ["coordination"]).update(world.machine)
             #expect(pins == .recorded)
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test", "build", "record"])
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test", "build", "image", "record"])
             #expect(world.read(\.records) == [World.id("c1")])
             #expect(world.read(\.handovers).isEmpty)
             #expect(world.read(\.given) == [2])
+        }
+
+        @Test
+        func `a release at the commit an update tested does not build it again`() async throws {
+            let world = World {
+                $0.holding = [World.id("e1"): [World.id("c1")], World.id("c1"): [World.id("c0")]]
+                $0.noted = [World.image("dd"): World.id("c0")]
+            }
+            #expect(try await Release.Server.example.update(world.machine) == .recorded)
+            #expect(world.read(\.images).mapValues { $0.tag.map { "\($0)" } } == [World.id("c1"): World.short("c1")])
+            #expect(world.read(\.pruned) == [Release.Server.kept])
+            _ = try await Release.Server.example.run(world.machine, .at(World.id("c1")))
+            #expect(world.read(\.built) == 1)
+            #expect(world.read(\.events).filter { $0 == "image" }.count == 1)
+            #expect(world.logged.contains("was built from this commit \(World.short("c1")); it is not built again"))
+        }
+
+        @Test
+        func `an update that cannot make the image says so and records the pins`() async throws {
+            let world = World { $0.failing = ["image": "no space left on device"] }
+            #expect(try await Release.Server.example.update(world.machine) == .recorded)
+            #expect(world.read(\.records) == [World.id("c1")])
+            #expect(world.read(\.images).isEmpty)
+            #expect(world.logged.contains("\(World.short("c1")) keeps no image, so a release of it builds one:"))
+            #expect(world.logged.contains("no space left on device"))
+            #expect(world.logged.contains("time: the image took"))
         }
 
         @Test
@@ -914,11 +944,12 @@
             #expect(try await Release.Server.example.update(world.machine) == .recorded)
             #expect(
                 world.read(\.events) == [
-                    "prepare", "resolve", "commit", "test", "build", "record",
+                    "prepare", "resolve", "commit", "test", "build", "image", "record",
                     "prepare", "join \(World.short("c1")) to \(World.short("e3"))", "place \(World.short("c1"))", "commit", "build", "record",
                 ]
             )
             #expect(world.read(\.records) == [World.id("c1"), World.id("c2")])
+            #expect(Array(world.read(\.images).keys) == [World.id("c1")])
             #expect(world.logged.contains("the tests ran on \(World.short("c1")) and not again"))
         }
 
@@ -988,6 +1019,7 @@
                 try await Release.Server.example.update(world.machine)
             }
             #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test"])
+            #expect(world.read(\.images).isEmpty)
             #expect(world.read(\.records).isEmpty)
         }
 
@@ -1003,8 +1035,8 @@
         func `an update resolves the web client before its tests and builds it after the binary`() async throws {
             let world = World()
             #expect(try await Release.Server.paged.update(world.machine) == .recorded)
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "resolve client", "test", "build", "build client", "record"])
-            for step in ["the fetch", "the resolve", "the web client's resolve", "the tests", "the Linux build", "the web client's build"] {
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "resolve client", "test", "build", "build client", "image", "record"])
+            for step in ["the fetch", "the resolve", "the web client's resolve", "the tests", "the Linux build", "the web client's build", "the image"] {
                 #expect(world.logged.contains("time: \(step) took"))
             }
         }

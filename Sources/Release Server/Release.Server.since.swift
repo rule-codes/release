@@ -196,7 +196,6 @@
                 machine.log("\(kept) was built from this commit \(commit.short); it is not built again")
                 return (commit, kept, moved)
             }
-            let tag = try tagged(commit.short)
             do throws(Cause) {
                 try machine.builder.build()
                 took("the Linux build")
@@ -210,9 +209,15 @@
                 let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
                 throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode, before))
             }
-            do throws(Cause) { try machine.registry.build(tag, commit: commit.id) } catch { throw .unpackaged(error.text) }
+            let tag = try packaged(commit, machine)
             took("the image")
             return (commit, tag, moved)
+        }
+
+        func packaged(_ commit: Commit, _ machine: Machine) throws(Failure) -> OCI.Distribution.Reference {
+            let tag = try tagged(commit.short)
+            do throws(Cause) { try machine.registry.build(tag, commit: commit.id) } catch { throw .unpackaged(error.text) }
+            return tag
         }
 
         func tagged(_ text: Swift.String) throws(Failure) -> OCI.Distribution.Reference {
