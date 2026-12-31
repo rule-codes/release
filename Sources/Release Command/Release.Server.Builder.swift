@@ -105,6 +105,8 @@
             try Self.pin(folder, as: package)
             let opened = program.run(Self.opening, in: folder)
             guard opened.succeeded else { throw opened.cause }
+            let resolved = Self.settled { program.run(fixed + [swift.string, "package"] + caching + ["resolve", "--force-resolved-versions"], in: folder) }
+            guard resolved.succeeded else { throw .init(tail(resolved)) }
             let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + page.kit.optimizing + caching
             let built = Self.settled { program.run(build + ["--product", page.product.underlying], in: folder) }
             guard built.succeeded else { throw .init(tail(built)) }

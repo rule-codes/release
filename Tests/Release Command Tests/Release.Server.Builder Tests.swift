@@ -101,6 +101,11 @@
                     program: tools.program { _ in }
                 )
             }
+            let resolve = "/tools/bin/swift package --cache-path /cache resolve --force-resolved-versions"
+            tools.answer(resolve, Tools.output(1, error: "error: no such commit"))
+            #expect(throws: Release.Server.Cause.self) { try page() }
+            #expect(!tools.ran.contains { $0.hasPrefix(build) })
+            tools.answer(resolve, Tools.output(0))
             tools.answer(build, Tools.output(1, error: "error: no such module"))
             #expect(throws: Release.Server.Cause.self) { try page() }
             tools.answer(build, Tools.output(0, "/bin\n"))
@@ -108,7 +113,9 @@
             #expect(try tools.text("product-web/Package.resolved") == "the server's pins")
             let opened = tools.ran.firstIndex(of: Release.Server.Builder.opening.joined(separator: " "))
             let built = tools.ran.firstIndex(of: build + " --product product-web")
-            #expect(try #require(opened) < #require(built))
+            let resolved = tools.ran.firstIndex(of: resolve)
+            #expect(try #require(opened) < #require(resolved))
+            #expect(try #require(resolved) < #require(built))
             let small = tools.ran.first { $0.hasPrefix("wasm-opt ") }
             #expect(small?.hasPrefix("wasm-opt -Oz --strip-debug --strip-producers --strip-target-features --enable-bulk-memory ") == true)
             #expect(small?.hasSuffix(" /bin/product-web.wasm -o /work/image/product-web.wasm") == true)
