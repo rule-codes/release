@@ -46,7 +46,7 @@
         }
 
         deinit {
-            do { try stage.sql("DROP DATABASE IF EXISTS \(next) WITH (FORCE)") } catch { Issue.record("\(next): \(error)") }
+            do throws(Release.Server.Cause) { try stage.sql("DROP DATABASE IF EXISTS \(next) WITH (FORCE)") } catch { Issue.record("\(next): \(error)") }
         }
 
         var next: Swift.String { "next_\(stage.word)" }

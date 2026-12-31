@@ -64,7 +64,7 @@
 
         deinit {
             for statement in ["DROP DATABASE IF EXISTS \(live) WITH (FORCE)", "DROP ROLE IF EXISTS \(user)"] {
-                do { try sql(statement) } catch { Issue.record("\(statement): \(error)") }
+                do throws(Release.Server.Cause) { try sql(statement) } catch { Issue.record("\(statement): \(error)") }
             }
         }
 
@@ -75,7 +75,7 @@
         var folder: Path::Path { tools.folder / ("backup" as Path::Path) }
 
         @discardableResult
-        func sql(_ text: Swift.String, in database: Swift.String? = nil) throws -> Swift.String {
+        func sql(_ text: Swift.String, in database: Swift.String? = nil) throws(Release.Server.Cause) -> Swift.String {
             var configuration = Process.Spawn.Configuration(
                 executable: "/usr/bin/env",
                 arguments: ["psql", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set", "ON_ERROR_STOP=1", "--command", text],
@@ -84,7 +84,7 @@
             )
             for (name, value) in Self.tool { configuration.changes[name] = Swift.Array(value.utf8) }
             if let database { configuration.changes["PGDATABASE"] = Swift.Array(database.utf8) }
-            let ran = try Process.Running.spawn(configuration)
+            let ran = try Release.Server.Cause.of("psql could not be run") { () throws(Process.Error) in try Process.Running.spawn(configuration) }
             guard ran.succeeded else { throw ran.cause }
             return Swift.String(ran.output.trimming(where: \.isWhitespace))
         }
