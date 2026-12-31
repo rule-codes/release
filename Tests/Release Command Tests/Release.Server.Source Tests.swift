@@ -37,6 +37,32 @@
         }
 
         @Test
+        func `the file of migration names is the one in the release package of the released commit`() throws {
+            let tools = Tools()
+            let made = Tools.shell.run(
+                [
+                    "sh", "-ec",
+                    """
+                    git init -q -b main origin; cd origin; mkdir -p host/release/Sources/release
+                    git config user.name t; git config user.email t@example.com; git config commit.gpgsign false
+                    echo 'app.migrations: Version 2' > host/release/Migrating.txt; git add -f .; git commit -qm one
+                    """,
+                ],
+                in: tools.folder
+            )
+            try #require(made.succeeded, "\(made.error)")
+            let server = try Tools.server(folder: "host", repository: "file://\(tools.folder)/origin")
+            let migrating = Release.Server.Command.migrating(beside: try tools.path("origin/host/release/Sources/release/main.swift"))
+            #expect(migrating == "host/release/Migrating.txt")
+            #expect(Release.Server.Command.migrating(beside: "/no/such/release/Sources/release/main.swift") == nil)
+            let source = Release.Server.Source.git(server, clone: try tools.path("clone"), migrating: migrating)
+            let head = try source.prepare().head
+            #expect(try source.migrating(at: head)?.migrations == [.init("app.migrations: Version 2")])
+            let without = Release.Server.Source.git(server, clone: try tools.path("clone"), migrating: "host/Migrating.txt")
+            #expect(try without.migrating(at: head) == nil)
+        }
+
+        @Test
         func `an update whose main moves during the test ends in a tested pair on main, and naming it releases exactly it`() async throws {
             let tools = Tools()
             let old = Swift.String(repeating: "a1", count: 20)

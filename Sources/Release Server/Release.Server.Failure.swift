@@ -75,7 +75,7 @@
             case .unchecked(let said): "the image failed its check; nothing was pushed:\n\(said)"
             case .unsaved(let said): "the backup of the database was not made; nothing was deployed:\n\(said)"
             case .unrestored(let said): "the restore of the backup is not proved; nothing was deployed:\n\(said)"
-            case .unexpected(let said): "the migrations are not exactly those the order names; nothing was deployed:\n\(said)"
+            case .unexpected(let said): "the migrations are not those named for the release; nothing was deployed:\n\(said)"
             case .outdated(let said): "the backup is older than 90 minutes; nothing was deployed:\n\(said)"
             case .unpushed(let said): "the registry refused the image; nothing was deployed:\n\(said)"
             case .refused(let said): "the host refused the image; what ran before still runs:\n\(said)"

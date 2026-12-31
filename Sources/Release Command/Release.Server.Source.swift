@@ -7,7 +7,7 @@
     import Path
 
     extension Release.Server.Source {
-        static func git(_ server: Release.Server, clone root: Path::Path, client: Git.Client = Git.Client()) -> Self {
+        static func git(_ server: Release.Server, clone root: Path::Path, migrating: Git.Path? = nil, client: Git.Client = Git.Client()) -> Self {
             let resolved: Path::Path = server.folder.map { $0 / ("Package.resolved" as Path::Path) } ?? "Package.resolved"
             let tracked: Git.Path = "\(resolved.string)"
             let manifest: Path::Path = server.folder.map { $0 / ("Package.swift" as Path::Path) } ?? "Package.swift"
@@ -69,6 +69,11 @@
                     } catch {
                         return nil
                     }
+                },
+                migrating: { input throws(Release.Server.Cause) in
+                    guard let migrating else { return nil }
+                    let bytes = try Self.told { () throws(Git.Client.Error) in try client.contents(of: migrating, at: input.commit, in: root) }
+                    return bytes.map { .init(path: migrating, text: Swift.String(decoding: $0, as: UTF8.self)) }
                 },
                 record: { input in
                     do throws(Release.Server.Cause) {

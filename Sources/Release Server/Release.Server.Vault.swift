@@ -18,6 +18,10 @@
                 func drop(_ scratch: Release.Server.Scratch) throws(Release.Server.Cause)
 
                 func record(_ proof: Release.Server.Proof) throws(Release.Server.Cause)
+
+                func hold(_ backup: Release.Server.Backup, migrations: [Release.Server.Migration]) throws(Release.Server.Cause)
+
+                func retained() throws(Release.Server.Cause) -> [Release.Server.Backup.Retention]
             }
         }
     }
@@ -32,7 +36,9 @@
                 migrations: { _ throws(Release.Server.Cause) in throw none },
                 objects: { _ throws(Release.Server.Cause) in throw none },
                 drop: { _ throws(Release.Server.Cause) in throw none },
-                record: { _ throws(Release.Server.Cause) in throw none }
+                record: { _ throws(Release.Server.Cause) in throw none },
+                hold: { _ throws(Release.Server.Cause) in throw none },
+                retained: { _ throws(Release.Server.Cause) in throw none }
             )
         }
     }

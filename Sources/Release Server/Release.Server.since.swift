@@ -74,12 +74,12 @@
                 took("the check")
             }
             try machine.current(ticket)
-            let backup: Backup?
-            do throws(Failure) { backup = try secure(commit, tag, migrating: named, machine) } catch {
+            let proof: Proof?
+            do throws(Failure) { proof = try secure(commit, tag, migrating: named, machine) } catch {
                 guard mode == .dry else { throw error }
                 throw .stopped("\(tag) was built and checked. A release of it would be refused: \(error.reason)")
             }
-            if backup != nil { took("the backup and the proof of its restore") }
+            if proof != nil { took("the backup and the proof of its restore") }
 
             if mode == .dry {
                 throw .stopped("\(tag) was built and checked, and is not pushed, as asked; the commit \(commit.short) is not recorded")
@@ -92,7 +92,10 @@
                 machine.log("the commit of \(image) was not noted, so a named release over it needs `back`:\n\(error.text)")
             }
 
-            if let backup { try fresh(backup, machine) }
+            if let proof {
+                try fresh(proof.backup, machine)
+                try hold(proof, machine)
+            }
             let deployment = try await start(image, ticket, machine)
             try await finish(deployment, image: image, previous: running, ticket, machine)
             took("the deployment")

@@ -32,6 +32,8 @@
             var commits: [String] = []
             var pinned: [Git.Object.ID: String] = [:]
             var manifests: [Git.Object.ID: String] = [:]
+            var named: [Git.Object.ID: String] = [:]
+            var retained: [Release.Server.Backup.Retention] = []
             var built = 0
             var kept: OCI.Distribution.Reference?
             var unpushed: String?
@@ -160,6 +162,7 @@
                     },
                     resolved: { input in self.read { $0.pinned[input.commit] ?? $0.before } },
                     manifest: { input in self.read { $0.manifests[input.commit] } },
+                    migrating: { input in self.read { world in world.named[input.commit].map { .init(path: "release/Migrating.txt", text: $0) } } },
                     record: { input in
                         self.note("record")
                         return self.state.withLock { state in
@@ -344,7 +347,9 @@
                     record: { input throws(Release.Server.Cause) in
                         try self.attempt("proof")
                         self.state.withLock { $0.proofs.append(input.proof) }
-                    }
+                    },
+                    hold: { _ throws(Release.Server.Cause) in try self.attempt("hold") },
+                    retained: { _ in self.read(\.retained) }
                 ),
                 now: {
                     self.state.withLock { state in

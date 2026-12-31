@@ -148,6 +148,7 @@
                     head: { _ in head },
                     resolved: { _ in Self.pins(["json": "\(head)"]) },
                     manifest: { _ in nil },
+                    migrating: { _ in nil },
                     record: { _ in record }
                 ),
                 builder: .init(resolve: { _ in [] }, build: { _ in }, test: { _ in }, require: { _ in }),

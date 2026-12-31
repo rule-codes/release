@@ -23,6 +23,8 @@
 
                 func manifest(at commit: Git.Object.ID) -> Swift.String?
 
+                func migrating(at commit: Git.Object.ID) throws(Release.Server.Cause) -> Release.Server.Migration.File?
+
                 func record(_ commit: Git.Object.ID, over expected: Git.Object.ID) -> Release.Server.Record
             }
         }

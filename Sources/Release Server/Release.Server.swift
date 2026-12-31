@@ -220,6 +220,11 @@
                 backup = try machine.vault.dump(database.schemas, at: try machine.host.address(of: database.addon))
             } catch { throw .unsaved(error.text) }
             machine.log("backup \(backup.file)")
+            do throws(Cause) {
+                for retention in try machine.vault.retained() { machine.log(retention.line) }
+            } catch {
+                machine.log("the kept backups could not be listed:\n\(error.text)")
+            }
             return backup
         }
 
@@ -247,16 +252,29 @@
             }
         }
 
-        func secure(_ commit: Commit, _ tag: OCI.Distribution.Reference, migrating named: [Migration], _ machine: Machine) throws(Failure) -> Backup? {
+        func secure(_ commit: Commit, _ tag: OCI.Distribution.Reference, migrating named: [Migration], _ machine: Machine) throws(Failure) -> Proof? {
             guard let database else {
                 guard named.isEmpty else { throw .unexpected("the release of \(product.underlying) states that it has no database, so it runs none") }
                 return nil
             }
             let backup = try backup(machine)
             let proof = try prove(backup, of: database, commit: commit, tag: tag, machine)
-            if let refusal = Migration.refusal(running: proof.migrations, named: named) { throw .unexpected(refusal) }
+            var file: Migration.File?
+            do throws(Cause) { file = try machine.source.migrating(at: commit.id) } catch {
+                machine.log("the file of migration names was not read, so only the order names any:\n\(error.text)")
+            }
+            if let refusal = Migration.refusal(running: proof.migrations, named: named, file: file) { throw .unexpected(refusal) }
+            for line in Migration.sources(running: proof.migrations, named: named, file: file) { machine.log(line) }
             try fresh(backup, machine)
-            return backup
+            return proof
+        }
+
+        func hold(_ proof: Proof, _ machine: Machine) throws(Failure) {
+            guard !proof.migrations.isEmpty else { return }
+            do throws(Cause) { try machine.vault.hold(proof.backup, migrations: proof.migrations) } catch {
+                throw .unsaved("\(proof.backup.file) could not be marked to be kept:\n\(error.text)")
+            }
+            machine.log(Backup.Retention(backup: proof.backup, newest: false, migrations: proof.migrations).line)
         }
 
         func fresh(_ backup: Backup, _ machine: Machine) throws(Failure) {

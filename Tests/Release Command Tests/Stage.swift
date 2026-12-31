@@ -151,6 +151,7 @@
                     head: { _ in commit },
                     resolved: { _ in Tools.pins(["json": Self.commit]) },
                     manifest: { _ in nil },
+                    migrating: { _ in nil },
                     record: { _ in .recorded }
                 ),
                 builder: .init(resolve: { _ in [] }, build: { _ in }, test: { _ in }, require: { _ in }),

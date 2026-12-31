@@ -34,12 +34,23 @@
             migrations.map { "'" + $0.name.split(separator: "'", omittingEmptySubsequences: false).joined(separator: #"'\''"#) + "'" }.joined(separator: " ")
         }
 
-        static func refusal(running: [Self], named: [Self]) -> Swift.String? {
-            let unnamed = running.filter { !named.contains($0) }
+        static func sources(running: [Self], named: [Self], file: File?) -> [Swift.String] {
+            running.map { migration in
+                var sources = named.contains(migration) ? ["the order"] : []
+                if let file, file.migrations.contains(migration) { sources.append("\(file.path)") }
+                return "migration \(migration.name): named by \(sources.joined(separator: " and "))"
+            }
+        }
+
+        static func refusal(running: [Self], named: [Self], file: File?) -> Swift.String? {
+            let unnamed = running.filter { !named.contains($0) && file?.migrations.contains($0) != true }
             let idle = named.filter { !running.contains($0) }
             guard !unnamed.isEmpty || !idle.isEmpty else { return nil }
             var lines: [Swift.String] = []
-            if !unnamed.isEmpty { lines.append("the order does not name \(unnamed.count) that the release would run: \(unnamed.map(\.name).joined(separator: "; "))") }
+            if !unnamed.isEmpty {
+                let missing = file.map { "neither the order nor \($0.path) names" } ?? "the order does not name"
+                lines.append("\(missing) \(unnamed.count) that the release would run: \(unnamed.map(\.name).joined(separator: "; "))")
+            }
             if !idle.isEmpty { lines.append("the order names \(idle.count) that the release would not run: \(idle.map(\.name).joined(separator: "; "))") }
             lines.append(running.isEmpty ? "The release runs none, so its order names none." : "To release with exactly these, end the order with: migrating \(quoted(running))")
             return lines.joined(separator: "\n")

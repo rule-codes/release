@@ -46,6 +46,28 @@
         }
 
         @Test
+        func `a backup held for a migration outlives the newest ones for thirty days`() throws {
+            let shelf = Release.Server.Vault.Shelf(folder: tools.folder, product: "product")
+            for second in [100, 101, 102] { try tools.write("product-\(second).dump", "") }
+            try tools.write("made", "100\n101\n102\n")
+            let first = Release.Server.Backup(file: try shelf.file(.init(secondsSinceUnixEpoch: 100)), made: .init(secondsSinceUnixEpoch: 100))
+            try shelf.hold(first, migrations: [.init("app.migrations: Version 2")])
+
+            let month = 100 + 30 * 86_400
+            shelf.prune(keeping: 1, at: .init(secondsSinceUnixEpoch: Int64(month - 1)))
+            #expect(try tools.text("made") == "100\n102\n")
+            #expect(try tools.text("product-101.dump") == nil)
+            let retained = try shelf.retained(keeping: 1, at: .init(secondsSinceUnixEpoch: Int64(month - 1)))
+            #expect(retained.map(\.newest) == [false, true])
+            #expect(retained.map(\.migrations) == [[.init("app.migrations: Version 2")], nil])
+
+            shelf.prune(keeping: 1, at: .init(secondsSinceUnixEpoch: Int64(month)))
+            #expect(try tools.text("made") == "102\n")
+            #expect(try tools.text("product-100.dump") == nil)
+            #expect(try tools.text("product-100.dump.migrated") == nil)
+        }
+
+        @Test
         func `older backups that cannot be removed are said`() async throws {
             let ended = await #expect(processExitsWith: .exitCode(0), observing: [\.standardOutputContent]) {
                 Release.Server.Vault.Shelf(folder: "/no/such/folder", product: "product").prune(keeping: 7, at: .init(secondsSinceUnixEpoch: 7))

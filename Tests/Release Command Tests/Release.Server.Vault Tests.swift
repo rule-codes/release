@@ -34,7 +34,7 @@
             _ = try await stage.server.run(stage.machine(), migrating: [Self.second])
             #expect(stage.state.withLock { $0.steps } == ["migrate", "push", "deploy"])
             let dump = try #require(stage.dumps().first { $0.hasSuffix(".dump") })
-            #expect(stage.dumps() == ["made", dump, dump + ".proof"])
+            #expect(stage.dumps() == ["made", dump, dump + ".migrated", dump + ".proof"])
             #expect(stage.mode(stage.folder) == "700")
             for name in stage.dumps() { #expect(stage.mode(try stage.tools.path("backup/\(name)")) == "600") }
             let proof = try #require(try stage.tools.text("backup/\(dump).proof")).split(separator: "\n")
@@ -123,7 +123,7 @@
             }
             #expect(try await refusal().contains("end the order with: migrating 'app.migrations: Version 2'"))
             stage.state.withLock { $0.later += .seconds(2) }
-            #expect(try await refusal(.dry).contains("A release of it would be refused: the migrations are not exactly those the order names"))
+            #expect(try await refusal(.dry).contains("A release of it would be refused: the migrations are not those named for the release"))
         }
 
         @Test

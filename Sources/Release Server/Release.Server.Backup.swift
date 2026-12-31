@@ -18,5 +18,7 @@
         public static let life: Swift.Duration = .seconds(90 * 60)
 
         public static let kept: Cardinal = 7
+
+        public static let held: Swift.Duration = .seconds(30 * 86_400)
     }
 #endif

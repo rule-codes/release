@@ -45,7 +45,7 @@
                 if let code { Process.Exit.normal(code) }
             }
             let machine: Release.Server.Machine
-            do throws(Release.Server.Cause) { machine = try Self.machine(for: release, home: home, program: program, log: log, services: services) } catch {
+            do throws(Release.Server.Cause) { machine = try Self.machine(for: release, home: home, program: program, source: file, log: log, services: services) } catch {
                 Self.end(1, "error: " + error.text, log)
             }
             let (code, words) = await Self.carried(out: order, by: release, on: machine)
@@ -189,6 +189,7 @@
             for server: Release.Server,
             home: Path::Path,
             program: Process.Program,
+            source file: Swift.String? = nil,
             log: Log = Log(file: nil),
             services: (Workspace) -> Services
         ) throws(Release.Server.Cause) -> Release.Server.Machine {
@@ -223,7 +224,7 @@
                 moves = .none
             }
             return Release.Server.Machine(
-                source: .git(server, clone: clone),
+                source: .git(server, clone: clone, migrating: file.flatMap { Path::Path(checking: $0) }.flatMap(Self.migrating(beside:))),
                 builder: .swift(
                     server,
                     package: package,
@@ -249,6 +250,17 @@
                 log: { log($0) },
                 elapsed: { began.duration(to: clock.now) }
             )
+        }
+
+        static func migrating(beside file: Path::Path) -> Git.Path? {
+            guard var folder = package(of: file) else { return nil }
+            var names = [Release.Server.Migration.File.name]
+            while !File.System.Reading.system.exists(at: folder / (".git" as Path::Path)) {
+                guard let name = folder.lastComponent, let parent = folder.parent else { return nil }
+                names.append("\(name)")
+                folder = parent
+            }
+            return "\(names.reversed().joined(separator: "/"))"
         }
 
         static let day: Swift.Duration = .seconds(86_400)
@@ -348,15 +360,19 @@
                     A server with a database is released only over a proved backup. The release dumps the server's schemas with \
                     pg_dump into the folder its release package names, restores that dump with pg_restore into an empty scratch \
                     database on a PostgreSQL of this machine, and runs the new image's migrations there. It refuses when a step of \
-                    this fails, when the backup is older than 90 minutes at the deploy, or when the migrations that ran are not \
-                    exactly those the order names. A release names them at its end, each as one argument: \
-                    `migrating '<schema>.<table>: <name>' ...`. A release that runs none names none. When it records none and yet changes \
-                    a table, each change counts as one, named `unrecorded, ...`. A refusal prints the words to \
+                    this fails, when the backup is older than 90 minutes at the deploy, when a migration that ran is not \
+                    named, or when the order names one that did not run. An order names them at its end, each as one argument: \
+                    `migrating '<schema>.<table>: <name>' ...`. They may also stand in the file `Migrating.txt` in the folder \
+                    of the server's release package, one name a line, as committed at the commit that is released; the job that \
+                    adds a migration writes it, and a name that stays there after it ran is no refusal. The release says of each \
+                    migration where its name came from. A release that runs none needs none named. When it records none and yet \
+                    changes a table, each change counts as one, named `unrecorded, ...`. A refusal prints the words to \
                     give. The PostgreSQL is postgres://$USER@127.0.0.1:5432, or the address in RELEASE_POSTGRES_URI. The live \
                     database's address is asked of the host when it is used, and is in no line and no file.
 
-                    `backup` makes that dump alone. Of the dumps this command made it keeps the newest seven and removes the older; \
-                    it removes no other file.
+                    `backup` makes that dump alone. Of the dumps this command made it keeps the newest seven, and for at least 30 days \
+                    each one made before a release that ran a migration; it says which it keeps and why, and removes the others. \
+                    It removes no other file.
 
                     `restore [commit]` proves the newest dump with the newest main, or with the commit given, says which migrations \
                     ran, and deploys nothing.

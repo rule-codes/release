@@ -83,18 +83,18 @@
                     let proof = input.proof
                     let lines = [proof.backup.file.lastComponent.map { "dump \($0)" }, "commit \(proof.commit)", "proved \(proof.made.seconds)"].compactMap { $0 }
                     try shelf.write((lines + proof.migrations.map { "migration \($0.name)" }).joined(separator: "\n") + "\n", try shelf.beside(proof.backup, "proof"))
-                }
+                },
+                hold: { input throws(Release.Server.Cause) in try shelf.hold(input.backup, migrations: input.migrations) },
+                retained: { _ throws(Release.Server.Cause) in try shelf.retained(keeping: Release.Server.Backup.kept, at: now()) }
             )
         }
 
-        /// How many tables, views and sequences a database holds, without PostgreSQL's own and those of an extension.
         static let tables = """
             SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
             WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND NOT starts_with(n.nspname, 'pg_') AND n.nspname <> 'information_schema' \
             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
             """
 
-        /// With no schema, the dump holds nothing: that is the backup of a database before its first release.
         static func dumping(_ schemas: [ISO.`9075`.`2`.Identifier], to file: Path::Path, of database: Swift.String? = nil) -> [Swift.String] {
             ["sh", "-c", #"umask 077; exec "$@""#, "sh", "pg_dump", "--format", "custom", "--no-owner", "--no-privileges"]
                 + (schemas.isEmpty ? ["--exclude-schema", "*", "--exclude-extension", "*"] : schemas.flatMap { ["--schema", $0.delimited] })

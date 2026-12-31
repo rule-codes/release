@@ -70,13 +70,31 @@
 
         func newest() throws(Release.Server.Cause) -> Release.Server.Backup? { try backups().last }
 
+        func hold(_ backup: Release.Server.Backup, migrations: [Release.Server.Migration]) throws(Release.Server.Cause) {
+            try write(migrations.map { "\($0.name)\n" }.joined(), try beside(backup, "migrated"))
+        }
+
+        func retained(keeping count: Cardinal, at now: Time.Instant) throws(Release.Server.Cause) -> [Release.Server.Backup.Retention] {
+            let all = try backups()
+            let newest = Swift.Set(all.suffix(count).map(\.made))
+            var retained: [Release.Server.Backup.Retention] = []
+            for backup in all {
+                let mark = try beside(backup, "migrated")
+                let held = now - backup.made < Release.Server.Backup.held && exists(mark)
+                guard held || newest.contains(backup.made) else { continue }
+                let migrations = held ? (Release.Server.Command.read(mark) ?? "").split(separator: "\n").map { Release.Server.Migration($0) } : nil
+                retained.append(.init(backup: backup, newest: newest.contains(backup.made), migrations: migrations))
+            }
+            return retained
+        }
+
         func remove(_ path: Path::Path) {
             do { try File.System.Writing.system.delete(at: path, contents: .kept) } catch {}
         }
 
         func prune(keeping count: Cardinal, at now: Time.Instant) {
             do throws(Release.Server.Cause) {
-                let kept = Swift.Set(try backups().suffix(count).map(\.made))
+                let kept = Swift.Set(try retained(keeping: count, at: now).map(\.backup.made))
                 var left: [Time.Instant] = []
                 for made in entered() {
                     let backup = Release.Server.Backup(file: try file(made), made: made)
@@ -86,7 +104,7 @@
                         left.append(made)
                         continue
                     }
-                    for path in [backup.file, part, try beside(backup, "proof")] { remove(path) }
+                    for path in [backup.file, part, try beside(backup, "proof"), try beside(backup, "migrated")] { remove(path) }
                     if exists(backup.file) || exists(part) { left.append(made) }
                 }
                 try enter(left)

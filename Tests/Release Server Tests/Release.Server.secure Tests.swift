@@ -36,7 +36,7 @@
             let world = World { $0.migrations = Self.both }
             _ = try await Self.server.run(world.machine, mode, migrating: [Self.second])
             let events = world.read(\.events)
-            #expect(events == ["prepare", "commit", "build", "image", "address", "dump app,mail", "restore", "migrate", "drop", "proof", "push", "deploy", "record"])
+            #expect(events == ["prepare", "commit", "build", "image", "address", "dump app,mail", "restore", "migrate", "drop", "proof", "push", "hold", "deploy", "record"])
             let ran = try #require(world.read(\.ran).first)
             #expect(ran.environment == [try .init("DATABASE_URL"): "postgres://swift@host.docker.internal:5432/scratch"])
             #expect(ran.reach == .machine)
@@ -78,6 +78,86 @@
             let named = World(change)
             _ = try await Self.server.run(named.machine, migrating: [removed, added])
             #expect(named.read(\.handovers).count == 1)
+        }
+
+        @Test
+        func `the file beside the release package names migrations too, and the release says where each name came from`() async throws {
+            let third: Release.Server.Migration = .init("app.migrations: Version 3")
+            let world = World {
+                $0.migrations = [[Self.first.name], [Self.first.name, Self.second.name, third.name]]
+                $0.named = [World.id("c1"): "\(Self.second.name)\r\n\n  \(Self.first.name)  \n"]
+            }
+            _ = try await Self.server.run(world.machine, migrating: [third])
+            #expect(world.read(\.log).contains("migration app.migrations: Version 2: named by release/Migrating.txt"))
+            #expect(world.read(\.log).contains("migration app.migrations: Version 3: named by the order"))
+            #expect(world.read(\.handovers).count == 1)
+
+            let both = World {
+                $0.migrations = Self.both
+                $0.named = [World.id("c1"): Self.second.name]
+            }
+            _ = try await Self.server.run(both.machine, migrating: [Self.second])
+            #expect(both.read(\.log).contains("migration app.migrations: Version 2: named by the order and release/Migrating.txt"))
+        }
+
+        @Test
+        func `a migration that neither the order nor the file names is refused, and the order still names no other`() async throws {
+            let unnamed = World {
+                $0.migrations = Self.both
+                $0.named = [World.id("c1"): Self.first.name]
+            }
+            #expect(
+                try await Self.refusal(unnamed)
+                    == .unexpected(
+                        """
+                        neither the order nor release/Migrating.txt names 1 that the release would run: app.migrations: Version 2
+                        To release with exactly these, end the order with: migrating 'app.migrations: Version 2'
+                        """
+                    )
+            )
+            #expect(unnamed.read(\.handovers).isEmpty)
+
+            let idle = World {
+                $0.migrations = [[Self.first.name], [Self.first.name]]
+                $0.named = [World.id("c1"): Self.first.name]
+            }
+            #expect(try await Self.refusal(idle, migrating: [Self.second])?.reason.contains("the order names 1 that the release would not run") == true)
+        }
+
+        @Test
+        func `the backup of a release that runs a migration is held before the image is handed over`() async throws {
+            let migrating = World { $0.migrations = Self.both }
+            _ = try await Self.server.run(migrating.machine, migrating: [Self.second])
+            #expect(
+                migrating.read(\.log).contains(
+                    "kept /backup/product-0.dump: it is held for at least 30 days, as made before a release that ran migrations: app.migrations: Version 2"
+                )
+            )
+
+            let idle = World { $0.migrations = [[Self.first.name], [Self.first.name]] }
+            _ = try await Self.server.run(idle.machine)
+            #expect(!idle.read(\.events).contains("hold"))
+
+            let dry = World { $0.migrations = Self.both }
+            _ = try await Self.refusal(dry, .dry, migrating: [Self.second])
+            #expect(!dry.read(\.events).contains("hold"))
+
+            let failing = World {
+                $0.migrations = Self.both
+                $0.failing = ["hold": "disk full"]
+            }
+            #expect(try await Self.refusal(failing, migrating: [Self.second]) == .unsaved("/backup/product-0.dump could not be marked to be kept:\ndisk full"))
+            #expect(failing.read(\.handovers).isEmpty)
+        }
+
+        @Test
+        func `a backup says which backups are kept, and why`() throws {
+            let world = World { $0.retained = [.init(backup: World.backup, newest: true, migrations: [Self.second])] }
+            _ = try Self.server.backup(world.machine)
+            #expect(
+                world.read(\.log).last
+                    == "kept /backup/product-0.dump: it is one of the newest 7, and it is held for at least 30 days, as made before a release that ran migrations: app.migrations: Version 2"
+            )
         }
 
         @Test(arguments: ["address", "dump app,mail"])
@@ -141,7 +221,7 @@
                 Issue.record("the dry run did not end before the push")
                 return
             }
-            #expect(said.contains("A release of it would be refused: the migrations are not exactly those the order names"))
+            #expect(said.contains("A release of it would be refused: the migrations are not those named for the release"))
             #expect(!refused.read(\.events).contains("push"))
 
             let passed = World { $0.migrations = Self.both }
