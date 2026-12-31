@@ -44,6 +44,10 @@
                     guard updated.succeeded else { throw .init(Self.tail(updated)) }
                     return Release.Server.Pin.pins(in: Release.Server.Command.read(package / ("Package.resolved" as Path::Path)) ?? "")
                 },
+                fetch: { _ throws(Release.Server.Cause) in
+                    guard let page = server.page else { return }
+                    try Self.resolve(client: page, swift: swift, caching: caching, fixed: fixed, package: package, program: program)
+                },
                 build: { _ throws(Release.Server.Cause) in
                     if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring("\(toolchain.sdk)")) {
                         let installed = run(["sdk", "install", "\(toolchain.bundle)", "--checksum", toolchain.checksum.hex])
@@ -76,7 +80,11 @@
                     guard made.succeeded else { throw made.cause }
                     let copied = program.run(fixed + Self.copying(from: bin, to: resources), in: package)
                     guard copied.succeeded else { throw copied.cause }
-                    if let page = server.page { try Self.page(page, toolchain: toolchain, swift: swift, caching: caching, fixed: fixed, package: package, image: image, program: program) }
+                },
+                page: { _ throws(Release.Server.Cause) in
+                    guard let page = server.page else { return }
+                    let image = package / (".build/image" as Path::Path)
+                    try Self.build(client: page, toolchain: toolchain, swift: swift, caching: caching, fixed: fixed, package: package, image: image, program: program)
                 },
                 test: { input throws(Release.Server.Cause) in
                     let tested = program.run(fixed + Self.testing(swift, caching: caching, environment: input.environment), in: package)
@@ -91,8 +99,24 @@
             )
         }
 
-        static func page(
-            _ page: Release.Server.Page,
+        static func resolve(
+            client page: Release.Server.Page,
+            swift: Path::Path,
+            caching: [Swift.String],
+            fixed: [Swift.String],
+            package: Path::Path,
+            program: Process.Program
+        ) throws(Release.Server.Cause) {
+            let folder = package / page.folder
+            try Self.pin(folder, as: package)
+            let opened = program.run(Self.opening, in: folder)
+            guard opened.succeeded else { throw opened.cause }
+            let resolved = Self.settled { program.run(fixed + [swift.string, "package"] + caching + ["resolve", "--force-resolved-versions"], in: folder) }
+            guard resolved.succeeded else { throw .init(tail(resolved)) }
+        }
+
+        static func build(
+            client page: Release.Server.Page,
             toolchain: Release.Server.Toolchain,
             swift: Path::Path,
             caching: [Swift.String],
@@ -102,11 +126,6 @@
             program: Process.Program
         ) throws(Release.Server.Cause) {
             let folder = package / page.folder
-            try Self.pin(folder, as: package)
-            let opened = program.run(Self.opening, in: folder)
-            guard opened.succeeded else { throw opened.cause }
-            let resolved = Self.settled { program.run(fixed + [swift.string, "package"] + caching + ["resolve", "--force-resolved-versions"], in: folder) }
-            guard resolved.succeeded else { throw .init(tail(resolved)) }
             let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + page.kit.optimizing + caching
             let built = Self.settled { program.run(build + ["--product", page.product.underlying], in: folder) }
             guard built.succeeded else { throw .init(tail(built)) }

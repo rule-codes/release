@@ -107,9 +107,16 @@
         }
 
         func updated(_ ticket: Cardinal?, _ machine: Machine) async throws(Failure) -> Outcome.Pins {
+            var mark = machine.elapsed()
+            func took(_ step: Swift.String) {
+                let now = machine.elapsed()
+                machine.log("time: \(step) took \(Self.time(from: mark, to: now))")
+                mark = now
+            }
             let checkout: Checkout
             do throws(Cause) { checkout = try machine.source.prepare() } catch { throw .unfetched(error.text) }
             for line in checkout.lines { machine.log(line) }
+            took("the fetch")
             let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
 
             let pins: [Pin]
@@ -118,6 +125,7 @@
                 pins = try machine.builder.resolve(only: [])
                 commit = try machine.source.commit(Self.resolution)
             } catch { throw .unresolved(error.text) }
+            took("the resolve")
             guard commit.id != checkout.head else {
                 machine.log("every package is already at its latest; there is nothing to record. To release this commit and no newer one, give the order: at \(checkout.head)")
                 return .recorded
@@ -125,10 +133,22 @@
             let moved = Pin.moved(from: before, to: pins)
             machine.log("updating every package to its latest:\n" + moved.joined(separator: "\n"))
             try machine.current(ticket)
-            do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(Self.since(moved) + error.text) }
-            try machine.current(ticket)
+            if page != nil {
+                do throws(Cause) { try machine.builder.fetch() } catch { throw .unresolved(Self.since(moved) + error.text) }
+                took("the web client's resolve")
+                try machine.current(ticket)
+            }
             try await test(moved, machine)
+            took("the tests")
             try machine.current(ticket)
+            do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(Self.since(moved) + error.text) }
+            took("the Linux build")
+            try machine.current(ticket)
+            if page != nil {
+                do throws(Cause) { try machine.builder.page() } catch { throw .unbuilt(Self.since(moved) + error.text) }
+                took("the web client's build")
+                try machine.current(ticket)
+            }
             let recorded = await record(commit, over: checkout.head, by: .all, saying: "every package at its latest, built and tested; nothing was deployed", machine)
             if recorded == .unrecorded {
                 try machine.current(ticket)

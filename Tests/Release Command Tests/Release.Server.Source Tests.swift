@@ -109,6 +109,7 @@
                         tools.put("clone/Package.resolved", text)
                         return Release.Server.Pin.pins(in: text)
                     },
+                    fetch: { _ throws(Release.Server.Cause) in },
                     build: { _ throws(Release.Server.Cause) in
                         do throws(Git.Client.Error) {
                             let head = try Git.Client().head(at: clone)
@@ -117,6 +118,7 @@
                             throw .init("\(error)")
                         }
                     },
+                    page: { _ throws(Release.Server.Cause) in },
                     test: { _ throws(Release.Server.Cause) in
                         guard shell("cd work; cp ../moved.json Package.resolved; git add -f .; git commit -qm two; git push -q origin main") else {
                             throw .init("main did not move")
@@ -216,6 +218,7 @@
                         tools.put("clone/Package.resolved", text)
                         return Release.Server.Pin.pins(in: text)
                     },
+                    fetch: { _ throws(Release.Server.Cause) in },
                     build: { _ throws(Release.Server.Cause) in
                         do throws(Git.Client.Error) {
                             let head = try Git.Client().head(at: clone)
@@ -226,6 +229,7 @@
                         guard moving else { return }
                         guard shell("cd work; echo moved > moved; git add moved; git commit -qm two; git push -q origin main") else { throw .init("main did not move") }
                     },
+                    page: { _ throws(Release.Server.Cause) in },
                     test: { _ throws(Release.Server.Cause) in },
                     require: { _ throws(Release.Server.Cause) in }
                 ),

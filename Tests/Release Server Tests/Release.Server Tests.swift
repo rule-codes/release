@@ -20,6 +20,7 @@
             var resolutions: [[Release.Server.Pin]] = [[World.pin("json", "a1")]]
             var resolved = 0
             var unbuilt: String?
+            var unresolvedClient: String?
             var unbuilts: [String?] = []
             var unresolveds: [String?] = []
             var untested: String?
@@ -184,11 +185,18 @@
                             return state.resolutions[index]
                         }
                     },
+                    fetch: { _ throws(Release.Server.Cause) in
+                        self.note("resolve client")
+                        if let failure = self.read(\.unresolvedClient) { throw .init(failure) }
+                    },
                     build: { _ throws(Release.Server.Cause) in
                         self.note("build")
                         let failure = self.state.withLock { state in state.unbuilts.isEmpty ? state.unbuilt : state.unbuilts.removeFirst() }
                         if let failure { throw .init(failure) }
                         self.state.withLock { $0.built += 1 }
+                    },
+                    page: { _ throws(Release.Server.Cause) in
+                        self.note("build client")
                     },
                     test: { input throws(Release.Server.Cause) in
                         self.note("test")
@@ -381,6 +389,22 @@
                     toolchain: try .example,
                     platform: try OCI.Image.Platform("linux/amd64"),
                     database: nil
+                )
+            }
+        }
+
+        static var paged: Release.Server {
+            get throws {
+                let example = try example
+                return Release.Server(
+                    product: example.product,
+                    repository: example.repository,
+                    image: example.image,
+                    health: example.health,
+                    toolchain: example.toolchain,
+                    platform: example.platform,
+                    database: example.database,
+                    page: .init(folder: "../product-web", product: "product-web")
                 )
             }
         }
@@ -875,7 +899,7 @@
             let world = World()
             let pins = try await Release.Server.example.with(own: ["coordination"]).update(world.machine)
             #expect(pins == .recorded)
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build", "test", "record"])
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test", "build", "record"])
             #expect(world.read(\.records) == [World.id("c1")])
             #expect(world.read(\.handovers).isEmpty)
             #expect(world.read(\.given) == [2])
@@ -890,7 +914,7 @@
             #expect(try await Release.Server.example.update(world.machine) == .recorded)
             #expect(
                 world.read(\.events) == [
-                    "prepare", "resolve", "commit", "build", "test", "record",
+                    "prepare", "resolve", "commit", "test", "build", "record",
                     "prepare", "join \(World.short("c1")) to \(World.short("e3"))", "place \(World.short("c1"))", "commit", "build", "record",
                 ]
             )
@@ -963,16 +987,41 @@
             ) {
                 try await Release.Server.example.update(world.machine)
             }
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build", "test"])
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test"])
             #expect(world.read(\.records).isEmpty)
         }
 
         @Test
-        func `an update whose build fails runs no test and records no pins`() async throws {
+        func `an update whose build fails records no pins`() async throws {
             let world = World { $0.unbuilt = "error: no member" }
             await #expect(throws: Release.Server.Failure.self) { try await Release.Server.example.update(world.machine) }
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "build"])
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "test", "build"])
             #expect(world.read(\.records).isEmpty)
+        }
+
+        @Test
+        func `an update resolves the web client before its tests and builds it after the binary`() async throws {
+            let world = World()
+            #expect(try await Release.Server.paged.update(world.machine) == .recorded)
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "resolve client", "test", "build", "build client", "record"])
+            for step in ["the fetch", "the resolve", "the web client's resolve", "the tests", "the Linux build", "the web client's build"] {
+                #expect(world.logged.contains("time: \(step) took"))
+            }
+        }
+
+        @Test
+        func `an update whose web client does not resolve runs no test and builds nothing`() async throws {
+            let world = World { $0.unresolvedClient = "error: no such commit" }
+            await #expect(throws: Release.Server.Failure.self) { try await Release.Server.paged.update(world.machine) }
+            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "resolve client"])
+            #expect(world.read(\.records).isEmpty)
+        }
+
+        @Test
+        func `an update of a server with no web client logs no step for it`() async throws {
+            let world = World()
+            _ = try await Release.Server.example.update(world.machine)
+            #expect(!world.logged.contains("web client"))
         }
 
         @Test
@@ -1139,8 +1188,11 @@
         @Test
         func `the time of each phase is logged`() async throws {
             let world = World()
-            _ = try await Release.Server.example.run(world.machine)
-            for phase in ["the fetch", "the update", "the Linux build", "the image", "the push", "the deployment", "the health check", "the release"] {
+            _ = try await Release.Server.paged.run(world.machine)
+            #expect(world.read(\.events).filter { ["build", "resolve client", "build client"].contains($0) } == ["build", "resolve client", "build client"])
+            for phase in [
+                "the fetch", "the update", "the Linux build", "the web client's resolve", "the web client's build", "the image", "the push", "the deployment", "the health check", "the release",
+            ] {
                 #expect(world.logged.contains("time: \(phase) took"))
             }
         }

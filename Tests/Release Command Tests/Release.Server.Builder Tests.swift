@@ -90,8 +90,17 @@
             let server = try tools.path("product-server")
             try tools.write("product-web/Package.resolved", "pins of an earlier release")
             func page(_ kit: Release.Server.Page.Kit = .full) throws(Release.Server.Cause) {
-                try Release.Server.Builder.page(
-                    .init(folder: "../product-web", product: "product-web", kit: kit),
+                let client = Release.Server.Page(folder: "../product-web", product: "product-web", kit: kit)
+                try Release.Server.Builder.resolve(
+                    client: client,
+                    swift: "/tools/bin/swift",
+                    caching: ["--cache-path", "/cache"],
+                    fixed: [],
+                    package: server,
+                    program: tools.program { _ in }
+                )
+                try Release.Server.Builder.build(
+                    client: client,
                     toolchain: try .static644,
                     swift: "/tools/bin/swift",
                     caching: ["--cache-path", "/cache"],

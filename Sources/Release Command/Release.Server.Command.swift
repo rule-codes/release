@@ -394,8 +394,8 @@
                     an older release that is not deploying yet, and says what it skipped. The backup, its proof and the named \
                     migrations it does not skip: going back does not undo a migration.
 
-                    `update` moves every package to its latest, builds the static Linux binary, runs the server's tests beside \
-                    a throwaway database and only then records the pins on main, where the next release takes them. When \
+                    `update` moves every package to its latest, resolves the web client's packages where the server names one, runs the \
+                    server's tests beside a throwaway database, then builds the static Linux binary and the web client, and only then records the pins on main, where the next release takes them. When \
                     main moved meanwhile and its pins did not, it merges into the newer main, builds that and records it \
                     there; it runs the tests again only when Package.swift changed. It deploys nothing. Run it once on a day the server is released, and when a release stops because a \
                     package that is not the server's own is too old.

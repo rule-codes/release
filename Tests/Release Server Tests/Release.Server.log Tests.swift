@@ -143,9 +143,13 @@
             _ = try await Release.Server.example.update(world.machine)
             #expect(
                 Self.said(world) == """
+                    time: the fetch took 0 s
+                    time: the resolve took 0 s
                     updating every package to its latest:
 
                     WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped
+                    time: the tests took 0 s
+                    time: the Linux build took 0 s
                     main moved to e300000; c200000 merges c100000 into it
                     WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped
                     Package.swift changed on the newer main, so the tests ran again, on c200000, and pass
@@ -166,9 +170,13 @@
             _ = try await Release.Server.example.update(world.machine)
             #expect(
                 Self.said(world) == """
+                    time: the fetch took 0 s
+                    time: the resolve took 0 s
                     updating every package to its latest:
 
                     WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped
+                    time: the tests took 0 s
+                    time: the Linux build took 0 s
                     main's own pins changed in e300000, so these do not replace them
                     main moved to e300000 since the fetch: the pins commit c100000 is not on main, and the next release starts from the pins main holds
                     main moved to e400000; merging c100000 again
@@ -184,6 +192,8 @@
             _ = try await Release.Server.example.update(world.machine)
             #expect(
                 Self.said(world) == """
+                    time: the fetch took 0 s
+                    time: the resolve took 0 s
                     every package is already at its latest; there is nothing to record. To release this commit and no newer one, give the order: at e1
                     """
             )

@@ -197,11 +197,19 @@
                 return (commit, kept, moved)
             }
             let tag = try tagged(commit.short)
-            do throws(Cause) { try machine.builder.build() } catch {
+            do throws(Cause) {
+                try machine.builder.build()
+                took("the Linux build")
+                if page != nil {
+                    try machine.builder.fetch()
+                    took("the web client's resolve")
+                    try machine.builder.page()
+                    took("the web client's build")
+                }
+            } catch {
                 let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
                 throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode, before))
             }
-            took("the Linux build")
             do throws(Cause) { try machine.registry.build(tag, commit: commit.id) } catch { throw .unpackaged(error.text) }
             took("the image")
             return (commit, tag, moved)
@@ -352,7 +360,11 @@
                 if pins == .recorded { try machine.source.place(commit.id) }
                 carried = try machine.source.commit(route.message)
                 machine.log("main moved to \(Self.abbreviated(checkout.head)); \(carried.short) merges \(commit.short) into it")
-                if route == .all { try machine.builder.build() }
+                if route == .all {
+                    if page != nil { try machine.builder.fetch() }
+                    try machine.builder.build()
+                    if page != nil { try machine.builder.page() }
+                }
             } catch {
                 machine.log("\(commit.short) could not be merged into the newer main:\n\(error.text)")
                 return nil
