@@ -15,6 +15,7 @@
             #expect(throws: refusal) { try mover.freeze(.init("app"), at: address) }
             #expect(throws: refusal) { try mover.thaw(.init("app"), at: address) }
             #expect(throws: refusal) { try mover.carry(.init("app"), of: scratch, beside: backup, to: address, as: .init("app")) }
+            #expect(throws: refusal) { try mover.rename(.init("app"), to: .init("app_old"), at: address) }
             #expect(throws: refusal) { try mover.contents(of: .init("app"), at: address) }
         }
     }
