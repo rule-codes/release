@@ -1,6 +1,6 @@
 #if Server
     extension Release.Server {
-        public enum Failure: Swift.Error, Sendable, Hashable {
+        public enum Failure: Swift.Error, Hashable {
             case unfetched(Swift.String)
 
             case stopped(Swift.String)

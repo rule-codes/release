@@ -15,7 +15,7 @@
     import Time
 
     extension Release.Server {
-        public struct Command: Sendable, Hashable {
+        public struct Command: Hashable {
             public init() {}
         }
     }
