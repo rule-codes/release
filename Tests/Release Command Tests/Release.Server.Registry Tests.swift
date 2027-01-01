@@ -15,6 +15,11 @@
             let heads = Mutex<[Swift.String]>([])
         }
 
+        final class Said: Sendable {
+            // SAFETY: a Mutex, not an actor: it guards only one append and the read after it, none across an await.
+            let lines = Mutex<[Swift.String]>([])
+        }
+
         @Test
         func `the image is built with its commit already in the build context`() throws {
             let folder = try #require(Path::Path(checking: "/tmp/release-stating-\(Swift.UInt64.random(in: .min ... .max))"))
@@ -38,6 +43,38 @@
             )
             try registry.stating(commitIn: folder).build(.init("ghcr.io/owner/product:tag"), commit: commit)
             #expect(built.heads.withLock { $0 } == ["\(commit)\n"])
+        }
+
+        @Test
+        func `every step but the build is the registry's own`() throws {
+            let commit = try Git.Object.ID(Swift.String(repeating: "c1", count: 20))
+            let tag = try OCI.Distribution.Reference("ghcr.io/owner/product:tag")
+            let previous = try OCI.Distribution.Reference("ghcr.io/owner/product:previous")
+            let said = Said()
+            let registry = Release.Server.Registry(
+                kept: { input in
+                    said.lines.withLock { $0.append("kept \(input.commit)") }
+                    return previous
+                },
+                build: { _ throws(Release.Server.Cause) in },
+                push: { input throws(Release.Server.Cause) in
+                    said.lines.withLock { $0.append("push \(input.tag)") }
+                    return input.tag
+                },
+                prune: { input in said.lines.withLock { $0.append("prune \(input.count)") } },
+                settle: { input throws(Release.Server.Cause) in
+                    said.lines.withLock { $0.append("settle \(input.previous == previous) \(input.image)") }
+                },
+                healthy: { _ in [previous] }
+            ).stating(commitIn: "/unused")
+            #expect(registry.kept(commit: commit) == previous)
+            #expect(try registry.push(tag) == tag)
+            registry.prune(keeping: 3)
+            try registry.settle(previous: previous, healthy: tag)
+            #expect(registry.healthy() == [previous])
+            #expect(
+                said.lines.withLock { $0 } == ["kept \(commit)", "push \(tag)", "prune \(Cardinal(3))", "settle true \(tag)"]
+            )
         }
     }
 #endif

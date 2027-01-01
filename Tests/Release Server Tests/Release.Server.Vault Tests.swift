@@ -19,6 +19,8 @@
             #expect(throws: none) { try vault.objects(in: scratch) }
             #expect(throws: none) { try vault.drop(scratch) }
             #expect(throws: none) { try vault.record(.init(backup: backup, commit: commit, made: backup.made, migrations: [])) }
+            #expect(throws: none) { try vault.hold(backup, migrations: []) }
+            #expect(throws: none) { try vault.retained() }
         }
     }
 #endif

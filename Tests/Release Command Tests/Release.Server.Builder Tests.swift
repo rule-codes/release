@@ -222,6 +222,14 @@
         }
 
         @Test
+        func `a server with no web client fetches and builds none`() throws {
+            let builder = try builder()
+            try builder.fetch()
+            try builder.page()
+            #expect(tools.ran.isEmpty)
+        }
+
+        @Test
         func `a resolution that leaves no pin file gives no pins`() throws {
             #expect(try builder().resolve(only: []).isEmpty)
         }
