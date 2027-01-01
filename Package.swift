@@ -188,6 +188,7 @@ let package = Package(
                 .target(name: "Release Server"),
                 .product(name: "ISO 9945", package: "iso-9945"),
                 .product(name: "Kernel", package: "kernel"),
+                .product(name: "Standard Library Extensions Test Support", package: "standard-library-extensions"),
             ]
         ),
         .testTarget(
@@ -218,6 +219,7 @@ let package = Package(
                 .product(name: "Plist", package: "plist", condition: .when(traits: ["App"])),
                 .product(name: "Process", package: "process", condition: .when(traits: ["App"])),
                 .product(name: "Process Interface", package: "process", condition: .when(traits: ["App"])),
+                .product(name: "Standard Library Extensions Test Support", package: "standard-library-extensions", condition: .when(traits: ["App"])),
             ]
         ),
     ],

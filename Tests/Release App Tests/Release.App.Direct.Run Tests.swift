@@ -2,6 +2,7 @@
     import File_System
     import Release_App
     import Synchronization
+    import Standard_Library_Extensions_Test_Support
     import Testing
 
     @Suite
@@ -42,7 +43,7 @@
             #expect(Self.gate(world.run(notes: "<p>Fixed</p>"), "release notes") == nil)
         }
 
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.hang)
         func `the gates name what is wrong before anything changes`() async throws {
             let world = World { $0.answers["git branch --show-current"] = "feature\n" }
             let run = world.run()

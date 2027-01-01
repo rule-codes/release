@@ -1,6 +1,7 @@
 #if Server
     import ISO_9945
     import Synchronization
+    import Standard_Library_Extensions_Test_Support
     import Testing
     import Time
     @testable import Release_Server
@@ -497,7 +498,7 @@
         }
     }
 
-    @Suite(.timeLimit(.minutes(1)))
+    @Suite(.hang)
     struct `Release.Server Tests` {
         let c1 = World.short("c1")
 

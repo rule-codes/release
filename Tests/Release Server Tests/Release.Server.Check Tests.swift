@@ -1,5 +1,6 @@
 #if Server
     import Synchronization
+    import Standard_Library_Extensions_Test_Support
     import Testing
     @testable import Release_Server
 
@@ -125,7 +126,7 @@
         static var platform: OCI.Image.Platform { get throws { try .init("linux/amd64") } }
     }
 
-    @Suite(.timeLimit(.minutes(1)))
+    @Suite(.hang)
     struct `Release.Server.Check Tests` {
         @Test
         func `an image that answers every request as expected passes, and what the check started is removed before and after`() async throws {
