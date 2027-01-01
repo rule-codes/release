@@ -60,6 +60,50 @@
         }
 
         @Test
+        func `a target renamed only in upper and lower case loses its products, and no other does`() throws {
+            let stale = [
+                ".build/out/Products/Release-linux/WHATWG_MIMESniff.swiftmodule/module",
+                ".build/out/Products/Release-linux/WHATWG MIMESniff.o",
+                ".build/out/Intermediates.noindex/GeneratedModuleMaps-linux/WHATWG MIMESniff.modulemap",
+                ".build/out/Intermediates.noindex/sniff.build/Release-linux/WHATWG MIMESniff-t.build/object.o",
+            ]
+            let kept = [
+                ".build/out/Products/Release-linux/WHATWG Fetch.o",
+                ".build/out/Products/Release-linux/WHATWG_Fetch.swiftmodule/module",
+                ".build/out/Intermediates.noindex/sniff.build/Release-linux/WHATWG Fetch-t.build/object.o",
+                ".build/out/Intermediates.noindex/XCBuildData/data",
+                ".build/out/Intermediates.noindex/Sniff-1.build/Release-linux/WHATWG Fetch-t.build/object.o",
+                ".build/out/Products/Release-linux/Sniff-1.o",
+            ]
+            for file in stale + kept { try tools.write(file, "built") }
+            tools.answer(
+                "/tools/bin/swift package --cache-path /cache --force-resolved-versions dump-pif",
+                Tools.output(0, Self.description(["WHATWG Mimesniff": "WHATWG_Mimesniff", "WHATWG Fetch": "WHATWG_Fetch"]))
+            )
+            #expect(throws: Release.Server.Cause.self) { try builder().build() }
+            for file in stale { #expect(try tools.text(file) == nil, "\(file)") }
+            for file in kept { #expect(try tools.text(file) == "built", "\(file)") }
+            #expect(said.lines.withLock { $0 }.filter { $0.hasPrefix("removed ") }.count == stale.count)
+        }
+
+        @Test
+        func `a build stops where the packages cannot be described`() throws {
+            try tools.write(".build/out/Products/Release-linux/Kept.o", "built")
+            tools.answer("/tools/bin/swift package", Tools.output(0, "nothing"))
+            let cause = #expect(throws: Release.Server.Cause.self) { try builder().build() }
+            #expect(cause?.text.hasPrefix("swift package dump-pif gave no description") == true)
+            #expect(try tools.text(".build/out/Products/Release-linux/Kept.o") == "built")
+        }
+
+        static func description(_ targets: [Swift.String: Swift.String]) -> Swift.String {
+            let objects = targets.sorted { $0.key < $1.key }.map {
+                #"{"type":"target","contents":{"name":"\#($0.key)","buildConfigurations":[{"buildSettings":{"PRODUCT_NAME":"$(TARGET_NAME)","PRODUCT_MODULE_NAME":"\#($0.value)"}}]}}"#
+            }
+            let project = #"{"type":"project","contents":{"projectName":"sniff"}}"#
+            return "[\n" + ([project] + objects).joined(separator: ",\n") + "\n]\n"
+        }
+
+        @Test
         func `a build installs its SDK once, and gathers the stripped binary, the backtracer and the resources`() throws {
             let sdk = try tools.path("sdk")
             try tools.write("sdk/usr/libexec/swift/linux-static/swift-backtrace-static", "backtracer")

@@ -14,6 +14,7 @@
             cache: Path::Path,
             program: Process.Program,
             log: @escaping @Sendable (Swift.String) -> Void,
+            reading: File.System.Reading = .system,
             writing: File.System.Writing = .system
         ) -> Self {
             let fixed = Self.environment(home: home)
@@ -49,6 +50,7 @@
                     try Self.resolve(client: page, swift: swift, caching: caching, fixed: fixed, package: package, program: program)
                 },
                 build: { _ throws(Release.Server.Cause) in
+                    try Self.clear(package, swift: swift, caching: caching, fixed: fixed, program: program, reading: reading, writing: writing, log: log)
                     if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring("\(toolchain.sdk)")) {
                         let installed = run(["sdk", "install", "\(toolchain.bundle)", "--checksum", toolchain.checksum.hex])
                         guard installed.succeeded else { throw installed.cause }
@@ -84,6 +86,8 @@
                 page: { _ throws(Release.Server.Cause) in
                     guard let page = server.page else { return }
                     let image = package / (".build/image" as Path::Path)
+                    let folder = package / page.folder
+                    try Self.clear(folder, swift: swift, caching: caching, fixed: fixed, program: program, reading: reading, writing: writing, log: log)
                     try Self.build(client: page, toolchain: toolchain, swift: swift, caching: caching, fixed: fixed, package: package, image: image, program: program)
                 },
                 test: { input throws(Release.Server.Cause) in

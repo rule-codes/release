@@ -127,6 +127,7 @@ let package = Package(
                 .product(name: "HTTP Client Network", package: "http-client", condition: .when(traits: ["Command"])),
                 .product(name: "IETF RFC 3986", package: "ietf-rfc-3986", condition: .when(traits: ["Command"])),
                 .product(name: "IETF RFC 791", package: "ietf-rfc-791", condition: .when(traits: ["Command"])),
+                .product(name: "IETF RFC 8259", package: "ietf-rfc-8259", condition: .when(traits: ["Command"])),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110", condition: .when(traits: ["Command"])),
                 .product(name: "IP Address", package: "ip-address", condition: .when(traits: ["Command"])),
                 .product(name: "ISO 9945 Kernel Process", package: "iso-9945", condition: .when(traits: ["Command"])),
