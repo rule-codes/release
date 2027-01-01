@@ -12,20 +12,19 @@
             guard let identity = identities.first(where: { $0.team == team }) else {
                 return [.init(name: name, failure: "no Developer ID Application certificate for \(team) in the keychain")]
             }
-            return [
-                .init(name: name, failure: nil),
-                .init(name: "\(name) has 30 days left", failure: failure(expiry: identity.expiry, now: now)),
-            ]
+            return [.init(name: name, failure: nil), gate(expiry: identity.expiry, now: now)]
         }
 
-        static func failure(expiry: Time.Instant?, now: Time.Instant) -> Swift.String? {
-            guard let expiry else { return "its expiry could not be read" }
-            guard now.duration(to: expiry) > margin else {
-                var day = "\(expiry.seconds)"
-                do { day = "\(try ISO.`8601`.`1`.CalendarDate(expiry, in: .utc))" } catch {}
-                return "it expires on \(day); reissue it first"
-            }
-            return nil
+        static func gate(expiry: Time.Instant?, now: Time.Instant) -> Release.App.Gate {
+            let current = "\(name) is current"
+            guard let expiry else { return .init(name: current, failure: "its expiry could not be read") }
+            guard now < expiry else { return .init(name: current, failure: "it expired on \(day(expiry)); reissue it first") }
+            guard now.duration(to: expiry) <= margin else { return .init(name: current, failure: nil) }
+            return .init(name: current, failure: nil, warning: "it expires on \(day(expiry)); reissue it soon")
+        }
+
+        static func day(_ instant: Time.Instant) -> Swift.String {
+            do { return "\(try ISO.`8601`.`1`.CalendarDate(instant, in: .utc))" } catch { return "\(instant.seconds)" }
         }
     }
 #endif

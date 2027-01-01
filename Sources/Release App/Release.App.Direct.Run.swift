@@ -173,7 +173,9 @@
     extension Release.App.Direct.Run {
         public func prepare() async throws(Release.App.Failure) {
             try machine.pin(repository)
-            if let refusal = Release.App.Gate.refusal(gates(for: .preparing)) { throw refusal }
+            let gates = gates(for: .preparing)
+            for warning in Release.App.Gate.warnings(gates) { machine.log(warning) }
+            if let refusal = Release.App.Gate.refusal(gates) { throw refusal }
             try upgrade()
 
             machine.log("versioning \(build.version) (\(build.number))")
@@ -358,6 +360,7 @@
             var later = ["main is pushed", clean]
             if shared { later.append("nothing uncommitted") }
             let gates = gates(for: .publishing).filter { !later.contains($0.name) }
+            for warning in Release.App.Gate.warnings(gates) { machine.log(warning) }
             if let refusal = Release.App.Gate.refusal(gates) { throw refusal }
             try ship()
         }

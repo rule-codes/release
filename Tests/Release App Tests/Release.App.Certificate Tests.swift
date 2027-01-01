@@ -24,13 +24,16 @@
         }
 
         @Test
-        func `a certificate with less than 30 days left refuses, and says when`() {
-            #expect(Self.gates(now: "2027-01-10").last?.failure == "it expires on 2027-02-01; reissue it first")
+        func `a certificate with less than 30 days left warns, names the day and does not refuse`() {
+            let gates = Self.gates(now: "2027-01-10")
+            #expect(Release.App.Gate.refusal(gates) == nil)
+            #expect(gates.last?.warning == "it expires on 2027-02-01; reissue it soon")
+            #expect(Release.App.Gate.warnings(gates) == ["warning: Developer ID certificate is current: it expires on 2027-02-01; reissue it soon"])
         }
 
         @Test
-        func `an expired certificate refuses`() {
-            #expect(Self.gates(now: "2027-03-01").last?.failure != nil)
+        func `an expired certificate refuses, and says when`() {
+            #expect(Self.gates(now: "2027-03-01").last?.failure == "it expired on 2027-02-01; reissue it first")
         }
 
         @Test
@@ -47,22 +50,29 @@
             #expect(gates[0].failure == "no Developer ID Application certificate for TEAM000000 in the keychain")
         }
 
-        static func failure(expiry: Int64, now: Int64) -> Swift.String? {
+        static func gate(expiry: Int64, now: Int64) -> Release.App.Gate? {
             let identity = Release.App.Signing.Identity(name: "Developer ID", team: "TEAM000000", expiry: Time.Instant(secondsSinceUnixEpoch: expiry))
-            return Release.App.Certificate.gates([identity], team: "TEAM000000", now: Time.Instant(secondsSinceUnixEpoch: now)).last?.failure
+            return Release.App.Certificate.gates([identity], team: "TEAM000000", now: Time.Instant(secondsSinceUnixEpoch: now)).last
         }
 
         @Test
-        func `a certificate with exactly 30 days left refuses, and with a second more passes`() {
-            #expect(Self.failure(expiry: 2_592_000, now: 0) == "it expires on 1970-01-31; reissue it first")
-            #expect(Self.failure(expiry: 2_592_001, now: 0) == nil)
+        func `a certificate warns from exactly 30 days before it expires`() {
+            #expect(Self.gate(expiry: 2_592_000, now: 0)?.warning == "it expires on 1970-01-31; reissue it soon")
+            #expect(Self.gate(expiry: 2_592_001, now: 0)?.warning == nil)
+        }
+
+        @Test
+        func `a certificate refuses from the instant it expires, and a second before only warns`() {
+            #expect(Self.gate(expiry: 86_400, now: 86_400)?.failure == "it expired on 1970-01-02; reissue it first")
+            #expect(Self.gate(expiry: 86_400, now: 86_399)?.failure == nil)
+            #expect(Self.gate(expiry: 86_400, now: 86_399)?.warning != nil)
         }
 
         @Test
         func `an instant at the end of time is judged and does not crash`() {
-            #expect(Self.failure(expiry: .max, now: .max) == "it expires on 9223372036854775807; reissue it first")
-            #expect(Self.failure(expiry: .max, now: .min) == nil)
-            #expect(Self.failure(expiry: .min, now: .max) == "it expires on -9223372036854775808; reissue it first")
+            #expect(Self.gate(expiry: .max, now: .max)?.failure == "it expired on 9223372036854775807; reissue it first")
+            #expect(Self.gate(expiry: .max, now: .min)?.failure == nil)
+            #expect(Self.gate(expiry: .min, now: .max)?.failure == "it expired on -9223372036854775808; reissue it first")
         }
     }
 #endif
