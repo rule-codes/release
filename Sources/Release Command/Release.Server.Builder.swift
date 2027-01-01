@@ -126,7 +126,7 @@
             program: Process.Program
         ) throws(Release.Server.Cause) {
             let folder = package / page.folder
-            let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", page.kit.sdk(toolchain)] + page.kit.optimizing + caching
+            let build = fixed + [swift.string, "build", "-c", "release", "--swift-sdk", "swift-\(toolchain.version)-RELEASE_wasm-embedded", "-Xswiftc", "-Osize"] + caching
             let built = Self.settled { program.run(build + ["--product", page.product.underlying], in: folder) }
             guard built.succeeded else { throw .init(tail(built)) }
             let shown = Swift.String(program.run(build + ["--show-bin-path"], in: folder).output.trimming(where: \.isWhitespace))
@@ -136,8 +136,6 @@
             let stripping = ["--strip-debug", "--strip-producers", "--strip-target-features"]
             let small = program.run(["wasm-opt", "-Oz"] + stripping + features + ["\(shown)/\(file)", "-o", "\(image)/\(file)"], in: folder)
             guard small.succeeded else { throw small.cause }
-            let rid = program.run([objcopy(beside: swift).string, "--remove-section=\(Release.Server.Page.autolinking)", "\(image)/\(file)"], in: folder)
-            guard rid.succeeded else { throw rid.cause }
         }
 
         static func settled(_ build: () -> Process.Output) -> Process.Output {
