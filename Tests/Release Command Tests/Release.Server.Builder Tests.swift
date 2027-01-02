@@ -5,6 +5,9 @@
     import Git
     import Process
     import Synchronization
+    import Interface
+    import Interface_Test_Support
+    import Release_Test_Support
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -362,6 +365,37 @@
         func `a detail line under an issue at the end is said once`() {
             let issue = "✘ Test t() recorded an issue at T.swift:1:1: failed"
             #expect(Release.Server.Builder.tail(Tools.output(1, "before\n\(issue)\n↳ detail\nafter")) == "before\nafter\nexit status 1\n\(issue)\n↳ detail")
+        }
+
+        @Test
+        func `a required test that is not there does not pass`() throws {
+            tools.answer("/tools/bin/swift test", Tools.output(0, "\u{2714} Test \"terms\" passed after 0.001 seconds.\n"))
+            tools.answer(
+                "/tools/bin/swift test --cache-path /cache --force-resolved-versions --filter No Tests",
+                Tools.output(0, error: "warning: No matching test cases were run\n")
+            )
+            let builder = try builder()
+            #expect(try Release.Server.Builder.Laws.proof(builder, .init("Legal Tests"), without: .init("No Tests")))
+            let trusting = Release.Server.Builder(answering: Interface.Replaced(builder, Release.Server.Builder.Require.self) { _ throws(Release.Server.Cause) in })
+            #expect(try !Release.Server.Builder.Laws.proof(trusting, .init("Legal Tests"), without: .init("No Tests")))
+        }
+
+        @Test
+        func `an update of one package moves no other`() throws {
+            tools.answer("sh -c", Tools.output())
+            tools.answer("git checkout", Tools.output())
+            let before = Tools.pins(["census": Self.old, "json": Self.old])
+            try tools.write("Package.resolved", before)
+            let pins = Release.Server.Pin.pins(in: before)
+            let builder = try builder { [tools] line in
+                guard line.contains(" update") else { return }
+                tools.put("Package.resolved", Tools.pins(["census": Self.new, "json": line.hasSuffix(" census") ? Self.old : Self.new]))
+            }
+            #expect(try Release.Server.Builder.Laws.update(builder, only: "census", from: pins))
+            let eager = Release.Server.Builder(
+                answering: Interface.Replaced(builder, Release.Server.Builder.Resolve.self) { _ throws(Release.Server.Cause) in try builder.resolve(only: []) }
+            )
+            #expect(try !Release.Server.Builder.Laws.update(eager, only: "census", from: pins))
         }
     }
 #endif

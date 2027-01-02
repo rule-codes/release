@@ -2,6 +2,7 @@
     import Process
     import Process_Interface
     import Synchronization
+    import Release_Test_Support
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -216,6 +217,13 @@
             try machine.move(Pair.old, to: Pair.new)
             let shown = pair.log + pair.stage.state.withLock { $0.ran }.flatMap(\.arguments)
             for part in [Stage.password, pair.stage.user, pair.stage.live, pair.next] { #expect(!shown.contains { $0.contains(part) }) }
+        }
+
+        @Test
+        func `a freeze and a new name in a PostgreSQL keep the laws of a mover`() throws {
+            let address = try Release.Server.Database.Address(pair.stage.address)
+            #expect(try Release.Server.Mover.Laws.freezing(pair.mover, Pair.old.name, at: address))
+            #expect(try Release.Server.Mover.Laws.renaming(pair.mover, Pair.old.name, to: .init("app before"), at: address))
         }
     }
 #endif

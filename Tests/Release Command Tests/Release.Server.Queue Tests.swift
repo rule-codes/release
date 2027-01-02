@@ -3,6 +3,9 @@
     import File_System
     import Kernel
     import Process
+    import Interface
+    import Interface_Test_Support
+    import Release_Test_Support
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -99,6 +102,30 @@
             let queue = Release.Server.Queue.files(try tools.path("releases"), program: tools.program(), writing: writing)
             #expect(queue.others(than: 2).isEmpty)
             #expect(try tools.text("releases/1") == "999999")
+        }
+
+        @Test
+        func `tickets are given in order, move once from a phase, stop, and are gone when given back`() throws {
+            let tools = Tools()
+            let queue = Release.Server.Queue.files(try tools.path("releases"), program: tools.program())
+            #expect(Release.Server.Queue.Laws.order(queue))
+            #expect(Release.Server.Queue.Laws.phases(queue))
+            #expect(Release.Server.Queue.Laws.stopping(queue))
+            #expect(Release.Server.Queue.Laws.giving(queue))
+            #expect(queue.others(than: .zero).isEmpty)
+        }
+
+        @Test
+        func `a queue that loses a ticket, a move or a return keeps not every law`() throws {
+            let tools = Tools()
+            let queue = Release.Server.Queue.files(try tools.path("releases"), program: tools.program())
+            let alone = Release.Server.Queue(answering: Interface.Replaced(queue, Release.Server.Queue.Others.self) { _ in [] })
+            #expect(!Release.Server.Queue.Laws.order(alone))
+            let willing = Release.Server.Queue(answering: Interface.Replaced(queue, Release.Server.Queue.Move.self) { _ in true })
+            #expect(!Release.Server.Queue.Laws.phases(willing))
+            #expect(!Release.Server.Queue.Laws.stopping(willing))
+            let kept = Release.Server.Queue(answering: Interface.Replaced(queue, Release.Server.Queue.Give.self) { _ in })
+            #expect(!Release.Server.Queue.Laws.giving(kept))
         }
     }
 #endif

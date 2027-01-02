@@ -4,6 +4,9 @@
     import Synchronization
     import File_System_Interface
     import File_System
+    import Interface
+    import Interface_Test_Support
+    import Release_Test_Support
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -405,6 +408,61 @@
             #expect(try origin.tools.text("clone/file") == "two\n")
             let parents = Tools.shell.run(["git", "log", "-1", "--format=%P"], in: try origin.tools.path("clone")).output
             #expect(parents == "\(origin.second) \(origin.other)\n")
+        }
+
+        private func pair(_ tools: Tools) throws -> (source: Release.Server.Source, older: Git.Object.ID) {
+            let made = Tools.shell.run(
+                [
+                    "sh", "-ec",
+                    """
+                    git init -q -b main work; cd work
+                    git config user.name t; git config user.email t@example.com; git config commit.gpgsign false
+                    echo old > Package.resolved; git add -f .; git commit -qm one
+                    echo new > Package.resolved; git add -f .; git commit -qm two
+                    git clone -q --bare . ../origin.git
+                    """,
+                ],
+                in: tools.folder
+            )
+            try #require(made.succeeded, "\(made.error)")
+            let server = try Tools.server(repository: "file://\(tools.folder)/origin.git")
+            let source = Release.Server.Source.git(server, clone: try tools.path("clone"))
+            _ = try source.prepare()
+            let named = Tools.shell.run(
+                ["sh", "-ec", "cd clone; git config user.name t; git config user.email t@example.com; git config commit.gpgsign false; git rev-parse HEAD~1"],
+                in: tools.folder
+            )
+            try #require(named.succeeded, "\(named.error)")
+            return (source, try Git.Object.ID(Swift.String(named.output.trimming(where: \.isWhitespace))))
+        }
+
+        @Test
+        func `a commit holds the pins placed in it and the commit before it, and none is made when nothing changed`() throws {
+            let tools = Tools()
+            let (source, older) = try pair(tools)
+            #expect(try Release.Server.Source.Laws.commit(source, pins: older))
+            let idle = Release.Server.Source(answering: Interface.Replaced(source, Release.Server.Source.Place.self) { _ throws(Release.Server.Cause) in })
+            #expect(try !Release.Server.Source.Laws.commit(idle, pins: older))
+            let trusting = Release.Server.Source(answering: Interface.Replaced(source, Release.Server.Source.Contains.self) { _ in true })
+            #expect(try !Release.Server.Source.Laws.commit(trusting, pins: older))
+        }
+
+        @Test
+        func `a join holds both of its sides`() throws {
+            let tools = Tools()
+            let (source, older) = try pair(tools)
+            #expect(try Release.Server.Source.Laws.join(source, pins: older))
+            let idle = Release.Server.Source(answering: Interface.Replaced(source, Release.Server.Source.Join.self) { _ throws(Release.Server.Cause) in })
+            #expect(try !Release.Server.Source.Laws.join(idle, pins: older))
+        }
+
+        @Test
+        func `a commit is recorded over the head it was made from, and a later record says what main became`() throws {
+            let tools = Tools()
+            let (source, older) = try pair(tools)
+            let claiming = Release.Server.Source(answering: Interface.Replaced(source, Release.Server.Source.Record.self) { _ in .recorded })
+            #expect(try !Release.Server.Source.Laws.record(claiming, pins: older))
+            #expect(try Release.Server.Source.Laws.record(source, pins: older))
         }
     }
 #endif

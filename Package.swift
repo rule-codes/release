@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "Release Command", targets: ["Release Command"]),
         .library(name: "Release App", targets: ["Release App"]),
         .library(name: "Release CoreGraphics", targets: ["Release CoreGraphics"]),
+        .library(name: "Release Test Support", targets: ["Release Test Support"]),
     ],
     traits: [
         .trait(name: "Server", description: "Release Server: a server's release, over a process and a file system it is handed"),
@@ -183,13 +184,24 @@ let package = Package(
                 .target(name: "Release App")
             ]
         ),
+        .target(
+            name: "Release Test Support",
+            dependencies: [
+                .target(name: "Release App"),
+                .target(name: "Release Server"),
+            ]
+        ),
         .testTarget(
             name: "Release Server Tests",
             dependencies: [
                 .target(name: "Release Server"),
+                .target(name: "Release Test Support"),
+                .product(name: "Interface", package: "interface"),
+                .product(name: "Interface Test Support", package: "interface"),
                 .product(name: "ISO 9945", package: "iso-9945"),
                 .product(name: "Kernel", package: "kernel"),
                 .product(name: "Standard Library Extensions Test Support", package: "standard-library-extensions"),
+                .product(name: "Time", package: "time"),
             ]
         ),
         .testTarget(
@@ -197,6 +209,9 @@ let package = Package(
             dependencies: [
                 .target(name: "Release Server"),
                 .target(name: "Release Command"),
+                .target(name: "Release Test Support"),
+                .product(name: "Interface", package: "interface", condition: .when(traits: ["Command"])),
+                .product(name: "Interface Test Support", package: "interface", condition: .when(traits: ["Command"])),
                 .product(name: "Environment", package: "environment", condition: .when(traits: ["Command"])),
                 .product(name: "Process", package: "process", condition: .when(traits: ["Command"])),
                 .product(name: "Process Interface", package: "process", condition: .when(traits: ["Command"])),
@@ -215,12 +230,16 @@ let package = Package(
             name: "Release App Tests",
             dependencies: [
                 .target(name: "Release App"),
+                .target(name: "Release Test Support"),
+                .product(name: "Interface", package: "interface", condition: .when(traits: ["App"])),
+                .product(name: "Interface Test Support", package: "interface", condition: .when(traits: ["App"])),
                 .product(name: "File System", package: "file-system", condition: .when(traits: ["App"])),
                 .product(name: "File System Interface", package: "file-system", condition: .when(traits: ["App"])),
                 .product(name: "Plist", package: "plist", condition: .when(traits: ["App"])),
                 .product(name: "Process", package: "process", condition: .when(traits: ["App"])),
                 .product(name: "Process Interface", package: "process", condition: .when(traits: ["App"])),
                 .product(name: "Standard Library Extensions Test Support", package: "standard-library-extensions", condition: .when(traits: ["App"])),
+                .product(name: "Time", package: "time", condition: .when(traits: ["App"])),
             ]
         ),
     ],

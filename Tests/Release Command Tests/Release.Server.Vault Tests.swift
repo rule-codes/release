@@ -4,6 +4,7 @@
     import ISO_9075_2
     import Process
     import Synchronization
+    import Release_Test_Support
     import Testing
     import Time
     @testable import Release_Command
@@ -182,6 +183,18 @@
             try stage.tools.write("backup/made", "7\n8\n9\n")
             shelf.prune(keeping: 0, at: .init(secondsSinceUnixEpoch: 9))
             #expect(try stage.tools.text("backup/made") == "7\n")
+        }
+
+        @Test
+        func `the backups of a PostgreSQL keep the laws of a vault`() throws {
+            let vault = try stage.vault
+            let address = try Release.Server.Database.Address(stage.address)
+            let schemas: [ISO.`9075`.`2`.Identifier] = [.init("app"), .init("public")]
+            #expect(try Release.Server.Vault.Laws.newest(vault, schemas, at: address))
+            stage.state.withLock { $0.later += .seconds(2) }
+            #expect(try Release.Server.Vault.Laws.holding(vault, schemas, at: address, migrations: [Self.second]))
+            stage.state.withLock { $0.later += .seconds(2) }
+            #expect(try Release.Server.Vault.Laws.restoring(vault, schemas, at: address))
         }
     }
 #endif

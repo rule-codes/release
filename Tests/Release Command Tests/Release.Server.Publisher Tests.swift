@@ -3,6 +3,9 @@
     import Git_Client
     import Process
     import Process_Interface
+    import Interface
+    import Interface_Test_Support
+    import Release_Test_Support
     import Testing
     @testable import Release_Command
     @testable import Release_Server
@@ -119,6 +122,21 @@
             #expect(try cause("file:///") == "file:/// names no repository to clone")
             #expect(try cause("file://\(repositories.folder)/none").hasPrefix("git clone "))
             #expect(try cause("file://\(repositories.bare)", [.init("a\tb"): "x"]) == "a\tb is no path of a file")
+        }
+
+        @Test
+        func `the same texts are published once`() throws {
+            let repositories = try Repositories()
+            defer { repositories.remove() }
+            func holds(_ publisher: Release.Server.Publisher, _ text: Swift.String) throws -> Swift.Bool {
+                try Release.Server.Publisher.Laws.repetition(publisher, ["terms.md": text], subject: "Version of 2 May 2026", to: repositories.publication)
+            }
+            let folder = repositories.folder / ("clones" as Path::Path)
+            #expect(try holds(.git(in: folder) { _ in Self.token }, "second\n"))
+            #expect(repositories.subjects == ["Version of 2 May 2026", "Version of 1 May 2026"])
+            #expect(try holds(.git(in: folder) { _ in nil }, "third\n"))
+            let commit = try Git.Object.ID(Swift.String(repeating: "a1", count: 20))
+            #expect(try !holds(.init { _ in .committed(commit) }, "third\n"))
         }
     }
 #endif
