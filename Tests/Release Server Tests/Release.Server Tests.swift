@@ -191,6 +191,7 @@
                         self.note("resolve client")
                         if let failure = self.read(\.unresolvedClient) { throw .init(failure) }
                     },
+                    clear: { _ in },
                     build: { _ throws(Release.Server.Cause) in
                         self.note("build")
                         let failure = self.state.withLock { state in state.unbuilts.isEmpty ? state.unbuilt : state.unbuilts.removeFirst() }
@@ -1033,10 +1034,13 @@
         }
 
         @Test
-        func `an update resolves the web client before its tests and builds it after the binary`() async throws {
+        func `an update resolves the web client before its tests and builds it beside the binary`() async throws {
             let world = World()
             #expect(try await Release.Server.paged.update(world.machine) == .recorded)
-            #expect(world.read(\.events) == ["prepare", "resolve", "commit", "resolve client", "test", "build", "build client", "image", "record"])
+            let events = world.read(\.events)
+            #expect(events.filter { $0 != "build client" } == ["prepare", "resolve", "commit", "resolve client", "test", "build", "image", "record"])
+            let client = try #require(events.firstIndex(of: "build client"))
+            #expect(events[..<client].contains("test") && events[client...].contains("image"))
             for step in ["the fetch", "the resolve", "the web client's resolve", "the tests", "the Linux build", "the web client's build", "the image"] {
                 #expect(world.logged.contains("time: \(step) took"))
             }
@@ -1222,7 +1226,8 @@
         func `the time of each phase is logged`() async throws {
             let world = World()
             _ = try await Release.Server.paged.run(world.machine)
-            #expect(world.read(\.events).filter { ["build", "resolve client", "build client"].contains($0) } == ["build", "resolve client", "build client"])
+            #expect(world.read(\.events).filter { ["resolve client", "build client"].contains($0) } == ["resolve client", "build client"])
+            #expect(world.read(\.events).contains("build"))
             for phase in [
                 "the fetch", "the update", "the Linux build", "the web client's resolve", "the web client's build", "the image", "the push", "the deployment", "the health check", "the release",
             ] {

@@ -9,6 +9,8 @@
 
                 func fetch() throws(Release.Server.Cause)
 
+                func clear()
+
                 func build() throws(Release.Server.Cause)
 
                 func page() throws(Release.Server.Cause)

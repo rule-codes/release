@@ -60,26 +60,43 @@
             if !mode.founder { try await ready(machine) }
 
             let running = machine.registry.healthy().first ?? machine.host.running()
-            let (commit, tag, moved) = try made(checkout, ticket, mode, running, machine, took)
+            let (commit, moved) = try chosen(checkout, ticket, mode, running, machine)
+            took("the update")
             let head = mode.named == nil ? checkout.head : nil
 
-            if !required.isEmpty {
-                try machine.current(ticket)
-                try await prove(moved, machine)
-                took("the required tests")
-            }
-
-            if let check, !mode.founder {
-                try await check.run(tag, after: running, platform: platform, name: product.underlying, replaying: subject(commit), machine)
-                took("the check")
-            }
-            try machine.current(ticket)
+            async let copying = copied(machine)
+            var proving = false
+            let tag: OCI.Distribution.Reference
             let proof: Proof?
-            do throws(Failure) { proof = try secure(commit, tag, migrating: named, machine) } catch {
-                guard mode == .dry else { throw error }
-                throw .stopped("\(tag) was built and checked. A release of it would be refused: \(error.reason)")
+            do throws(Failure) {
+                tag = try await imaged(commit, moved, over: checkout.head, mode, machine)
+                mark = machine.elapsed()
+                if !required.isEmpty {
+                    try machine.current(ticket)
+                    try await prove(moved, machine)
+                    took("the required tests")
+                }
+                if let check, !mode.founder {
+                    try await check.run(tag, after: running, platform: platform, name: product.underlying, replaying: subject(commit), machine)
+                    took("the check")
+                }
+                try machine.current(ticket)
+                let copy = await copying
+                mark = machine.elapsed()
+                try machine.current(ticket)
+                do throws(Failure) {
+                    let copy = try copy.get()
+                    proving = true
+                    proof = try secure(commit, tag, migrating: named, copy, machine)
+                } catch {
+                    guard mode == .dry else { throw error }
+                    throw .stopped("\(tag) was built and checked. A release of it would be refused: \(error.reason)")
+                }
+            } catch {
+                if !proving, case .success(let copy?) = await copying { drop(copy, machine) }
+                throw error
             }
-            if proof != nil { took("the backup and the proof of its restore") }
+            if proof != nil { took("the proof of the restore") }
 
             if mode == .dry {
                 throw .stopped("\(tag) was built and checked, and is not pushed, as asked; the commit \(commit.short) is not recorded")
@@ -95,6 +112,7 @@
             if let proof {
                 try fresh(proof.backup, machine)
                 try hold(proof, machine)
+                machine.log("the backup is \((machine.now() - proof.backup.made).components.seconds) s old at the deployment")
             }
             let deployment = try await start(image, ticket, machine)
             try await finish(deployment, image: image, previous: running, ticket, machine)
@@ -186,32 +204,31 @@
             _ ticket: Cardinal?,
             _ mode: Mode,
             _ running: OCI.Distribution.Reference?,
-            _ machine: Machine,
-            _ took: (Swift.String) -> Void
-        ) throws(Failure) -> (commit: Commit, tag: OCI.Distribution.Reference, moved: [Swift.String]) {
+            _ machine: Machine
+        ) async throws(Failure) -> (commit: Commit, tag: OCI.Distribution.Reference) {
             let (commit, moved) = try chosen(checkout, ticket, mode, running, machine)
-            took("the update")
+            return (commit, try await imaged(commit, moved, over: checkout.head, mode, machine))
+        }
 
+        func imaged(
+            _ commit: Commit,
+            _ moved: [Swift.String],
+            over head: Git.Object.ID,
+            _ mode: Mode,
+            _ machine: Machine
+        ) async throws(Failure) -> OCI.Distribution.Reference {
             if let kept = machine.registry.kept(commit: commit.id) {
                 machine.log("\(kept) was built from this commit \(commit.short); it is not built again")
-                return (commit, kept, moved)
+                return kept
             }
-            do throws(Cause) {
-                try machine.builder.build()
-                took("the Linux build")
-                if page != nil {
-                    try machine.builder.fetch()
-                    took("the web client's resolve")
-                    try machine.builder.page()
-                    took("the web client's build")
-                }
-            } catch {
-                let before = machine.source.resolved(at: checkout.head).map(Pin.pins(in:)) ?? []
+            do throws(Cause) { try await build(machine, resolving: true) } catch {
+                let before = machine.source.resolved(at: head).map(Pin.pins(in:)) ?? []
                 throw .unbuilt(Self.since(moved) + error.text + advice(error.text, mode, before))
             }
+            let began = machine.elapsed()
             let tag = try packaged(commit, machine)
-            took("the image")
-            return (commit, tag, moved)
+            machine.log("time: the image took \(Self.time(from: began, to: machine.elapsed()))")
+            return tag
         }
 
         func packaged(_ commit: Commit, _ machine: Machine) throws(Failure) -> OCI.Distribution.Reference {
@@ -366,9 +383,7 @@
                 carried = try machine.source.commit(route.message)
                 machine.log("main moved to \(Self.abbreviated(checkout.head)); \(carried.short) merges \(commit.short) into it")
                 if route == .all {
-                    if page != nil { try machine.builder.fetch() }
-                    try machine.builder.build()
-                    if page != nil { try machine.builder.page() }
+                    try await build(machine, resolving: true)
                 }
             } catch {
                 machine.log("\(commit.short) could not be merged into the newer main:\n\(error.text)")

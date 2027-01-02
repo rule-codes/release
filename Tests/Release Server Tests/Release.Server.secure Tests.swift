@@ -36,7 +36,10 @@
             let world = World { $0.migrations = Self.both }
             _ = try await Self.server.run(world.machine, mode, migrating: [Self.second])
             let events = world.read(\.events)
-            #expect(events == ["prepare", "commit", "build", "image", "address", "dump app,mail", "restore", "migrate", "drop", "proof", "push", "hold", "deploy", "record"])
+            let copying = ["address", "dump app,mail", "restore"]
+            #expect(events.filter { copying.contains($0) } == copying)
+            #expect(events.filter { !copying.contains($0) } == ["prepare", "commit", "build", "image", "migrate", "drop", "proof", "push", "hold", "deploy", "record"])
+            #expect(try #require(events.firstIndex(of: "restore")) < #require(events.firstIndex(of: "migrate")))
             let ran = try #require(world.read(\.ran).first)
             #expect(ran.environment == [try .init("DATABASE_URL"): "postgres://swift@host.docker.internal:5432/scratch"])
             #expect(ran.reach == .machine)
@@ -164,7 +167,36 @@
         func `a backup that is not made stops the release`(_ step: String) async throws {
             let world = World { $0.failing = [step: "refused"] }
             #expect(try await Self.refusal(world) == .unsaved("refused"))
-            #expect(world.read(\.events).last == step)
+            #expect(world.read(\.events).contains(step))
+            #expect(!world.read(\.events).contains { ["restore", "migrate", "push"].contains($0) })
+        }
+
+        @Test
+        func `a build that fails, or a release that is ended during it, removes the copy of the data`() async throws {
+            let broken = World { $0.unbuilt = "error: no member" }
+            guard case .unbuilt = try await Self.refusal(broken) else {
+                Issue.record("a failed build was released")
+                return
+            }
+            let ended = World { $0.ending = "image" }
+            #expect(try await Self.refusal(ended) == Self.ended)
+            for world in [broken, ended] {
+                #expect(world.read(\.events).filter { ["restore", "drop"].contains($0) } == ["restore", "drop"])
+                #expect(!world.read(\.events).contains { ["migrate", "push"].contains($0) })
+            }
+        }
+
+        @Test
+        func `a backup that became too old during the build is made again`() async throws {
+            let world = World {
+                $0.migrations = [[Self.first.name], [Self.first.name]]
+                $0.clock = [5_401, 0]
+            }
+            _ = try await Self.server.run(world.machine)
+            let steps = ["dump app,mail", "restore", "migrate", "drop"]
+            #expect(world.read(\.events).filter { steps.contains($0) } == ["dump app,mail", "restore", "drop", "dump app,mail", "restore", "migrate", "drop"])
+            #expect(world.logged.contains("became too old during the build, so a new backup is made"))
+            #expect(world.read(\.handovers).count == 1)
         }
 
         @Test(arguments: ["restore", "migrate", "drop", "proof"])
@@ -178,7 +210,11 @@
                 Issue.record("\(failure.map(\.reason) ?? "released")")
                 return
             }
-            #expect(world.read(\.events).last == (step == "migrate" ? "drop" : step))
+            if step == "restore" {
+                #expect(!world.read(\.events).contains { ["migrate", "drop", "push"].contains($0) })
+            } else {
+                #expect(world.read(\.events).last == (step == "migrate" ? "drop" : step))
+            }
             if step == "migrate" { #expect(failure?.reason.contains("a@b.example") == false) }
             #expect(world.read(\.proofs).isEmpty)
         }
@@ -200,7 +236,7 @@
         func `a backup older than 90 minutes at the deploy stops it, and one of 90 minutes does not`() async throws {
             let old = World {
                 $0.migrations = [[Self.first.name], [Self.first.name]]
-                $0.clock = [0, 60, 5_401]
+                $0.clock = [0, 60, 60, 5_401]
             }
             #expect(try await Self.refusal(old) == .outdated("/backup/product-0.dump was made 90 minutes ago"))
             #expect(old.read(\.events).last == "push")
@@ -274,15 +310,13 @@
         static let ended = Release.Server.Failure.replaced("a rollback or a founder release that was started after it")
 
         @Test
-        func `a release that was ended makes no backup, and one ended during the proof pushes nothing`() async throws {
-            for step in ["image", "proof"] {
-                let world = World {
-                    $0.ending = step
-                    $0.migrations = Self.both
-                }
-                #expect(try await Self.refusal(world, migrating: [Self.second]) == Self.ended)
-                #expect(world.read(\.events).last == step)
+        func `a release ended during the proof pushes nothing`() async throws {
+            let world = World {
+                $0.ending = "proof"
+                $0.migrations = Self.both
             }
+            #expect(try await Self.refusal(world, migrating: [Self.second]) == Self.ended)
+            #expect(world.read(\.events).last == "proof")
         }
 
         @Test

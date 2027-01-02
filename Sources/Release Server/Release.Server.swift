@@ -141,14 +141,9 @@
             try await test(moved, machine)
             took("the tests")
             try machine.current(ticket)
-            do throws(Cause) { try machine.builder.build() } catch { throw .unbuilt(Self.since(moved) + error.text) }
-            took("the Linux build")
+            do throws(Cause) { try await build(machine, resolving: false) } catch { throw .unbuilt(Self.since(moved) + error.text) }
+            mark = machine.elapsed()
             try machine.current(ticket)
-            if page != nil {
-                do throws(Cause) { try machine.builder.page() } catch { throw .unbuilt(Self.since(moved) + error.text) }
-                took("the web client's build")
-                try machine.current(ticket)
-            }
             keep(commit, machine)
             took("the image")
             try machine.current(ticket)
@@ -273,32 +268,32 @@
                 for line in checkout.lines { machine.log(line) }
                 if let commit { try admit(commit, over: checkout.head, mode, machine) }
                 let running = machine.registry.healthy().first ?? machine.host.running()
-                let made = try made(checkout, ticket, mode, running, machine) { _ in }
+                let made = try await made(checkout, ticket, mode, running, machine)
                 try machine.current(ticket)
                 let newest: Backup?
                 do throws(Cause) { newest = try machine.vault.newest() } catch { throw .unrestored(error.text) }
                 guard let newest else { throw .unrestored("there is no backup in \(database.backup); the order backup makes one") }
-                return try prove(newest, of: database, commit: made.commit, tag: made.tag, machine)
+                return try prove(try restored(newest, machine), of: database, commit: made.commit, tag: made.tag, machine)
             } catch {
                 try machine.current(ticket)
                 throw error
             }
         }
 
-        func secure(_ commit: Commit, _ tag: OCI.Distribution.Reference, migrating named: [Migration], _ machine: Machine) throws(Failure) -> Proof? {
-            guard let database else {
+        func secure(_ commit: Commit, _ tag: OCI.Distribution.Reference, migrating named: [Migration], _ copy: Copy?, _ machine: Machine) throws(Failure) -> Proof? {
+            guard let database, let copy else {
                 guard named.isEmpty else { throw .unexpected("the release of \(product.underlying) states that it has no database, so it runs none") }
                 return nil
             }
-            let backup = try backup(machine)
-            let proof = try prove(backup, of: database, commit: commit, tag: tag, machine)
+            let current = try renewed(copy, machine)
+            let proof = try prove(current, of: database, commit: commit, tag: tag, machine)
             var file: Migration.File?
             do throws(Cause) { file = try machine.source.migrating(at: commit.id) } catch {
                 machine.log("the file of migration names was not read, so only the order names any:\n\(error.text)")
             }
             if let refusal = Migration.refusal(running: proof.migrations, named: named, file: file) { throw .unexpected(refusal) }
             for line in Migration.sources(running: proof.migrations, named: named, file: file) { machine.log(line) }
-            try fresh(backup, machine)
+            try fresh(current.backup, machine)
             return proof
         }
 
@@ -316,28 +311,25 @@
         }
 
         private func prove(
-            _ backup: Backup,
+            _ copy: Copy,
             of database: Database,
             commit: Commit,
             tag: OCI.Distribution.Reference,
             _ machine: Machine
         ) throws(Failure) -> Proof {
             do throws(Cause) {
-                let scratch = try machine.vault.restore(backup, schemas: database.schemas)
                 let migrations: [Migration]
                 do throws(Cause) {
-                    migrations = try migrated(scratch, database, tag, machine)
+                    migrations = try migrated(copy.scratch, database, tag, machine)
                 } catch {
-                    do throws(Cause) { try machine.vault.drop(scratch) } catch {
-                        machine.log("the scratch database \(scratch.name.name) was not dropped, and holds a copy of the data:\n\(error.text)")
-                    }
+                    drop(copy, machine)
                     throw error
                 }
-                try machine.vault.drop(scratch)
-                let proof = Proof(backup: backup, commit: commit.id, made: machine.now(), migrations: migrations)
+                try machine.vault.drop(copy.scratch)
+                let proof = Proof(backup: copy.backup, commit: commit.id, made: machine.now(), migrations: migrations)
                 try machine.vault.record(proof)
                 let said = migrations.isEmpty ? "none" : migrations.map(\.name).joined(separator: "; ")
-                machine.log("the restore of \(backup.file) is proved; migrations that \(commit.short) runs on it: \(said)")
+                machine.log("the restore of \(copy.backup.file) is proved; migrations that \(commit.short) runs on it: \(said)")
                 return proof
             } catch {
                 throw .unrestored(error.text)

@@ -153,6 +153,7 @@
                     ghcr.io/owner/product:c100000 is kept: a release at c100000 does not build it again
                     time: the image took 0 s
                     main moved to e300000; c200000 merges c100000 into it
+                    time: the Linux build took 0 s
                     WARNING: the server names no check, so no database runs beside its tests, and a test that needs one is skipped
                     Package.swift changed on the newer main, so the tests ran again, on c200000, and pass
                     main records c200000, every package at its latest, built and tested; nothing was deployed

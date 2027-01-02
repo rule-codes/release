@@ -123,6 +123,8 @@
 
             tools.answer("/tools/bin/swift sdk list", Tools.output(0, "swift-6.4.4-RELEASE_static-linux-0.1.0\n"))
             tools.state.withLock { $0.ran = [] }
+            try builder().clear()
+            #expect(try tools.text(".build/image/swift-backtrace-static") == nil)
             try builder().build()
             #expect(!tools.ran.contains { $0.contains("sdk install") })
         }
@@ -285,8 +287,10 @@
             tools.answer("/tools/bin/swift sdk configure", Tools.output(0, "sdkRootPath: \(tools.folder)/sdk\n"))
             tools.answer("find", Tools.output(1, error: "no copy"))
             #expect(throws: Release.Server.Cause("no copy\nexit status 1")) { try builder().build() }
+            try builder().clear()
             tools.answer("mkdir", Tools.output(1, error: "no folder"))
             #expect(throws: Release.Server.Cause("no folder\nexit status 1")) { try builder().build() }
+            try builder().clear()
             tools.answer("/tools/bin/llvm-objcopy", Tools.output(1, error: "no binary"))
             #expect(throws: Release.Server.Cause("no binary\nexit status 1")) { try builder().build() }
         }

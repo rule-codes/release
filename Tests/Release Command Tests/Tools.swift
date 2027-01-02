@@ -151,7 +151,7 @@
                     migrating: { _ in nil },
                     record: { _ in record }
                 ),
-                builder: .init(resolve: { _ in [] }, fetch: { _ in }, build: { _ in }, page: { _ in }, test: { _ in }, require: { _ in }),
+                builder: .init(resolve: { _ in [] }, fetch: { _ in }, clear: { _ in }, build: { _ in }, page: { _ in }, test: { _ in }, require: { _ in }),
                 registry: .init(
                     kept: { _ in nil },
                     build: { _ in },

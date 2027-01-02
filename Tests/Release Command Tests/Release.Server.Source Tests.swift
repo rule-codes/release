@@ -110,6 +110,7 @@
                         return Release.Server.Pin.pins(in: text)
                     },
                     fetch: { _ throws(Release.Server.Cause) in },
+                    clear: { _ in },
                     build: { _ throws(Release.Server.Cause) in
                         do throws(Git.Client.Error) {
                             let head = try Git.Client().head(at: clone)
@@ -219,6 +220,7 @@
                         return Release.Server.Pin.pins(in: text)
                     },
                     fetch: { _ throws(Release.Server.Cause) in },
+                    clear: { _ in },
                     build: { _ throws(Release.Server.Cause) in
                         do throws(Git.Client.Error) {
                             let head = try Git.Client().head(at: clone)

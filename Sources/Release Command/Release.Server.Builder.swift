@@ -49,6 +49,7 @@
                     guard let page = server.page else { return }
                     try Self.resolve(client: page, swift: swift, caching: caching, fixed: fixed, package: package, program: program)
                 },
+                clear: { _ in remove(".build/image") },
                 build: { _ throws(Release.Server.Cause) in
                     try Self.clear(package, swift: swift, caching: caching, fixed: fixed, program: program, reading: reading, writing: writing, log: log)
                     if !run(["sdk", "list"]).output.split(separator: "\n").contains(Substring("\(toolchain.sdk)")) {
@@ -64,7 +65,6 @@
                     let image = package / (".build/image" as Path::Path)
                     let product: Path::Path
                     do { product = try Path::Path(validating: server.product.underlying) } catch { throw .init("the product \(server.product.underlying) is no file name: \(error)") }
-                    remove(".build/image")
                     do {
                         try writing.write([], to: image / (".made" as Path::Path), intermediates: .created, options: .init())
                         try writing.copy(
@@ -87,6 +87,8 @@
                     guard let page = server.page else { return }
                     let image = package / (".build/image" as Path::Path)
                     let folder = package / page.folder
+                    let made = program.run(fixed + ["mkdir", "-p", image.string], in: package)
+                    guard made.succeeded else { throw made.cause }
                     try Self.clear(folder, swift: swift, caching: caching, fixed: fixed, program: program, reading: reading, writing: writing, log: log)
                     try Self.build(client: page, toolchain: toolchain, swift: swift, caching: caching, fixed: fixed, package: package, image: image, program: program)
                 },
