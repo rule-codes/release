@@ -45,7 +45,7 @@
 
         func write(_ text: Swift.String, _ path: Path::Path) {
             do throws(File.System.Write.Atomic.Error) {
-                try File.System.Writing.system.write(Array(text.utf8).map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init())
+                try File.System.Writing.system.write([Byte](utf8: text), to: path, intermediates: .created, options: .init())
             } catch { fatalError("\(error)") }
         }
 
@@ -106,7 +106,7 @@
                 reading: reading,
                 writing: writing,
                 project: .init(settings: { _ in nil }, products: { _ in nil }),
-                screen: .init(locked: { _ in self.state.withLock { $0.locked } }),
+                locked: { self.state.withLock { $0.locked } },
                 home: root / ("home" as Path::Path),
                 temporary: root / ("temporary" as Path::Path),
                 now: { self.state.withLock { $0.now } },

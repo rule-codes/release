@@ -2,12 +2,12 @@
     import CoreGraphics
     public import Release_App
 
-    extension Release.App.Screen {
-        public static var session: Self {
-            Self(locked: { _ in Self.locked(CGSessionCopyCurrentDictionary()) })
+    extension Release.App.Machine {
+        public static var session: @Sendable () -> Swift.Bool {
+            { isLocked(CGSessionCopyCurrentDictionary()) }
         }
 
-        static func locked(_ session: CFDictionary?) -> Swift.Bool {
+        static func isLocked(_ session: CFDictionary?) -> Swift.Bool {
             guard let session,
                 let key = unsafe CFStringCreateWithCString(nil, "CGSSessionScreenIsLocked", CFStringBuiltInEncodings.UTF8.rawValue),
                 let value = unsafe CFDictionaryGetValue(session, unsafe Unmanaged.passUnretained(key).toOpaque())

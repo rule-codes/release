@@ -14,7 +14,7 @@
 
             public let project: Project
 
-            public let screen: Screen
+            public let locked: @Sendable () -> Swift.Bool
 
             public let home: Path::Path
 
@@ -30,7 +30,7 @@
                 reading: File.System.Reading,
                 writing: File.System.Writing,
                 project: Project,
-                screen: Screen,
+                locked: @escaping @Sendable () -> Swift.Bool,
                 home: Path::Path,
                 temporary: Path::Path,
                 now: @escaping @Sendable () -> Time.Instant,
@@ -40,7 +40,7 @@
                 self.reading = reading
                 self.writing = writing
                 self.project = project
-                self.screen = screen
+                self.locked = locked
                 self.home = home
                 self.temporary = temporary
                 self.now = now
@@ -72,7 +72,7 @@
         }
 
         func text(_ path: Path::Path) -> Swift.String? {
-            bytes(path).map { Swift.String(decoding: $0.map(\.bitPattern), as: UTF8.self) }
+            bytes(path).map { Swift.String(decoding: $0, as: UTF8.self) }
         }
 
         func read(_ path: Path::Path) throws(Release.App.Failure) -> Swift.String {
@@ -82,7 +82,7 @@
 
         func write(_ text: Swift.String, to path: Path::Path) throws(Release.App.Failure) {
             do {
-                try writing.write(text.utf8.map(Byte.init(bitPattern:)), to: path, intermediates: .created, options: .init())
+                try writing.write([Byte](utf8: text), to: path, intermediates: .created, options: .init())
             } catch {
                 throw .init("could not write \(path): \(error)")
             }

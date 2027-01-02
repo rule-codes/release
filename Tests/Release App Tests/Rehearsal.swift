@@ -215,7 +215,7 @@
                 reading: world.reading,
                 writing: world.writing,
                 project: .init(settings: { _ in self.state.withLock { $0.settings } }, products: { _ in ["Example Core"] }),
-                screen: .unlocked,
+                locked: { false },
                 home: world.root / ("home" as Path::Path),
                 temporary: world.root / ("temporary" as Path::Path),
                 now: world.machine.now,

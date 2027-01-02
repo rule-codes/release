@@ -138,7 +138,7 @@
 
         func notary() -> Swift.String? {
             guard let said = notarization.ready() else { return nil }
-            guard !machine.screen.locked() else {
+            guard !machine.locked() else {
                 return "the Mac's screen is locked, and the notary tool has failed behind it before: unlock the Mac and run this again. It says: \(said)"
             }
             return said

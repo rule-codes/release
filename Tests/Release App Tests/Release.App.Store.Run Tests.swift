@@ -166,7 +166,7 @@
                 reading: .system,
                 writing: .system,
                 project: .init(settings: { _ in nil }, products: { _ in nil }),
-                screen: .unlocked,
+                locked: { false },
                 home: rehearsal.world.root / ("home" as Path::Path),
                 temporary: rehearsal.world.root / ("temporary" as Path::Path),
                 now: rehearsal.world.machine.now,
